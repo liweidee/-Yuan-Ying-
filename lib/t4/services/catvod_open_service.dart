@@ -1,24 +1,28 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_js/flutter_js.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as path;
 import 'package:yuanying/utils/storage.dart';
 import '../models/play_url.dart';
 import '../models/video_detail.dart';
 import 'i_spider_service.dart';
 import 'package:yuanying/services/debug_log_service.dart';
+import 'package:yuanying/t4/services/qjs_catvod_runtime_js.dart';
 import 'package:yuanying/utils/error_formatter.dart';
 import 'site_switch_result.dart';
 
 /// CatVod runtime used on iOS (and other platforms without QJS).
 ///
-/// Keep the rule-loading sequence compatible with the original runtime:
-/// loading a rule must not inject extra libraries or invoke its `init()` hook.
-/// Rules may define `init` only for host-specific features, and it is safe for
-/// that hook to depend on globals that this legacy runtime does not provide.
+/// JavaScriptCore cannot load ES modules directly, so this service provides the
+/// same runtime surface expected by CatVod rules: CatLib globals, static module
+/// imports and optional initialization. Import and init failures must not make
+/// otherwise usable rules fail before their first API call.
 class CatvodOpenService implements ISpiderService {
   String? _currentKey;
   Map<String, dynamic>? _currentExtMap;
@@ -31,7 +35,16 @@ class CatvodOpenService implements ISpiderService {
   late JavascriptRuntime _runtime;
   final Dio _reqDio = _createReqDio();
 
+  static String? _catLibSource;
+  static String? _htmlParserSource;
+  bool _runtimeHelpersReady = false;
+  final Set<String> _loadedModules = <String>{};
+  HttpServer? _proxyServer;
+  int _proxyPort = 0;
   Future<void> _operationChain = Future<void>.value();
+
+  String? get proxyUrl =>
+      _proxyPort == 0 ? null : 'http://127.0.0.1:$_proxyPort/proxy';
 
   /// 防止 _resetRuntime 重入的标志
   bool _resetting = false;
@@ -71,6 +84,8 @@ class CatvodOpenService implements ISpiderService {
     }
     _runtime = getJavascriptRuntime();
     _initRuntime();
+    _runtimeHelpersReady = false;
+    _loadedModules.clear();
     print('[CatvodOpen] New runtime created and initialized.');
   }
 
@@ -272,6 +287,202 @@ class CatvodOpenService implements ISpiderService {
       }
       return null;
     });
+  }
+
+  Future<void> _ensureRuntimeHelpers() async {
+    if (_runtimeHelpersReady) return;
+    _runtimeHelpersReady = true;
+
+    try {
+      _catLibSource ??= await rootBundle.loadString('assets/js/lib/cat.js');
+      _runtime.evaluate('(function() {\n${_catLibSource!}\n})();');
+      _runtime.evaluate('''
+        globalThis.cheerio = globalThis.cheerio ||
+          (globalThis.cat && globalThis.cat.cheerio) || null;
+      ''');
+    } catch (error) {
+      debugPrint('[CatvodOpen] CatLib 兼容层加载失败: $error');
+    }
+
+    try {
+      _htmlParserSource ??= qjsCatVodHtmlParserJs;
+      _runtime.evaluate(_htmlParserSource!);
+    } catch (error) {
+      debugPrint('[CatvodOpen] HTML 解析兼容层加载失败: $error');
+    }
+
+    try {
+      _runtime.evaluate(r'''
+        if (typeof globalThis.request === 'undefined') {
+          globalThis.request = async function(url, options) {
+            const response = await req(url, options || {});
+            return response && response.content != null
+              ? response.content
+              : '';
+          };
+        }
+
+        if (typeof globalThis.batchFetch === 'undefined') {
+          globalThis.batchFetch = async function(items) {
+            const list = Array.isArray(items) ? items : [items];
+            return Promise.all(list.map(async function(item) {
+              if (typeof item === 'string') return request(item);
+              const url = item && (item.url || item.href);
+              return request(url, item && (item.options || item));
+            }));
+          };
+        }
+
+        if (typeof globalThis.URLSearchParams === 'undefined') {
+          globalThis.URLSearchParams = class URLSearchParams {
+            constructor(init) {
+              this._data = {};
+              if (typeof init === 'string') {
+                init.replace(/^\?/, '').split('&').forEach((part) => {
+                  if (!part) return;
+                  const index = part.indexOf('=');
+                  const key = index < 0 ? part : part.slice(0, index);
+                  const value = index < 0 ? '' : part.slice(index + 1);
+                  this.append(decodeURIComponent(key), decodeURIComponent(value));
+                });
+              } else if (init && typeof init === 'object') {
+                Object.keys(init).forEach((key) => this.append(key, init[key]));
+              }
+            }
+            append(key, value) {
+              const k = String(key);
+              const v = String(value == null ? '' : value);
+              if (this._data[k] === undefined) {
+                this._data[k] = [v];
+              } else {
+                this._data[k].push(v);
+              }
+            }
+            set(key, value) {
+              this._data[String(key)] = [String(value == null ? '' : value)];
+            }
+            get(key) {
+              const values = this._data[String(key)];
+              return values && values.length ? values[0] : null;
+            }
+            getAll(key) {
+              return (this._data[String(key)] || []).slice();
+            }
+            has(key) {
+              return Object.prototype.hasOwnProperty.call(this._data, String(key));
+            }
+            delete(key) {
+              delete this._data[String(key)];
+            }
+            forEach(callback) {
+              Object.keys(this._data).forEach((key) => {
+                this._data[key].forEach((value) => callback(value, key, this));
+              });
+            }
+            entries() {
+              const values = [];
+              this.forEach((value, key) => values.push([key, value]));
+              return values[Symbol.iterator]();
+            }
+            keys() {
+              const values = [];
+              this.forEach((value, key) => values.push(key));
+              return values[Symbol.iterator]();
+            }
+            values() {
+              const values = [];
+              this.forEach((value) => values.push(value));
+              return values[Symbol.iterator]();
+            }
+            toString() {
+              const values = [];
+              this.forEach((value, key) => values.push(
+                encodeURIComponent(key) + '=' + encodeURIComponent(value)
+              ));
+              return values.join('&');
+            }
+          };
+        }
+
+        if (typeof globalThis.getProxy === 'undefined') {
+          globalThis.getProxy = function() {
+            return globalThis.__catProxyUrl || '';
+          };
+          globalThis.getProxyUrl = globalThis.getProxy;
+        }
+        if (typeof globalThis.js2Proxy === 'undefined') {
+          globalThis.js2Proxy = async function() { return ''; };
+        }
+        if (typeof globalThis.md5X === 'undefined' &&
+            globalThis.Crypto && globalThis.Crypto.MD5) {
+          globalThis.md5X = function(value) {
+            return globalThis.Crypto.MD5(String(value)).toString();
+          };
+          globalThis.md5 = globalThis.md5X;
+        }
+
+        var __catLodashBase = globalThis._ || {};
+        var __catLodash = function(value) {
+          return typeof __catLodashBase === 'function'
+            ? __catLodashBase(value)
+            : value;
+        };
+        Object.getOwnPropertyNames(__catLodashBase).forEach(function(key) {
+          if (key === 'length' || key === 'name' || key === 'prototype') return;
+          try { __catLodash[key] = __catLodashBase[key]; } catch (e) {}
+        });
+        globalThis._ = __catLodash;
+        if (typeof globalThis._.random !== 'function') {
+          globalThis._.random = function(min, max) {
+            if (max === undefined) { max = min; min = 0; }
+            min = Math.ceil(Number(min) || 0);
+            max = Math.floor(Number(max) || 0);
+            return min + Math.floor(Math.random() * (max - min + 1));
+          };
+        }
+        if (typeof globalThis._.map !== 'function') {
+          globalThis._.map = function(collection, callback) {
+            if (collection == null) return [];
+            if (Array.isArray(collection)) return collection.map(callback);
+            return Object.keys(collection).map(function(key) {
+              return callback(collection[key], key, collection);
+            });
+          };
+        }
+        if (typeof globalThis._.each !== 'function') {
+          globalThis._.each = function(collection, callback) {
+            globalThis._.map(collection, callback);
+            return collection;
+          };
+          globalThis._.forEach = globalThis._.each;
+        }
+        if (typeof globalThis._.filter !== 'function') {
+          globalThis._.filter = function(collection, callback) {
+            if (collection == null) return [];
+            if (Array.isArray(collection)) return collection.filter(callback);
+            return Object.keys(collection).filter(function(key) {
+              return callback(collection[key], key, collection);
+            }).map(function(key) { return collection[key]; });
+          };
+        }
+        if (typeof globalThis._.get !== 'function') {
+          globalThis._.get = function(object, path, defaultValue) {
+            var current = object;
+            var parts = Array.isArray(path)
+              ? path
+              : String(path || '').replace(/\[(\d+)\]/g, '.$1').split('.');
+            for (var i = 0; i < parts.length; i++) {
+              if (current == null) return defaultValue;
+              current = current[parts[i]];
+            }
+            return current === undefined ? defaultValue : current;
+          };
+        }
+        globalThis.__catModules = globalThis.__catModules || {};
+      ''');
+    } catch (error) {
+      debugPrint('[CatvodOpen] 运行时兼容函数加载失败: $error');
+    }
   }
 
   @override
@@ -515,7 +726,300 @@ class CatvodOpenService implements ISpiderService {
     ''');
   }
 
-  Future<void> _loadRule(String ruleContent) async {
+  Future<String> _rewriteStaticImports(
+    String source, {
+    String? sourceUri,
+  }) async {
+    final output = <String>[];
+    for (final line in source.split('\n')) {
+      final trimmed = line.trim();
+      if (!RegExp(r'^import(?:\s|\{)').hasMatch(trimmed)) {
+        output.add(line);
+        continue;
+      }
+
+      final prefix = RegExp(
+        r'''^\s*import\s*(?:.*?\s*from\s*)?["'][^"']+["']\s*;?''',
+      ).firstMatch(line);
+      if (prefix == null) {
+        output.add(line);
+        continue;
+      }
+
+      final replacement = await _importReplacement(
+        prefix.group(0)!,
+        sourceUri,
+      );
+      final remainder = line.substring(prefix.end).trim();
+      final combined = [
+        if (replacement != null && replacement.isNotEmpty) replacement,
+        if (remainder.isNotEmpty) remainder,
+      ].join(' ');
+      if (combined.isNotEmpty) {
+        output.add(combined);
+      }
+    }
+    return output.join('\n');
+  }
+
+  Future<String?> _importReplacement(
+    String importLine,
+    String? parentSource,
+  ) async {
+    final importPattern = RegExp(
+      r'''^\s*import\s*(.*?)\s*from\s*['"]([^'"]+)['"]\s*;?\s*$''',
+    );
+    final sideEffectPattern = RegExp(
+      r'''^\s*import\s*['"]([^'"]+)['"]\s*;?\s*$''',
+    );
+
+    final match =
+        importPattern.firstMatch(importLine) ??
+        sideEffectPattern.firstMatch(importLine);
+    if (match == null) return null;
+
+    final hasFrom = match.groupCount >= 2 && match.group(2) != null;
+    final clause = hasFrom ? (match.group(1) ?? '').trim() : '';
+    final specifier = hasFrom ? match.group(2)! : match.group(1)!;
+
+    if (specifier == 'assets://js/lib/cat.js') {
+      return _importDeclaration(
+        clause,
+        'globalThis.cat || globalThis',
+        skipSameNames: true,
+      );
+    }
+    if (specifier == 'assets://js/lib/crypto-js.js') {
+      return null;
+    }
+    if (specifier == 'assets://js/lib/cheerio.min.js') {
+      final name = clause.split(',').first.trim();
+      return name.isEmpty
+          ? null
+          : 'var $name = (globalThis.cat && globalThis.cat.cheerio) || '
+                'globalThis.cheerio;';
+    }
+
+    final loaded = await _loadModule(specifier, parentSource);
+    if (clause.isEmpty) return null;
+    final moduleKey = _moduleKey(specifier, parentSource);
+    if (!loaded) {
+      debugPrint('[CatvodOpen] 未能加载静态依赖: $specifier');
+    }
+    return _importDeclaration(
+      clause,
+      'globalThis.__catModules[${jsonEncode(moduleKey)}] || {}',
+    );
+  }
+
+  String? _importDeclaration(
+    String clause,
+    String sourceExpression, {
+    bool skipSameNames = false,
+  }) {
+    if (clause.isEmpty) return null;
+    if (!clause.contains('{')) {
+      final name = clause.split(',').first.trim();
+      return name.isEmpty ? null : 'var $name = $sourceExpression;';
+    }
+    final namedMatch = RegExp(r'\{([\s\S]*?)\}').firstMatch(clause);
+    if (namedMatch == null) return null;
+    final declarations = <String>[];
+    for (final raw in (namedMatch.group(1) ?? '').split(',')) {
+      final parts = raw.trim().split(RegExp(r'\s+as\s+'));
+      if (parts.isEmpty || parts.first.trim().isEmpty) continue;
+      final sourceName = parts.first.trim();
+      final localName = parts.length > 1 ? parts[1].trim() : sourceName;
+      if (skipSameNames && sourceName == localName) continue;
+      declarations.add(
+        'var $localName = ($sourceExpression)[${jsonEncode(sourceName)}];',
+      );
+    }
+    return declarations.isEmpty ? null : declarations.join(' ');
+  }
+
+  String _moduleKey(String specifier, String? parentSource) {
+    if (specifier.startsWith('http://') ||
+        specifier.startsWith('https://') ||
+        specifier.startsWith('assets://')) {
+      return specifier;
+    }
+    if (parentSource != null && parentSource.startsWith('http')) {
+      return Uri.parse(parentSource).resolve(specifier).toString();
+    }
+    if (parentSource != null && File(parentSource).existsSync()) {
+      return path.normalize(
+        path.join(File(parentSource).parent.path, specifier),
+      );
+    }
+    return specifier;
+  }
+
+  Future<bool> _loadModule(String specifier, String? parentSource) async {
+    final key = _moduleKey(specifier, parentSource);
+    if (_loadedModules.contains(key)) return true;
+    _loadedModules.add(key);
+
+    try {
+      final source = await _readModuleSource(specifier, key);
+      if (source == null || source.trim().isEmpty) return false;
+
+      final rewritten = await _rewriteStaticImports(
+        source,
+        sourceUri: key,
+      );
+      final moduleCode = _transformModuleExports(rewritten);
+      _runtime.evaluate('''
+        globalThis.__catModules[${jsonEncode(key)}] = (function() {
+          $moduleCode
+        })();
+      ''');
+      return true;
+    } catch (error) {
+      debugPrint('[CatvodOpen] 加载静态依赖失败 $key: $error');
+      _loadedModules.remove(key);
+      return false;
+    }
+  }
+
+  Future<String?> _readModuleSource(
+    String specifier,
+    String resolvedKey,
+  ) async {
+    if (specifier.startsWith('assets://')) {
+      final assetPath = specifier.replaceFirst('assets://', 'assets/');
+      try {
+        return await rootBundle.loadString(assetPath);
+      } catch (_) {
+        return null;
+      }
+    }
+    if (resolvedKey.startsWith('http://') ||
+        resolvedKey.startsWith('https://')) {
+      final response = await _reqDio.get(
+        resolvedKey,
+        options: Options(responseType: ResponseType.plain),
+      );
+      if (response.statusCode != 200) return null;
+      return response.data?.toString();
+    }
+    final file = File(
+      resolvedKey.startsWith('file:')
+          ? Uri.parse(resolvedKey).toFilePath()
+          : resolvedKey,
+    );
+    return file.existsSync() ? file.readAsString() : null;
+  }
+
+  String _transformModuleExports(String source) {
+    final exports = <String, String>{};
+    final exportBlock = RegExp(r'export\s*\{([\s\S]*?)\}\s*;?');
+    var code = source.replaceAllMapped(exportBlock, (match) {
+      for (final raw in (match.group(1) ?? '').split(',')) {
+        final parts = raw.trim().split(RegExp(r'\s+as\s+'));
+        if (parts.isEmpty || parts.first.trim().isEmpty) continue;
+        final local = parts.first.trim();
+        final exported = parts.length > 1 ? parts[1].trim() : local;
+        exports[exported] = local;
+      }
+      return '';
+    });
+
+    final exportDeclaration = RegExp(
+      r'export\s+(function|const|let|var)\s+([A-Za-z_$][\w$]*)',
+    );
+    code = code.replaceAllMapped(exportDeclaration, (match) {
+      final name = match.group(2)!;
+      exports[name] = name;
+      return '${match.group(1)} $name';
+    });
+    code = code.replaceAll(RegExp(r'export\s+default\s+'), '');
+
+    final returned = exports.entries
+        .map((entry) => '${entry.key}: ${entry.value}')
+        .join(', ');
+    return '$code\nreturn {$returned};';
+  }
+
+  bool _isCompleteExportExpression(String source) {
+    final text = source.trim();
+    if (text.isEmpty) return false;
+
+    var braces = 0;
+    var parentheses = 0;
+    var brackets = 0;
+    String? quote;
+    var escaped = false;
+    var lineComment = false;
+    var blockComment = false;
+
+    for (var i = 0; i < text.length; i++) {
+      final char = text[i];
+      final next = i + 1 < text.length ? text[i + 1] : '';
+
+      if (lineComment) {
+        if (char == '\n') lineComment = false;
+        continue;
+      }
+      if (blockComment) {
+        if (char == '*' && next == '/') {
+          blockComment = false;
+          i++;
+        }
+        continue;
+      }
+      if (quote != null) {
+        if (escaped) {
+          escaped = false;
+        } else if (char == r'\') {
+          escaped = true;
+        } else if (char == quote) {
+          quote = null;
+        }
+        continue;
+      }
+
+      if (char == '/' && next == '/') {
+        lineComment = true;
+        i++;
+        continue;
+      }
+      if (char == '/' && next == '*') {
+        blockComment = true;
+        i++;
+        continue;
+      }
+      if (char == "'" || char == '"' || char == '`') {
+        quote = char;
+        continue;
+      }
+      if (char == '{') {
+        braces++;
+      } else if (char == '}') {
+        braces--;
+      } else if (char == '(') {
+        parentheses++;
+      } else if (char == ')') {
+        parentheses--;
+      } else if (char == '[') {
+        brackets++;
+      } else if (char == ']') {
+        brackets--;
+      }
+    }
+
+    return braces == 0 &&
+        parentheses == 0 &&
+        brackets == 0 &&
+        quote == null &&
+        !blockComment &&
+        (text.endsWith(';') || text.endsWith('}') || text.endsWith(')'));
+  }
+
+  Future<void> _loadRule(
+    String ruleContent, {
+    String? sourceUri,
+  }) async {
     _runtime.evaluate('''
       (function() {
         window.__defaultExports = null;
@@ -527,15 +1031,20 @@ class CatvodOpenService implements ISpiderService {
         delete window.Spider;
       })();
     ''');
+    await _ensureRuntimeHelpers();
+
     try {
-      var lines = ruleContent.split('\n');
+      final rewrittenRule = await _rewriteStaticImports(
+        ruleContent,
+        sourceUri: sourceUri,
+      );
+      var lines = rewrittenRule.split('\n');
       var outputLines = <String>[];
       var inDefaultExport = false;
       var buffer = <String>[];
 
       for (var line in lines) {
         var trimmed = line.trim();
-        if (trimmed.startsWith('import ')) continue;
 
         if (trimmed.startsWith('export function __jsEvalReturn')) {
           line = line.replaceFirst(
@@ -543,17 +1052,12 @@ class CatvodOpenService implements ISpiderService {
             'window.__jsEvalReturn = function ',
           );
           outputLines.add(line);
-          outputLines.add(
-            'if (typeof window.__jsEvalReturn === "undefined") window.__jsEvalReturn = __jsEvalReturn;',
-          );
           continue;
         }
 
         if (trimmed.startsWith('export default ')) {
           var rest = line.replaceFirst('export default ', '');
-          if (rest.trim().endsWith(';') ||
-              rest.trim().endsWith('}') ||
-              rest.trim().endsWith(')')) {
+          if (_isCompleteExportExpression(rest)) {
             outputLines.add('window.__defaultExports = $rest');
           } else {
             inDefaultExport = true;
@@ -565,9 +1069,7 @@ class CatvodOpenService implements ISpiderService {
         if (inDefaultExport) {
           buffer.add(line);
           var combined = buffer.join('\n');
-          if (combined.trim().endsWith(';') ||
-              combined.trim().endsWith('}') ||
-              combined.trim().endsWith(')')) {
+          if (_isCompleteExportExpression(combined)) {
             outputLines.add('window.__defaultExports = $combined');
             inDefaultExport = false;
             buffer.clear();
@@ -600,8 +1102,14 @@ class CatvodOpenService implements ISpiderService {
       final finalCode = 'var req = window.req;\n' + processed;
 
       try {
-        _runtime.evaluate(finalCode);
+        final evaluation = _runtime.evaluate(finalCode);
+        if (evaluation.stringResult.contains('Error:')) {
+          debugPrint(
+            '[CatvodOpen] Rule evaluation error: ${evaluation.stringResult}',
+          );
+        }
       } catch (e) {
+        debugPrint('[CatvodOpen] Rule evaluate error: $e');
         rethrow;
       }
 
@@ -625,7 +1133,10 @@ class CatvodOpenService implements ISpiderService {
 
       final result = _runtime.evaluate('''
         (function() {
-          var standardNames = ['init', 'home', 'homeVod', 'category', 'detail', 'play', 'search'];
+          var standardNames = [
+            'init', 'home', 'homeVod', 'category', 'detail', 'play',
+            'search', 'proxy', 'action'
+          ];
           var altNames = {
             home: ['home', 'homeContent'],
             homeVod: ['homeVod', 'homeVodContent'],
@@ -684,6 +1195,11 @@ class CatvodOpenService implements ISpiderService {
       ''');
 
       if (result.stringResult == 'null' || result.stringResult.isEmpty) {
+        debugPrint(
+          '[CatvodOpen] No API: default=${defType.stringResult}, '
+          'defaultValue=${defVal.stringResult}, '
+          'eval=${_runtime.evaluate('typeof window.__jsEvalReturn').stringResult}',
+        );
         throw Exception('No Cat API functions found');
       }
 
@@ -746,6 +1262,225 @@ class CatvodOpenService implements ISpiderService {
     }
   }
 
+  Future<void> _startProxyServer() async {
+    if (_proxyServer != null) return;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _proxyServer = server;
+    _proxyPort = server.port;
+    server.listen(_handleProxyRequest);
+  }
+
+  Future<void> _handleProxyRequest(HttpRequest request) async {
+    if (request.uri.path != '/proxy') {
+      request.response.statusCode = HttpStatus.notFound;
+      await request.response.close();
+      return;
+    }
+
+    try {
+      final params = Map<String, String>.from(request.uri.queryParameters);
+      final result = await _serial(() => _callProxy(params));
+      await _writeProxyResult(request, result);
+    } catch (error) {
+      try {
+        request.response.statusCode = HttpStatus.internalServerError;
+        request.response.write('CatVod proxy failed: $error');
+      } finally {
+        await request.response.close();
+      }
+    }
+  }
+
+  Future<List<dynamic>> _callProxy(Map<String, String> params) async {
+    if (_currentKey == null || !(_methodMap?.containsKey('proxy') ?? false)) {
+      return [
+        HttpStatus.notFound,
+        'text/plain',
+        'proxy method unavailable',
+      ];
+    }
+
+    try {
+      final result = await _invokeRaw('proxy', [params]);
+      if (result is List) return List<dynamic>.from(result);
+      if (result is Map && result['error'] != null) {
+        return [
+          HttpStatus.internalServerError,
+          'text/plain',
+          result['error'].toString(),
+        ];
+      }
+      return [
+        HttpStatus.internalServerError,
+        'text/plain',
+        'invalid proxy result',
+      ];
+    } catch (error) {
+      return [
+        HttpStatus.internalServerError,
+        'text/plain',
+        'proxy call failed: $error',
+      ];
+    }
+  }
+
+  Future<dynamic> _invokeRaw(String method, List<dynamic> args) async {
+    final runtime = _runtime;
+    final actualMethod = _methodMap?[method];
+    if (actualMethod == null) {
+      throw StateError('Method not found: $method');
+    }
+    final argsJson = jsonEncode(args);
+    final jsCode =
+        '''
+      (function() {
+        try {
+          var api = window._catApi || window.__defaultExports;
+          if (!api) throw new Error('API not ready');
+          var fn = api[${jsonEncode(actualMethod)}];
+          if (typeof fn !== 'function') throw new Error('Method not found');
+          var result = fn.apply(api, $argsJson);
+          if (result && typeof result.then === 'function') {
+            return result.then(function(value) {
+              return JSON.stringify(value === undefined || value === null
+                ? null
+                : value);
+            }).catch(function(error) {
+              return JSON.stringify({
+                error: error && error.message
+                  ? String(error.message)
+                  : String(error)
+              });
+            });
+          }
+          return JSON.stringify(result);
+        } catch (error) {
+          return JSON.stringify({
+            error: error && error.message
+              ? String(error.message)
+              : String(error)
+          });
+        }
+      })();
+    ''';
+
+    final jsResult = await runtime.evaluateAsync(jsCode);
+    runtime.executePendingJob();
+    final finalResult = await runtime
+        .handlePromise(jsResult)
+        .timeout(const Duration(seconds: 30));
+    dynamic parsed = jsonDecode(finalResult.stringResult);
+    if (parsed is String) parsed = jsonDecode(parsed);
+    return parsed;
+  }
+
+  Future<void> _writeProxyResult(
+    HttpRequest request,
+    List<dynamic> result,
+  ) async {
+    if (result.length < 3) {
+      request.response.statusCode = HttpStatus.internalServerError;
+      request.response.write('invalid proxy result');
+      await request.response.close();
+      return;
+    }
+
+    final status = (result[0] as num?)?.toInt() ?? HttpStatus.notFound;
+    final contentType = result[1]?.toString() ?? 'application/octet-stream';
+    final content = result[2];
+    final extraHeaders = result.length > 3 && result[3] is Map
+        ? Map<String, String>.from(
+            (result[3] as Map).map(
+              (key, value) => MapEntry(
+                key.toString(),
+                value is List ? value.join(', ') : '$value',
+              ),
+            ),
+          )
+        : <String, String>{};
+    final responseMode = result.length > 4 ? result[4] : null;
+
+    request.response.statusCode = status;
+    try {
+      request.response.headers.contentType = ContentType.parse(contentType);
+    } catch (_) {
+      request.response.headers.contentType = ContentType.binary;
+    }
+    request.response.headers.set('Access-Control-Allow-Origin', '*');
+    for (final entry in extraHeaders.entries) {
+      final key = entry.key.toLowerCase();
+      if (key == 'content-length' ||
+          key == 'transfer-encoding' ||
+          key == 'connection') {
+        continue;
+      }
+      request.response.headers.set(entry.key, entry.value);
+    }
+
+    if ((responseMode == 1 || responseMode == true) && content is String) {
+      try {
+        request.response.add(base64Decode(content));
+      } catch (_) {
+        request.response.statusCode = HttpStatus.internalServerError;
+      }
+      await request.response.close();
+      return;
+    }
+    if (responseMode == 2 && content is String) {
+      request.response.statusCode = HttpStatus.found;
+      request.response.headers.set(HttpHeaders.locationHeader, content);
+      await request.response.close();
+      return;
+    }
+    if (responseMode == 3 && content is String) {
+      try {
+        final range = request.headers.value(HttpHeaders.rangeHeader);
+        final upstream = await _reqDio.get<ResponseBody>(
+          content,
+          options: Options(
+            responseType: ResponseType.stream,
+            headers: {if (range != null) HttpHeaders.rangeHeader: range},
+          ),
+        );
+        request.response.statusCode = upstream.statusCode ?? HttpStatus.ok;
+        final upstreamType = upstream.headers.value(
+          HttpHeaders.contentTypeHeader,
+        );
+        if (upstreamType != null && upstreamType.isNotEmpty) {
+          try {
+            request.response.headers.contentType = ContentType.parse(
+              upstreamType,
+            );
+          } catch (_) {}
+        }
+        await request.response.addStream(
+          (upstream.data as ResponseBody).stream,
+        );
+      } catch (_) {
+        request.response.statusCode = HttpStatus.badGateway;
+      }
+      await request.response.close();
+      return;
+    }
+
+    if (content is Uint8List) {
+      request.response.add(content);
+    } else if (content is List<int>) {
+      request.response.add(content);
+    } else {
+      request.response.write(content?.toString() ?? '');
+    }
+    await request.response.close();
+  }
+
+  Future<void> _disposeProxyServer() async {
+    try {
+      await _proxyServer?.close(force: true);
+    } catch (_) {}
+    _proxyServer = null;
+    _proxyPort = 0;
+  }
+
   Future<void> _switchSiteInternal(
     String apiUrl,
     String siteKey, {
@@ -760,6 +1495,16 @@ class CatvodOpenService implements ISpiderService {
     final newRuntime = getJavascriptRuntime();
     _runtime = newRuntime;
     _initRuntime();
+    _runtimeHelpersReady = false;
+    _loadedModules.clear();
+    try {
+      await _startProxyServer();
+      _runtime.evaluate(
+        'globalThis.__catProxyUrl = ${jsonEncode(proxyUrl ?? '')};',
+      );
+    } catch (error) {
+      debugPrint('[CatvodOpen] 本地代理启动失败: $error');
+    }
 
     // 直接更新为新站点状态
     _currentKey = siteKey;
@@ -791,7 +1536,7 @@ class CatvodOpenService implements ISpiderService {
         if (content.isEmpty) {
           throw Exception('规则内容为空');
         }
-        await _loadRule(content);
+        await _loadRule(content, sourceUri: apiUrl);
       } else if (File(apiUrl).existsSync()) {
         // 本地文件源
         final content = await File(apiUrl).readAsString();
@@ -799,9 +1544,26 @@ class CatvodOpenService implements ISpiderService {
           throw Exception('本地规则文件为空: $apiUrl');
         }
         print('[CatvodOpen] 本地源文件: $apiUrl (${content.length} chars)');
-        await _loadRule(content);
+        await _loadRule(content, sourceUri: apiUrl);
       } else {
         await _loadRule(apiUrl);
+      }
+
+      if (_methodMap?.containsKey('init') == true) {
+        final initResult = await _callAsync('init', [
+          <String, dynamic>{
+            'stype': 4,
+            'skey': siteKey,
+            'sourceKey': siteKey,
+            'ext': ext ?? '',
+          },
+        ], optional: true);
+        final initError = initResult['error']?.toString() ?? '';
+        if (initError.isNotEmpty) {
+          // Many CatVod rules perform optional warm-up in init. Keep loading
+          // the source even if that warm-up fails; methods can retry lazily.
+          debugPrint('[CatvodOpen] init 非致命错误: $initError');
+        }
       }
 
       // 成功：dispose 旧 runtime
@@ -837,8 +1599,9 @@ class CatvodOpenService implements ISpiderService {
 
   Future<Map<String, dynamic>> _callAsync(
     String method,
-    List<dynamic> args,
-  ) async {
+    List<dynamic> args, {
+    bool optional = false,
+  }) async {
     final runtime = _runtime;
     final methodMap = _methodMap;
     if (methodMap == null || !methodMap.containsKey(method)) {
@@ -909,25 +1672,49 @@ class CatvodOpenService implements ISpiderService {
       final raw = finalResult.stringResult;
       try {
         dynamic parsed = jsonDecode(raw);
-        if (parsed is String) parsed = jsonDecode(parsed);
-        if (parsed is Map<String, dynamic>) {
-          if (parsed.containsKey('error')) {
-            return {'error': parsed['error'].toString()};
+        if (parsed is String) {
+          try {
+            parsed = jsonDecode(parsed);
+          } catch (_) {
+            if (method == 'init') return const {};
+            return {'data': parsed};
           }
-          return parsed;
         }
-        return {'error': '脚本执行失败：响应格式异常'};
+        if (parsed is Map) {
+          final resultMap = parsed.map(
+            (key, value) => MapEntry(key.toString(), value),
+          );
+          if (resultMap.containsKey('error')) {
+            final error = resultMap['error']?.toString().trim() ?? '';
+            if (error.isNotEmpty) return {'error': error};
+          }
+          return resultMap;
+        }
+        if (parsed is List) {
+          return {'list': parsed};
+        }
+        if (method == 'init' || parsed == null) {
+          return const {};
+        }
+        return {'data': parsed};
       } catch (e) {
         debugPrint('[CatvodOpen] Invalid script result: $raw');
         return {'error': '脚本执行失败：响应解析失败'};
       }
     } on TimeoutException catch (e) {
-      // 挂起的 Promise 会污染当前 runtime，标记 broken 并重建
-      _isBroken = true;
       debugPrint('[CatvodOpen] _callAsync 超时: $e');
-      _safeResetRuntime(runtime);
+      if (!optional) {
+        // 挂起的 Promise 会污染当前 runtime，标记 broken 并重建
+        _isBroken = true;
+        _safeResetRuntime(runtime);
+      }
       return {'error': ErrorFormatter.formatScriptError('脚本执行超时')};
     } catch (e) {
+      if (e is String) {
+        return {
+          'error': e.startsWith('脚本执行失败：') ? e : '脚本执行失败：$e',
+        };
+      }
       return {'error': ErrorFormatter.formatScriptError(e)};
     }
   }
@@ -1107,7 +1894,8 @@ class CatvodOpenService implements ISpiderService {
         } else if (text == 'false') {
           normalized[key] = 0;
         } else {
-          normalized[key] = int.tryParse(text);
+          final parsed = int.tryParse(text);
+          if (parsed != null) normalized[key] = parsed;
         }
       }
     }
@@ -1124,6 +1912,7 @@ class CatvodOpenService implements ISpiderService {
   }
 
   void dispose() {
+    unawaited(_disposeProxyServer());
     try {
       _runtime.dispose();
     } catch (e) {}

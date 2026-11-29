@@ -10,6 +10,7 @@ class DsEnv {
   final bool isTv;
   final bool isMobile;
   final int gwPort;
+  final String gwAuth;
   final Map<String, dynamic> safeInsets;
   final Map<String, dynamic>? theme;
 
@@ -19,6 +20,7 @@ class DsEnv {
     required this.isTv,
     required this.isMobile,
     required this.gwPort,
+    this.gwAuth = '',
     required this.safeInsets,
     this.theme,
   });
@@ -32,7 +34,11 @@ class DsEnv {
     return 'unknown';
   }
 
-  static DsEnv fromContext(BuildContext? context, {int gwPort = 5575}) {
+  static DsEnv fromContext(
+    BuildContext? context, {
+    int gwPort = 5575,
+    String gwAuth = '',
+  }) {
     Map<String, dynamic> safe = {'top': 0, 'bottom': 0, 'left': 0, 'right': 0};
     Map<String, dynamic>? theme;
     if (context != null) {
@@ -57,20 +63,22 @@ class DsEnv {
       isTv: false,
       isMobile: Platform.isAndroid || Platform.isIOS,
       gwPort: gwPort,
+      gwAuth: gwAuth,
       safeInsets: safe,
       theme: theme,
     );
   }
 
   Map<String, dynamic> toJson() => {
-        'version': version,
-        'platform': platform,
-        'isTv': isTv,
-        'isMobile': isMobile,
-        'gwPort': gwPort,
-        'safeInsets': safeInsets,
-        if (theme != null) 'theme': theme,
-      };
+    'version': version,
+    'platform': platform,
+    'isTv': isTv,
+    'isMobile': isMobile,
+    'gwPort': gwPort,
+    'gwAuth': gwAuth,
+    'safeInsets': safeInsets,
+    if (theme != null) 'theme': theme,
+  };
 
   String toJsonString() => jsonEncode(toJson());
 }

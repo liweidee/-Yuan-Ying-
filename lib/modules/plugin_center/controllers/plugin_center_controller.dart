@@ -16,6 +16,7 @@ import 'package:yuanying/modules/plugin_center/services/service_manager.dart';
 import 'package:yuanying/nodejs/nodejs_service.dart';
 import 'package:yuanying/modules/sandbox/services/sandbox_service_manager.dart';
 import 'package:yuanying/t4/services/jar_win_spider_service.dart';
+import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/services/magnet/magnet_plugin_service.dart';
 
 enum MarketFilter { all, updatable, installed, notInstalled }
@@ -285,6 +286,7 @@ class PluginCenterController extends GetxController {
     }
 
     reloadInstalled();
+    await restartMediaProxyIfNeeded(id);
   }
 
   /// 停掉所有 `runtime == runtimeId` 的服务
@@ -334,6 +336,20 @@ class PluginCenterController extends GetxController {
     }
     await InstallManager.instance.uninstall(plugin);
     reloadInstalled();
+    await restartMediaProxyIfNeeded(plugin.id);
+  }
+
+  /// 插件安装、启停或覆盖后重建代理后端。
+  ///
+  /// 失败时内置代理仍会由 MediaProxyBackend 自动接管；这里只记录异常，
+  /// 不把安装/卸载流程反向标记为失败。
+  Future<void> restartMediaProxyIfNeeded(String id) async {
+    if (id != 'mediaProxy' && id != 'mediaProxy-win') return;
+    try {
+      await MediaProxyBackend.instance.restart();
+    } catch (e) {
+      debugPrint('[PluginCenterController] restart media proxy failed: $e');
+    }
   }
 
   void reloadServices() {

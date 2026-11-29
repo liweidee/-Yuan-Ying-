@@ -395,8 +395,11 @@ class _MarketTabState extends State<MarketTab> {
               if (isRuntimeReplacement)
                 '更新运行时插件还会停止当前 Node、Python 或 QJS 的已加载实例，'
                     '避免可执行文件或原生库被占用。',
-              '更新完成后不会自动重启这些服务或实例，'
-                  '相关功能会在下次使用时重新加载；手动服务需再次启动。',
+              if (entry.id == 'mediaProxy' || entry.id == 'mediaProxy-win')
+                '更新完成后会自动重建媒体代理；插件不可用时回退到内置代理。'
+              else
+                '更新完成后不会自动重启这些服务或实例，'
+                    '相关功能会在下次使用时重新加载；手动服务需再次启动。',
             ].join('\n\n'),
           ),
           actions: [
@@ -439,6 +442,9 @@ class _MarketTabState extends State<MarketTab> {
     // 3. 刷新注册表 —— installRevision 自增，市场卡片与插件卡片同步更新
     _controller.reloadInstalled();
     _controller.reloadServices();
+    // 更新插件时上面已主动停掉旧服务；安装成功、取消或失败后都需恢复
+    // 代理后端。插件不可用时由 MediaProxyBackend 回退到内置实现。
+    await _controller.restartMediaProxyIfNeeded(entry.id);
   }
 }
 

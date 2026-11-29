@@ -48,6 +48,7 @@ import 'package:yuanying/services/external_player_service.dart';
 import 'package:yuanying/plugin/pl_player/models/external_player_type.dart';
 import 'package:yuanying/modules/setting/views/play_setting_page.dart';
 import 'package:yuanying/services/ad_block_proxy_service.dart';
+import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/utils/ios_pip_helper.dart';
 
 import 'package:yuanying/modules/download/models/cache_entry.dart';
@@ -2202,6 +2203,12 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
         return;
       }
 
+      final preferredQuality = _selectPreferredQuality(
+        playUrl.qualities,
+        currentQuality.value,
+      );
+      final preferredUrl = preferredQuality?.url ?? playUrl.defaultUrl;
+
       if (MagnetUri.isMagnetSource(playUrl.defaultUrl)) {
         if (!_isMagnetDetailMode) {
           checkAndHandlePushEpisode(
@@ -2270,6 +2277,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
           result = await _parseWithAllParsers(
             playUrl,
             preferredParser: isManualParser.value ? currentParser.value : null,
+            preferredUrl: preferredUrl,
           );
         } finally {
           // 只关闭本次解析弹窗，避免误伤其它层（如再上层的 WebView 弹窗）
@@ -2297,7 +2305,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
         SmartDialog.dismiss();
 
         final site = effectiveSite;
-        String? sniffUrl = playUrl.defaultUrl;
+        String? sniffUrl = preferredUrl;
 
         if (sniffUrl != null && sniffUrl.isNotEmpty) {
           if (!sniffUrl.startsWith('http://') &&
@@ -2472,11 +2480,12 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
 
   Future<PlayUrl?> _processWithParser(
     PlayUrl playUrl,
-    ParserSource parser,
-  ) async {
+    ParserSource parser, {
+    String? preferredUrl,
+  }) async {
     try {
-      final fullUrl =
-          '${parser.url}${Uri.encodeComponent(playUrl.defaultUrl ?? '')}';
+      final targetUrl = preferredUrl ?? playUrl.defaultUrl ?? '';
+      final fullUrl = '${parser.url}${Uri.encodeComponent(targetUrl)}';
 
       if (parser.type == 1) {
         final response = await Dio().get(
@@ -2524,6 +2533,28 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     }
   }
 
+  /// 按画质名称从当前剧集的画质列表中解析唯一选中项。
+  ///
+  /// 不同剧集的播放地址会变化，因此不能沿用上一集的 URL，只能沿用画质名称。
+  /// 当前集不提供上一档次时回退第一档，按钮高亮与实际播放仍保持一致。
+  PlayQuality? _selectPreferredQuality(
+    List<PlayQuality> qualities,
+    PlayQuality? preferred,
+  ) {
+    if (qualities.isEmpty) return null;
+    if (preferred != null) {
+      final preferredLabel = preferred.label.trim().toLowerCase();
+      if (preferredLabel.isNotEmpty) {
+        for (final quality in qualities) {
+          if (quality.label.trim().toLowerCase() == preferredLabel) {
+            return quality;
+          }
+        }
+      }
+    }
+    return qualities.first;
+  }
+
   Future<void> _startPlay(
     PlayUrl playUrl,
     bool autoPlay, {
@@ -2539,11 +2570,18 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
 
     this.autoPlay.value = autoPlay;
 
-    String? defaultUrl = playUrl.defaultUrl;
-    if (defaultUrl == null) {
+    // 画质高亮与实际播放必须使用同一个选择结果。
+    // 切集后会重新请求 PlayUrl，不能直接播放 qualities.first，
+    // 否则会出现“上一集选中的画质仍高亮，但实际播放第一档”的不一致。
+    final selectedQuality = _selectPreferredQuality(
+      playUrl.qualities,
+      currentQuality.value,
+    );
+    if (selectedQuality == null) {
       _handlePlayFailure('获取播放地址失败');
       return;
     }
+    String defaultUrl = selectedQuality.url;
 
     // ===== DASH 决策：强信号 > 显式声明 > 自动检测 =====
     // 优先级：
@@ -2616,9 +2654,8 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
       case 0: // 智能模式
         // 只有服务器没有返回 headers 时，才自动判断添加 UA
         if (playUrl.headers == null || playUrl.headers!.isEmpty) {
-          final url = defaultUrl;
-          if (url != null && url.isNotEmpty) {
-            final domain = _extractDomain(url);
+          if (defaultUrl.isNotEmpty) {
+            final domain = _extractDomain(defaultUrl);
             if (_isCloudStorage(domain)) {
               headers['User-Agent'] = BrowserUa.mob;
             } else {
@@ -2649,22 +2686,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     _currentPlayUrlIsDash = playUrl.isDash;
     _currentAudioUrl = resolvedAudioUrl;
 
-    // currentQuality 按 label 匹配保留用户选择；匹配不上时重置为第一个
-    if (playUrl.qualities.isNotEmpty) {
-      final prevLabel = currentQuality.value?.label;
-      PlayQuality? matched;
-      if (prevLabel != null) {
-        for (final q in playUrl.qualities) {
-          if (q.label == prevLabel) {
-            matched = q;
-            break;
-          }
-        }
-      }
-      currentQuality.value = matched ?? playUrl.qualities.first;
-    } else {
-      currentQuality.value = null;
-    }
+    currentQuality.value = selectedQuality;
 
     // 只有播放器数据源走代理（M3U8 + 开关开启时）
     final proxyUrl = _wrapUrlIfNeeded(defaultUrl, headers: headers);
@@ -2875,6 +2897,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
 
   /// 包装 URL：只有 M3U8 且开关开启时才走代理
   String _wrapUrlIfNeeded(String url, {Map<String, String>? headers}) {
+    url = MediaProxyBackend.instance.authorizeLocalUrl(url);
     return AdBlockProxyService.instance.wrapIfNeeded(
       url,
       referer: headers != null ? _findReferer(headers) : null,
@@ -3766,7 +3789,9 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     );
 
     // ===== 2. 获取播放地址 =====
-    final playUrl = currentPlayUrl.value;
+    final playUrl = MediaProxyBackend.instance.authorizeLocalUrl(
+      currentPlayUrl.value,
+    );
     if (playUrl.isEmpty) {
       SmartDialog.dismiss();
       SmartDialog.showToast('当前没有可投屏的视频');
@@ -3800,7 +3825,9 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
   ///   5. 通过 toast 反馈结果
   Future<void> openWithExternalPlayer() async {
     // ---- 1. 校验播放地址 ----
-    final url = currentPlayUrl.value;
+    final url = MediaProxyBackend.instance.authorizeLocalUrl(
+      currentPlayUrl.value,
+    );
     if (url.isEmpty) {
       SmartDialog.showToast('当前没有可播放的地址');
       return;
@@ -3865,7 +3892,9 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
   ///   - 本方法由 UI 下拉菜单直接指定类型
   Future<void> openWithPlayer(ExternalPlayerType type) async {
     // ---- 1. 校验播放地址 ----
-    final url = currentPlayUrl.value;
+    final url = MediaProxyBackend.instance.authorizeLocalUrl(
+      currentPlayUrl.value,
+    );
     if (url.isEmpty) {
       SmartDialog.showToast('当前没有可播放的地址');
       return;
@@ -4645,6 +4674,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
   Future<PlayUrl?> _parseWithAllParsers(
     PlayUrl playUrl, {
     ParserSource? preferredParser,
+    String? preferredUrl,
   }) async {
     final sources = parserSources;
     if (sources.isEmpty) {
@@ -4653,7 +4683,11 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
 
     // ===== 手动切换路径：只尝试用户选择的源 =====
     if (preferredParser != null) {
-      final result = await _processWithParser(playUrl, preferredParser);
+      final result = await _processWithParser(
+        playUrl,
+        preferredParser,
+        preferredUrl: preferredUrl,
+      );
       if (result != null) {
         return result;
       }
@@ -4666,7 +4700,11 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     if (mode == 0) {
       // 顺序解析（保持原状）
       for (final parser in sources) {
-        final result = await _processWithParser(playUrl, parser);
+        final result = await _processWithParser(
+          playUrl,
+          parser,
+          preferredUrl: preferredUrl,
+        );
         if (result != null) {
           currentParser.value = parser;
           return result;
@@ -4683,7 +4721,11 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
       }
 
       for (final parser in sources) {
-        _processWithParser(playUrl, parser)
+        _processWithParser(
+              playUrl,
+              parser,
+              preferredUrl: preferredUrl,
+            )
             .then((result) {
               if (result != null) {
                 if (!completer.isCompleted) {

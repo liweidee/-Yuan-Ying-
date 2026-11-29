@@ -153,7 +153,7 @@ class MediaProxyServer {
         return;
       }
 
-      if (request.uri.path != '/proxy') {
+      if (request.uri.path != '/proxy' && request.uri.path != '/webResource') {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
         return;
@@ -175,7 +175,7 @@ class MediaProxyServer {
     final qp = request.uri.queryParameters;
     var url = qp['url'] ?? '';
     final form = qp['form'] ?? '';
-    final headerJson = qp['header'] ?? '';
+    final headerJson = qp['header'] ?? qp['headers'] ?? '';
     final threadStr = qp['thread'] ?? '';
     final sizeStr = qp['size'] ?? qp['chunkSize'] ?? '';
     final windowStr = qp['window'] ?? '';

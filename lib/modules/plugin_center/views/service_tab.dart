@@ -438,7 +438,21 @@ class _ServiceCard extends StatelessWidget {
                           enabled: !starting,
                           onTap: () async {
                             try {
-                              await ServiceManager.instance.start(config.id);
+                              final runtimePlugin = InstallManager.instance
+                                  .findInstalled(config.runtime);
+                              final usesMediaProxyBackend =
+                                  (config.runtime == 'mediaProxy' ||
+                                      config.runtime == 'mediaProxy-win') &&
+                                  config.id ==
+                                      'svc-binary-${config.runtime}' &&
+                                  runtimePlugin?.enabled == true;
+                              if (usesMediaProxyBackend) {
+                                await controller.restartMediaProxyIfNeeded(
+                                  config.runtime,
+                                );
+                              } else {
+                                await ServiceManager.instance.start(config.id);
+                              }
                             } catch (_) {}
                           },
                         ),

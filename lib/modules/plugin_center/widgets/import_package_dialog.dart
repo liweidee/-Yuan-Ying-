@@ -602,6 +602,11 @@ class _ImportPackageDialogState extends State<_ImportPackageDialog> {
       if (staging.existsSync()) {
         await staging.delete(recursive: true);
       }
+      // 覆盖前已停止插件服务；无论本次导入成功还是失败，都恢复代理后端。
+      if ((id == 'mediaProxy' || id == 'mediaProxy-win') &&
+          Get.isRegistered<PluginCenterController>()) {
+        await Get.find<PluginCenterController>().restartMediaProxyIfNeeded(id);
+      }
     }
   }
 

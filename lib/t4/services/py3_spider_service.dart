@@ -1,5 +1,6 @@
 // lib/t4/services/py3_spider_service.dart
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
@@ -309,8 +310,14 @@ class Py3SpiderService implements ISpiderService {
 
   Future<void> unload() async {
     if (PythonRuntime.isAndroid) {
-      if (_androidKey != null) {
-        await PythonRuntime.androidUnload(_androidKey!);
+      // Android 的 AIDL 调用由宿主的单线程 executor 串行执行。旧 py 源
+      // 仍在发起慢请求时，如果这里同步等待 unloadSource，SourceManager
+      // 会连 currentSite / isSwitchingSite 都来不及更新，造成“点击无效”
+      // 的视觉假象。卸载属于切换后的尽力清理，不能阻塞新源切换。
+      final oldKey = _androidKey;
+      _androidKey = null;
+      if (oldKey != null) {
+        unawaited(PythonRuntime.androidUnload(oldKey));
       }
     } else if (PythonRuntime.isDesktopPlatform) {
       if (_apiUrl != null && _apiUrl!.isNotEmpty) {

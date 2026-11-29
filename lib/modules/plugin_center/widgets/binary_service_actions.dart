@@ -16,6 +16,7 @@ import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
 import 'package:yuanying/modules/plugin_center/services/service_manager.dart';
 import 'package:yuanying/modules/plugin_center/widgets/service_log_sheet.dart';
 import 'package:yuanying/modules/webview/views/webview_page.dart';
+import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 
 /// Android 标准外部存储挂载点（所有 App 通用）
 const String _externalRoot = '/storage/emulated/0';
@@ -189,10 +190,10 @@ const Map<String, BinaryServicePreset> _presets = {
   'mediaProxy-win': BinaryServicePreset(
     pluginId: 'mediaProxy-win',
     displayName: '媒体代理服务（Windows）',
-    defaultPort: 18080,
+    defaultPort: 5575,
     healthType: 'http',
     healthPath: '/',
-    defaultArgs: ['-port', '18080'],
+    defaultArgs: ['-port', '5575'],
     defaultEnv: const {},
     portArg: '-port',
   ),
@@ -363,7 +364,11 @@ class _BinaryServiceConfigDialogState
     super.initState();
     final preset = widget.preset;
     final port = _getPort(widget.plugin, preset);
-    final args = _getArgs(widget.plugin, preset);
+    final args = _applyPortArg(
+      _getArgs(widget.plugin, preset),
+      preset.portArg,
+      port,
+    );
     final env = _getEnv(widget.plugin, preset);
 
     _portCtrl = TextEditingController(text: '$port');
@@ -522,9 +527,14 @@ class _BinaryServiceConfigDialogState
               TextField(
                 controller: _portCtrl,
                 keyboardType: TextInputType.number,
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   labelText: '端口',
                   border: OutlineInputBorder(),
+                  helperText:
+                      widget.plugin.id == 'mediaProxy' ||
+                          widget.plugin.id == 'mediaProxy-win'
+                      ? '修改端口时，下方 -port 参数会同步'
+                      : null,
                 ),
               ),
               const SizedBox(height: 12),
@@ -839,17 +849,27 @@ Future<void> startBinaryService(
       Get.find<PluginCenterController>().reloadServices();
     }
 
-    // 已在运行则先停再起，确保端口/参数变更生效
-    final currentStatus = ServiceManager.instance.getStatus(preset.serviceId);
-    if (currentStatus == ServiceStatus.running ||
-        currentStatus == ServiceStatus.starting) {
-      await ServiceManager.instance.stop(preset.serviceId);
-    }
+    if (plugin.id == 'mediaProxy' || plugin.id == 'mediaProxy-win') {
+      // 媒体代理是应用基础能力：由后端选择器统一补齐 -auth，并在插件
+      // 启动失败时回退内置实现。
+      try {
+        await MediaProxyBackend.instance.restart();
+      } catch (e) {
+        SmartDialog.showToast('媒体代理启动失败：$e');
+      }
+    } else {
+      // 已在运行则先停再起，确保端口/参数变更生效
+      final currentStatus = ServiceManager.instance.getStatus(preset.serviceId);
+      if (currentStatus == ServiceStatus.running ||
+          currentStatus == ServiceStatus.starting) {
+        await ServiceManager.instance.stop(preset.serviceId);
+      }
 
-    try {
-      await ServiceManager.instance.start(preset.serviceId);
-    } catch (_) {
-      // 错误提示由 onEvent 统一处理
+      try {
+        await ServiceManager.instance.start(preset.serviceId);
+      } catch (_) {
+        // 错误提示由 onEvent 统一处理
+      }
     }
 
     // 最短显示 300ms，避免快速失败时 loading 一闪而过
@@ -865,6 +885,14 @@ Future<void> stopBinaryService(
 ) async {
   final preset = getBinaryPreset(plugin.id);
   if (preset == null) return;
+  if (plugin.id == 'mediaProxy' || plugin.id == 'mediaProxy-win') {
+    try {
+      await MediaProxyBackend.instance.fallbackToBuiltin();
+    } catch (e) {
+      SmartDialog.showToast('切换到内置媒体代理失败：$e');
+    }
+    return;
+  }
   await ServiceManager.instance.stop(preset.serviceId);
 }
 

@@ -114,6 +114,9 @@ class DsBridgeService {
       if (!url) return '';
       var gw = (ENV && ENV.gwPort) || 5575;
       var s = 'http://127.0.0.1:' + gw + '/webResource?url=' + encodeURIComponent(url);
+      if (ENV && ENV.gwAuth) {
+        s += '&auth=' + encodeURIComponent(ENV.gwAuth);
+      }
       if (opts && opts.headers) {
         try { s += '&headers=' + encodeURIComponent(JSON.stringify(opts.headers)); }
         catch (e) {}

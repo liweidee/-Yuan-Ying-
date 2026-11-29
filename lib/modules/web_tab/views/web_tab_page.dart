@@ -20,6 +20,7 @@ import 'package:yuanying/modules/web_tab/services/ds_bridge_service.dart';
 import 'package:yuanying/modules/web_tab/services/ds_handlers.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_source_switch_dialog.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_tab_topbar.dart';
+import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 
@@ -1095,7 +1096,18 @@ class _WebTabPageState extends State<WebTabPage>
             callback: (args) => _handlers!.dispatchRaw(args),
           );
 
-          final env = DsEnv.fromContext(context);
+          final backend = MediaProxyBackend.instance;
+          try {
+            await backend.start();
+          } catch (e) {
+            debugPrint('[WebTab] MediaProxy 启动失败: $e');
+          }
+          if (!mounted) return;
+          final env = DsEnv.fromContext(
+            context,
+            gwPort: backend.port,
+            gwAuth: backend.auth,
+          );
           await c.addUserScript(
             userScript: UserScript(
               source: DsBridgeService.buildSkeleton(env),

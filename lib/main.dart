@@ -75,7 +75,7 @@ import 'package:yuanying/services/ad_block_proxy_service.dart';
 
 import 'package:yuanying/services/tmdb_match_cache_service.dart';
 
-import 'package:yuanying/services/media_proxy/media_proxy_server.dart';
+import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 
 import 'package:yuanying/modules/download/services/cache_service.dart';
 import 'package:yuanying/services/magnet/magnet_cache_manager.dart';
@@ -99,9 +99,6 @@ import 'package:yuanying/modules/video/controllers/video_controller.dart';
 // ============================================================================
 // ===== WebView 环境（用于 Windows 平台） =====
 WebViewEnvironment? webViewEnvironment;
-
-/// MediaProxy 全局实例（固定端口 9988）
-MediaProxyServer? mediaProxyServer;
 
 /// ===== 桌面端窗口尺寸约束 =====
 /// 最小宽度：下发给原生的硬限制，向左拖到 400 卡住（与原逻辑一致）。
@@ -170,8 +167,7 @@ class _AppLifecycleObserver extends WidgetsBindingObserver {
       PythonRuntime.dispose();
 
       // 停止 MediaProxy
-      mediaProxyServer?.stop();
-      mediaProxyServer = null;
+      unawaited(MediaProxyBackend.instance.stop());
 
       // 沙盒服务关闭（异步不阻塞）
       unawaited(SandboxServiceManager.instance.shutdown());
@@ -535,26 +531,20 @@ void main() async {
   }, permanent: true);
 
   // ==========================================================================
-  // 启动 MediaProxy 代理服务（固定端口 5575）
-  // 说明：代理服务独立运行在固定端口 5575，任何播放器/代码只需访问
-  //      http://127.0.0.1:5575/proxy?url=xxx 即可使用，无需额外调用。
+  // 启动 MediaProxy。Android / Windows 优先插件，失败自动回退内置实现。
   // ==========================================================================
-  try {
-    mediaProxyServer = MediaProxyServer(
-      port: 5575,
-      log: (msg) {
-        debugPrint(msg);
-        if (Get.isRegistered<SystemLogService>()) {
-          Get.find<SystemLogService>().info(msg);
-        }
-      },
-    );
-    await mediaProxyServer!.start();
-    debugPrint('[MediaProxy] 已启动: http://127.0.0.1:5575/proxy');
-  } catch (e) {
-    debugPrint('[MediaProxy] 启动失败: $e');
-    mediaProxyServer = null;
-  }
+  // 插件启动包含最长 15 秒的探活，不应阻塞首屏；Web Tab 创建时会等待
+  // MediaProxyBackend.start() 的同一个 Future。
+  unawaited(
+    MediaProxyBackend.instance.start().then((_) {
+      debugPrint(
+        '[MediaProxy] 已启动: '
+        'http://127.0.0.1:${MediaProxyBackend.instance.port}/proxy',
+      );
+    }).catchError((Object e) {
+      debugPrint('[MediaProxy] 启动失败: $e');
+    }),
+  );
 
   // ===== 沙盒服务管理器（全局单例，常驻）=====
   Get.put(SandboxServiceManager.instance, permanent: true);
@@ -641,8 +631,7 @@ class _WindowListener extends WindowListener {
     } catch (_) {}
 
     try {
-      await mediaProxyServer?.stop();
-      mediaProxyServer = null;
+      await MediaProxyBackend.instance.stop();
     } catch (_) {}
 
     try {
