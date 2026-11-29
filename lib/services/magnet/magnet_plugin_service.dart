@@ -192,7 +192,9 @@ class MagnetPluginService {
     } finally {
       malloc.free(magnetPtr);
     }
-    if (parseTaskId <= 0) {
+    // Native task handles are allocated from zero. The C ABI returns -1 only
+    // when task creation fails, so handle 0 is valid on a fresh process.
+    if (parseTaskId < 0) {
       throw const MagnetPluginException('磁力链接解析失败');
     }
     debugPrint(
@@ -295,7 +297,7 @@ class MagnetPluginService {
     } finally {
       malloc.free(hashPtr);
     }
-    if (playTaskId <= 0) {
+    if (playTaskId < 0) {
       throw const MagnetPluginException('磁力播放任务启动失败');
     }
     debugPrint(

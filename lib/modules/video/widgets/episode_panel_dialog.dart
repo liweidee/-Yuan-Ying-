@@ -203,6 +203,8 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
           _buildToolbar(theme, isWide),
           if (isMulti)
             Container(
+              // 外层必须撑满弹窗宽度，否则 Column 会把缩宽的 TabBar 居中。
+              width: double.infinity,
               height: 44,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Align(
@@ -211,11 +213,22 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
                   controller: _sourceTabController,
                   tabAlignment: TabAlignment.start,
                   padding: EdgeInsets.zero,
-                  labelPadding: const EdgeInsets.only(right: 24),
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 12),
                   isScrollable: true,
                   labelStyle: const TextStyle(fontSize: 12),
                   unselectedLabelStyle: const TextStyle(fontSize: 12),
-                  tabs: sourceNames.map((name) => Tab(text: name)).toList(),
+                  tabs: sourceNames
+                      .map(
+                        (name) => Tab(
+                          child: Text(
+                            name,
+                            textAlign: TextAlign.center,
+                            softWrap: false,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      )
+                      .toList(),
                   dividerHeight: 1,
                   dividerColor: theme.dividerColor.withValues(alpha: 0.1),
                 ),
@@ -250,6 +263,8 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
                   mainAxisSize: MainAxisSize.max,
                   children: [
                     Container(
+                      // 分组栏同样需要独立占满宽度，不能依赖 TabBar 自身宽度。
+                      width: double.infinity,
                       height: 34,
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Align(
@@ -258,10 +273,9 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
                           tabAlignment: TabAlignment.start,
                           isScrollable: true,
                           padding: EdgeInsets.zero,
-                          labelPadding: const EdgeInsets.only(
-                            right: 20,
-                            top: 2,
-                            bottom: 2,
+                          labelPadding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 2,
                           ),
                           labelStyle: const TextStyle(
                             fontSize: 11,
@@ -280,7 +294,14 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
                           tabs: List.generate(groupCount, (index) {
                             final start = index * 50 + 1;
                             final end = (start + 49).clamp(0, total);
-                            return Tab(text: '$start-$end');
+                            return Tab(
+                              child: Text(
+                                '$start-$end',
+                                textAlign: TextAlign.center,
+                                softWrap: false,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            );
                           }),
                           onTap: (index) {
                             _itemScrollControllers[tabIndex].animateTo(

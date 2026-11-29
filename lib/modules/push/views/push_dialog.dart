@@ -104,10 +104,14 @@ class _PushDialogState extends State<PushDialog> {
               // ===== URL 输入行 =====
               _buildUrlInputRow(colorScheme),
 
-              const SizedBox(height: 12),
-
-              // ===== 本地文件行 =====
-              _buildLocalFileRow(colorScheme),
+              Obx(
+                () => _selectedMode.value == ParseMode.direct
+                    ? Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: _buildLocalFileRow(colorScheme),
+                      )
+                    : const SizedBox.shrink(),
+              ),
 
               const SizedBox(height: 20),
 
@@ -350,7 +354,12 @@ class _PushDialogState extends State<PushDialog> {
               () {
                 final isSelected = _selectedMode.value == mode;
                 return GestureDetector(
-                  onTap: () => _selectedMode.value = mode,
+                  onTap: () {
+                    _selectedMode.value = mode;
+                    if (mode != ParseMode.direct) {
+                      _selectedFilePath.value = '';
+                    }
+                  },
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     decoration: BoxDecoration(
@@ -416,7 +425,6 @@ class _PushDialogState extends State<PushDialog> {
           TextPosition(offset: text.length),
         );
         _inputFocusNode.requestFocus();
-        SmartDialog.showToast('已粘贴');
       } else {
         SmartDialog.showToast('剪贴板为空');
       }
@@ -494,16 +502,9 @@ class _PushDialogState extends State<PushDialog> {
       }
       if (!await MagnetPluginGate.ensureReady()) return;
 
-      final navigator = Navigator.of(context);
-      if (navigator.canPop()) {
-        navigator.pop();
-        // Let the modal-bottom-sheet route finish before pushing Detail.
-        await Future<void>.delayed(const Duration(milliseconds: 250));
-      }
-
       final tag = 'push_${DateTime.now().millisecondsSinceEpoch}';
       final title = MagnetUri.displayNameFromMagnet(input) ?? '磁力播放';
-      await Get.toNamed(
+      Get.toNamed(
         AppPages.detail,
         arguments: {
           'isMagnetMode': true,
