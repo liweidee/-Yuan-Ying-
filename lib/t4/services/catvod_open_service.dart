@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
-import 'package:flutter/services.dart' show rootBundle;
 import 'package:flutter_js/flutter_js.dart';
 import 'package:flutter/foundation.dart';
 import 'package:yuanying/utils/storage.dart';
@@ -11,10 +10,15 @@ import '../models/play_url.dart';
 import '../models/video_detail.dart';
 import 'i_spider_service.dart';
 import 'package:yuanying/services/debug_log_service.dart';
-import 'package:yuanying/t4/services/qjs_catvod_runtime_js.dart';
 import 'package:yuanying/utils/error_formatter.dart';
 import 'site_switch_result.dart';
 
+/// CatVod runtime used on iOS (and other platforms without QJS).
+///
+/// Keep the rule-loading sequence compatible with the original runtime:
+/// loading a rule must not inject extra libraries or invoke its `init()` hook.
+/// Rules may define `init` only for host-specific features, and it is safe for
+/// that hook to depend on globals that this legacy runtime does not provide.
 class CatvodOpenService implements ISpiderService {
   String? _currentKey;
   Map<String, dynamic>? _currentExtMap;
@@ -23,12 +27,10 @@ class CatvodOpenService implements ISpiderService {
   bool _isBroken = false;
   bool get isBroken => _isBroken;
   String? _lastSwitchError;
-  dynamic _currentRawExt;
 
   late JavascriptRuntime _runtime;
   final Dio _reqDio = _createReqDio();
 
-  static String? _cheerioSource;
   Future<void> _operationChain = Future<void>.value();
 
   /// 防止 _resetRuntime 重入的标志
@@ -513,18 +515,6 @@ class CatvodOpenService implements ISpiderService {
     ''');
   }
 
-  Future<void> _ensureHtmlParser() async {
-    final currentType = _runtime
-        .evaluate('typeof globalThis.pdfh')
-        .stringResult;
-    if (currentType == 'function') return;
-    _cheerioSource ??= await rootBundle.loadString(
-      'assets/js/lib/cheerio.min.js',
-    );
-    _runtime.evaluate(_cheerioSource!);
-    _runtime.evaluate(qjsCatVodHtmlParserJs);
-  }
-
   Future<void> _loadRule(String ruleContent) async {
     _runtime.evaluate('''
       (function() {
@@ -537,8 +527,6 @@ class CatvodOpenService implements ISpiderService {
         delete window.Spider;
       })();
     ''');
-    await _ensureHtmlParser();
-
     try {
       var lines = ruleContent.split('\n');
       var outputLines = <String>[];
@@ -775,7 +763,6 @@ class CatvodOpenService implements ISpiderService {
 
     // 直接更新为新站点状态
     _currentKey = siteKey;
-    _currentRawExt = ext ?? '';
     _methodMap = null;
     _isBroken = false;
     _lastSwitchError = null;
@@ -815,21 +802,6 @@ class CatvodOpenService implements ISpiderService {
         await _loadRule(content);
       } else {
         await _loadRule(apiUrl);
-      }
-
-      if (_methodMap?.containsKey('init') == true) {
-        final initResult = await _callAsync('init', [
-          <String, dynamic>{
-            'stype': 4,
-            'skey': siteKey,
-            'sourceKey': siteKey,
-            'ext': _currentRawExt,
-          },
-        ]);
-        final initError = initResult['error']?.toString() ?? '';
-        if (initError.isNotEmpty) {
-          throw Exception('规则初始化失败：$initError');
-        }
       }
 
       // 成功：dispose 旧 runtime
@@ -938,16 +910,6 @@ class CatvodOpenService implements ISpiderService {
       try {
         dynamic parsed = jsonDecode(raw);
         if (parsed is String) parsed = jsonDecode(parsed);
-        // CatVod only uses init for side effects. Its return value is not an
-        // API response and may legitimately be a string, array, boolean, etc.
-        // Treating that value as a Map caused iOS to report a format error.
-        if (method == 'init') {
-          if (parsed is Map && parsed['error'] != null) {
-            final error = parsed['error'].toString().trim();
-            if (error.isNotEmpty) return {'error': error};
-          }
-          return const {};
-        }
         if (parsed is Map<String, dynamic>) {
           if (parsed.containsKey('error')) {
             return {'error': parsed['error'].toString()};
@@ -979,7 +941,6 @@ class CatvodOpenService implements ISpiderService {
         return {'error': '脚本执行失败：规则未加载，请切换其他源'};
       }
       try {
-        await _ensureHtmlParser();
         return await _callAsync(method, args);
       } catch (error) {
         return {'error': error.toString()};

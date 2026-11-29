@@ -1,10 +1,4 @@
 <div align="center">
-    <img width="200" height="200" src="assets/images/logo/logo.png">
-</div>
-
-
-
-<div align="center">
     <h1>源影</h1>
 <div align="center">
     
@@ -21,9 +15,7 @@
 
 - [x] Android
 - [x] iOS
-- [x] Pad
 - [x] Windows
-- [x] Linux
 
 
 ## feat

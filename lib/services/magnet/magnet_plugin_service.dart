@@ -211,47 +211,55 @@ class MagnetPluginService {
     // Never busy-poll native task state on Flutter's UI isolate. Yielding here
     // lets dialogs paint and prevents the polling loop from starving the native
     // network goroutines and the rest of the application.
-    await _yieldBeforePolling();
-    while (DateTime.now().isBefore(deadline)) {
-      final snapshot = _poll(parseTaskId);
-      lastSnapshot = snapshot;
-      if (snapshot.state != lastLoggedState) {
-        lastLoggedState = snapshot.state;
-        debugPrint(
-          '[Magnet] parse state=${snapshot.state} '
-          'error=${snapshot.error.isEmpty ? '-' : snapshot.error}',
-        );
-      }
-      if (snapshot.isError) {
-        throw MagnetPluginException(
-          snapshot.error.isEmpty ? '磁力任务失败' : snapshot.error,
-        );
-      }
-      final infoHash = snapshot.infoHash;
-      if (snapshot.state == 'ready' &&
-          infoHash != null &&
-          infoHash.isNotEmpty) {
-        return MagnetExpansion(
-          originalMagnet: nativeMagnet,
-          infoHash: infoHash,
-          files: snapshot.files,
-        );
-      }
+    try {
       await _yieldBeforePolling();
+      while (DateTime.now().isBefore(deadline)) {
+        final snapshot = _poll(parseTaskId);
+        lastSnapshot = snapshot;
+        if (snapshot.state != lastLoggedState) {
+          lastLoggedState = snapshot.state;
+          debugPrint(
+            '[Magnet] parse state=${snapshot.state} '
+            'error=${snapshot.error.isEmpty ? '-' : snapshot.error}',
+          );
+        }
+        if (snapshot.isError) {
+          throw MagnetPluginException(
+            snapshot.error.isEmpty ? '磁力任务失败' : snapshot.error,
+          );
+        }
+        final infoHash = snapshot.infoHash;
+        if (snapshot.state == 'ready' &&
+            infoHash != null &&
+            infoHash.isNotEmpty) {
+          return MagnetExpansion(
+            originalMagnet: nativeMagnet,
+            infoHash: infoHash,
+            files: snapshot.files,
+          );
+        }
+        await _yieldBeforePolling();
+      }
+      debugPrint(
+        '[Magnet] metadata timeout infohash='
+        '${MagnetUri.infoHashFromMagnet(magnet) ?? '-'} '
+        'state=${lastSnapshot?.state ?? 'unknown'} '
+        'peers=${lastSnapshot?.peers ?? 0} '
+        'seeders=${lastSnapshot?.seeders ?? 0} '
+        'files=${lastSnapshot?.files.length ?? 0}',
+      );
+      throw MagnetPluginException(
+        '磁力元数据解析超时（${timeout.inSeconds} 秒内未获取到种子信息）。'
+        '最后状态 ${lastSnapshot?.state ?? 'unknown'}，'
+        '节点 ${lastSnapshot?.peers ?? 0}',
+      );
+    } finally {
+      // The native engine is single-task serialized. Release the metadata task
+      // before Detail subsequently starts playback with the same info hash.
+      try {
+        _dmDispose!(parseTaskId);
+      } catch (_) {}
     }
-    debugPrint(
-      '[Magnet] metadata timeout infohash='
-      '${MagnetUri.infoHashFromMagnet(magnet) ?? '-'} '
-      'state=${lastSnapshot?.state ?? 'unknown'} '
-      'peers=${lastSnapshot?.peers ?? 0} '
-      'seeders=${lastSnapshot?.seeders ?? 0} '
-      'files=${lastSnapshot?.files.length ?? 0}',
-    );
-    throw MagnetPluginException(
-      '磁力元数据解析超时（${timeout.inSeconds} 秒内未获取到种子信息）。'
-      '最后状态 ${lastSnapshot?.state ?? 'unknown'}，'
-      '节点 ${lastSnapshot?.peers ?? 0}',
-    );
   }
 
   Future<MagnetPlaybackResult> resolveToStream({
