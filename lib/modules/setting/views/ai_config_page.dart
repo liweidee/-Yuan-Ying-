@@ -10,6 +10,7 @@ import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
 import 'package:yuanying/modules/setting/controllers/ai_config_controller.dart';
 import 'package:yuanying/modules/setting/models/ai_config.dart';
 import 'package:yuanying/modules/setting/widgets/model_picker_sheet.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class AiConfigPage extends StatefulWidget {
   const AiConfigPage({super.key});
@@ -50,13 +51,13 @@ class _AiConfigPageState extends State<AiConfigPage> {
   }
 
   AiConfig _collect() => AiConfig(
-        apiBaseUrl: _baseUrlCtrl.text.trim(),
-        apiKey: _apiKeyCtrl.text.trim(),
-        model: _modelCtrl.text.trim().isEmpty
-            ? 'gpt-4o-mini'
-            : _modelCtrl.text.trim(),
-        maxToolCalls: _maxToolCalls.round(),
-      );
+    apiBaseUrl: _baseUrlCtrl.text.trim(),
+    apiKey: _apiKeyCtrl.text.trim(),
+    model: _modelCtrl.text.trim().isEmpty
+        ? 'gpt-4o-mini'
+        : _modelCtrl.text.trim(),
+    maxToolCalls: _maxToolCalls.round(),
+  );
 
   Future<void> _onTest() async {
     if (_testing) return;
@@ -157,8 +158,7 @@ class _AiConfigPageState extends State<AiConfigPage> {
     }
     setState(() {
       _baseUrlCtrl.text = 'http://127.0.0.1:${r.port}/v1';
-      if (r.models.isNotEmpty &&
-          !r.models.contains(_modelCtrl.text.trim())) {
+      if (r.models.isNotEmpty && !r.models.contains(_modelCtrl.text.trim())) {
         _modelCtrl.text = r.models.first;
       }
     });
@@ -203,10 +203,7 @@ class _AiConfigPageState extends State<AiConfigPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'AI 助手',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-        ),
+        title: const Text('AI 助手'),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(
@@ -229,27 +226,24 @@ class _AiConfigPageState extends State<AiConfigPage> {
                 ),
                 child: Row(
                   children: [
-                    Icon(Icons.smart_toy_outlined,
-                        color: colorScheme.primary, size: 28),
+                    Icon(
+                      Icons.smart_toy_outlined,
+                      color: colorScheme.primary,
+                      size: 28,
+                    ),
                     const SizedBox(width: 12),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text(
+                          Text(
                             '打开 AI 助手',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                            ),
+                            style: SettingTextStyles.itemTitle(theme),
                           ),
                           const SizedBox(height: 4),
                           Text(
                             '对话式遥控：换源、播放、切台等',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colorScheme.outline,
-                            ),
+                            style: SettingTextStyles.itemDescription(theme),
                           ),
                         ],
                       ),
@@ -349,7 +343,9 @@ class _AiConfigPageState extends State<AiConfigPage> {
                               ? const SizedBox(
                                   width: 18,
                                   height: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 )
                               : const Icon(Icons.cloud_download_outlined),
                         ),
@@ -365,20 +361,14 @@ class _AiConfigPageState extends State<AiConfigPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               '测试连接',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                              ),
+                              style: SettingTextStyles.itemTitle(theme),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               '验证基址与 Key 是否可用',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colorScheme.outline,
-                              ),
+                              style: SettingTextStyles.itemDescription(theme),
                             ),
                           ],
                         ),
@@ -406,20 +396,15 @@ class _AiConfigPageState extends State<AiConfigPage> {
                     children: [
                       Row(
                         children: [
-                          const Expanded(
+                          Expanded(
                             child: Text(
                               '工具使用次数',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                              ),
+                              style: SettingTextStyles.itemTitle(theme),
                             ),
                           ),
                           Text(
                             '${_maxToolCalls.round()} 次',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
+                            style: theme.textTheme.titleSmall?.copyWith(
                               color: colorScheme.primary,
                             ),
                           ),
@@ -428,10 +413,7 @@ class _AiConfigPageState extends State<AiConfigPage> {
                       const SizedBox(height: 2),
                       Text(
                         '限制单轮对话中模型可调用工具的最大轮数（默认 5）',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colorScheme.outline,
-                        ),
+                        style: SettingTextStyles.itemDescription(theme),
                       ),
                       Slider(
                         value: _maxToolCalls,
@@ -439,8 +421,7 @@ class _AiConfigPageState extends State<AiConfigPage> {
                         max: 20,
                         divisions: 19,
                         label: '${_maxToolCalls.round()}',
-                        onChanged: (v) =>
-                            setState(() => _maxToolCalls = v),
+                        onChanged: (v) => setState(() => _maxToolCalls = v),
                       ),
                     ],
                   ),
@@ -453,20 +434,14 @@ class _AiConfigPageState extends State<AiConfigPage> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               '清空凭据',
-                              style: TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                              ),
+                              style: SettingTextStyles.itemTitle(theme),
                             ),
                             const SizedBox(height: 2),
                             Text(
                               '清除已保存的基址、Key 与模型',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: colorScheme.outline,
-                              ),
+                              style: SettingTextStyles.itemDescription(theme),
                             ),
                           ],
                         ),

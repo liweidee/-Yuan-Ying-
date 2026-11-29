@@ -26,6 +26,7 @@ import 'package:yuanying/models/common/nav_bar_config.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/models/common/bg_source_type.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class StyleSetting extends StatefulWidget {
   const StyleSetting({super.key});
@@ -41,8 +42,11 @@ class _StyleSettingState extends State<StyleSetting> {
 
   String _bgSubtitle() {
     if (!SettingPref.bgEnabled) return '为 App 设置背景（默认关闭）';
-    final type = BgSourceType.values[
-        SettingPref.bgSourceTypeIndex.clamp(0, BgSourceType.values.length - 1)];
+    final type =
+        BgSourceType.values[SettingPref.bgSourceTypeIndex.clamp(
+          0,
+          BgSourceType.values.length - 1,
+        )];
     switch (type) {
       case BgSourceType.none:
         return '已启用 · 未选择背景';
@@ -159,7 +163,8 @@ class _StyleSettingState extends State<StyleSetting> {
             context: context,
             icon: Icons.calendar_view_week_outlined,
             title: '列表宽度（dp）限制',
-            subtitle: '当前: 主页${SettingPref.recommendCardWidth.toInt()}dp 其他${SettingPref.smallCardWidth.toInt()}dp',
+            subtitle:
+                '当前: 主页${SettingPref.recommendCardWidth.toInt()}dp 其他${SettingPref.smallCardWidth.toInt()}dp',
             onTap: _showCardWidthDialog,
           ),
           const SizedBox(height: 8),
@@ -358,7 +363,9 @@ class _StyleSettingState extends State<StyleSetting> {
 
   // ----- 字体字重 -----
   void _showFontWeightDialog() async {
-    final dynamic rawValue = StorageManager.getSetting<dynamic>(SettingBoxKey.appFontWeight);
+    final dynamic rawValue = StorageManager.getSetting<dynamic>(
+      SettingBoxKey.appFontWeight,
+    );
     int intValue;
     if (rawValue is bool) {
       intValue = rawValue ? 4 : -1;
@@ -402,7 +409,9 @@ class _StyleSettingState extends State<StyleSetting> {
     const minUiScale = 0.5;
     const maxUiScale = 2.0;
     double uiScale = SettingPref.uiScale;
-    final textController = TextEditingController(text: uiScale.toStringAsFixed(2));
+    final textController = TextEditingController(
+      text: uiScale.toStringAsFixed(2),
+    );
 
     final result = await showDialog<double>(
       context: context,
@@ -429,7 +438,9 @@ class _StyleSettingState extends State<StyleSetting> {
               ),
               TextFormField(
                 controller: textController,
-                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
                 inputFormatters: [
                   LengthLimitingTextInputFormatter(4),
                   FilteringTextInputFormatter.allow(RegExp(r'[\d.]+')),
@@ -441,7 +452,9 @@ class _StyleSettingState extends State<StyleSetting> {
                 ),
                 onChanged: (value) {
                   final parsed = double.tryParse(value);
-                  if (parsed != null && parsed >= minUiScale && parsed <= maxUiScale) {
+                  if (parsed != null &&
+                      parsed >= minUiScale &&
+                      parsed <= maxUiScale) {
                     setDialogState(() {
                       uiScale = parsed;
                     });
@@ -722,8 +735,12 @@ class _StyleSettingState extends State<StyleSetting> {
                     onChanged: (value) => springDescription[index] = value,
                     inputFormatters: [
                       !physicalMode && index == 1
-                          ? FilteringTextInputFormatter.allow(RegExp(r'[-\d.]+'))
-                          : FilteringTextInputFormatter.allow(RegExp(r'[\d.]+')),
+                          ? FilteringTextInputFormatter.allow(
+                              RegExp(r'[-\d.]+'),
+                            )
+                          : FilteringTextInputFormatter.allow(
+                              RegExp(r'[\d.]+'),
+                            ),
                     ],
                     decoration: InputDecoration(labelText: labels[index]),
                   );
@@ -807,6 +824,8 @@ class _StyleSettingState extends State<StyleSetting> {
     required VoidCallback onTap,
   }) {
     final theme = Theme.of(context);
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return Material(
       color: Colors.transparent,
@@ -843,16 +862,10 @@ class _StyleSettingState extends State<StyleSetting> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      title,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                    ),
+                    Text(title, style: titleStyle),
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        subtitle,
-                        style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
-                      ),
+                      child: Text(subtitle, style: subtitleStyle),
                     ),
                   ],
                 ),
@@ -875,6 +888,8 @@ class _StyleSettingState extends State<StyleSetting> {
     bool needReboot = false,
   }) {
     final theme = Theme.of(context);
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return Material(
       color: Colors.transparent,
@@ -908,16 +923,10 @@ class _StyleSettingState extends State<StyleSetting> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                  ),
+                  Text(title, style: titleStyle),
                   Padding(
                     padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
-                    ),
+                    child: Text(subtitle, style: subtitleStyle),
                   ),
                 ],
               ),
@@ -947,6 +956,8 @@ class _StyleSettingState extends State<StyleSetting> {
     required VoidCallback onTitleTap,
   }) {
     final theme = Theme.of(context);
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     final dynamic rawValue = StorageManager.getSetting<dynamic>(switchKey);
     int intValue;
@@ -994,16 +1005,10 @@ class _StyleSettingState extends State<StyleSetting> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      title,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                    ),
+                    Text(title, style: titleStyle),
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        subtitle,
-                        style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
-                      ),
+                      child: Text(subtitle, style: subtitleStyle),
                     ),
                   ],
                 ),

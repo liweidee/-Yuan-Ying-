@@ -16,6 +16,7 @@ import 'package:yuanying/utils/storage.dart';
 import 'package:yuanying/utils/permission_handler.dart';
 import 'package:yuanying/utils/platform_utils.dart';
 import 'package:yuanying/utils/storage_utils.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class SiteConfigPage extends StatelessWidget {
   const SiteConfigPage({super.key});
@@ -31,7 +32,7 @@ class SiteConfigPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('接口配置', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        title: const Text('接口配置'),
         actions: [
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_vert, size: 24),
@@ -61,27 +62,63 @@ class SiteConfigPage extends StatelessWidget {
             itemBuilder: (context) => [
               const PopupMenuItem(
                 value: 'backup_clipboard',
-                child: Row(children: [Icon(Icons.copy, size: 18), SizedBox(width: 8), Text('备份所有接口（剪切板）')]),
+                child: Row(
+                  children: [
+                    Icon(Icons.copy, size: 18),
+                    SizedBox(width: 8),
+                    Text('备份所有接口（剪切板）'),
+                  ],
+                ),
               ),
               const PopupMenuItem(
                 value: 'backup_file',
-                child: Row(children: [Icon(Icons.save_alt, size: 18), SizedBox(width: 8), Text('备份所有接口（文件）')]),
+                child: Row(
+                  children: [
+                    Icon(Icons.save_alt, size: 18),
+                    SizedBox(width: 8),
+                    Text('备份所有接口（文件）'),
+                  ],
+                ),
               ),
               const PopupMenuItem(
                 value: 'import_package',
-                child: Row(children: [Icon(Icons.archive, size: 18), SizedBox(width: 8), Text('导入配置包')]),
+                child: Row(
+                  children: [
+                    Icon(Icons.archive, size: 18),
+                    SizedBox(width: 8),
+                    Text('导入配置包'),
+                  ],
+                ),
               ),
               const PopupMenuItem(
                 value: 'restore_manual',
-                child: Row(children: [Icon(Icons.edit, size: 18), SizedBox(width: 8), Text('手动输入（恢复）')]),
+                child: Row(
+                  children: [
+                    Icon(Icons.edit, size: 18),
+                    SizedBox(width: 8),
+                    Text('手动输入（恢复）'),
+                  ],
+                ),
               ),
               const PopupMenuItem(
                 value: 'restore_clipboard',
-                child: Row(children: [Icon(Icons.content_paste, size: 18), SizedBox(width: 8), Text('恢复所有接口（剪切板）')]),
+                child: Row(
+                  children: [
+                    Icon(Icons.content_paste, size: 18),
+                    SizedBox(width: 8),
+                    Text('恢复所有接口（剪切板）'),
+                  ],
+                ),
               ),
               const PopupMenuItem(
                 value: 'restore_file',
-                child: Row(children: [Icon(Icons.folder_open, size: 18), SizedBox(width: 8), Text('恢复所有接口（文件）')]),
+                child: Row(
+                  children: [
+                    Icon(Icons.folder_open, size: 18),
+                    SizedBox(width: 8),
+                    Text('恢复所有接口（文件）'),
+                  ],
+                ),
               ),
             ],
           ),
@@ -101,7 +138,8 @@ class SiteConfigPage extends StatelessWidget {
         return ListView.separated(
           padding: const EdgeInsets.all(Style.safeSpace),
           itemCount: controller.sites.length,
-          separatorBuilder: (context, index) => const SizedBox(height: Style.cardSpace),
+          separatorBuilder: (context, index) =>
+              const SizedBox(height: Style.cardSpace),
           itemBuilder: (context, index) {
             final site = controller.sites[index];
             final isCurrent = controller.currentSiteKey.value == site.key;
@@ -149,7 +187,9 @@ class SiteConfigPage extends StatelessWidget {
             color: theme.colorScheme.surface,
             borderRadius: Style.mdRadius,
             border: Border.all(
-              color: isCurrent ? theme.colorScheme.primary : theme.colorScheme.outline.withOpacity(0.15),
+              color: isCurrent
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.outline.withOpacity(0.15),
               width: isCurrent ? 1.5 : 1,
             ),
             boxShadow: [
@@ -168,10 +208,16 @@ class SiteConfigPage extends StatelessWidget {
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: isCurrent ? theme.colorScheme.primary.withOpacity(0.1) : theme.colorScheme.primaryContainer.withOpacity(0.2),
+                    color: isCurrent
+                        ? theme.colorScheme.primary.withOpacity(0.1)
+                        : theme.colorScheme.primaryContainer.withOpacity(0.2),
                     borderRadius: Style.mdRadius,
                   ),
-                  child: Icon(Icons.folder, color: theme.colorScheme.primary, size: 24),
+                  child: Icon(
+                    Icons.folder,
+                    color: theme.colorScheme.primary,
+                    size: 24,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
@@ -183,18 +229,22 @@ class SiteConfigPage extends StatelessWidget {
                           Expanded(
                             child: Text(
                               site.name,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: isCurrent ? theme.colorScheme.primary : theme.colorScheme.onSurface,
-                              ),
+                              style: SettingTextStyles.itemTitle(theme)
+                                  ?.copyWith(
+                                    color: isCurrent
+                                        ? theme.colorScheme.primary
+                                        : theme.colorScheme.onSurface,
+                                  ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           const SizedBox(width: 6),
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
                             decoration: BoxDecoration(
                               color: theme.colorScheme.tertiaryContainer,
                               borderRadius: BorderRadius.circular(4),
@@ -216,14 +266,18 @@ class SiteConfigPage extends StatelessWidget {
                           '本地 py / dr2 / dr3 / js / html 源',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+                          style: SettingTextStyles.itemDescription(theme),
                         ),
                       ),
                     ],
                   ),
                 ),
                 if (isCurrent) ...[
-                  Icon(Icons.check_circle, color: theme.colorScheme.primary, size: 20),
+                  Icon(
+                    Icons.check_circle,
+                    color: theme.colorScheme.primary,
+                    size: 20,
+                  ),
                   const SizedBox(width: 4),
                 ],
                 IconButton(
@@ -240,7 +294,11 @@ class SiteConfigPage extends StatelessWidget {
   }
 
   // ========== 空状态 & 普通卡片 ==========
-  Widget _buildEmptyState(BuildContext context, ThemeData theme, SiteConfigController controller) {
+  Widget _buildEmptyState(
+    BuildContext context,
+    ThemeData theme,
+    SiteConfigController controller,
+  ) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -288,7 +346,9 @@ class SiteConfigPage extends StatelessWidget {
             color: theme.colorScheme.surface,
             borderRadius: Style.mdRadius,
             border: Border.all(
-              color: isCurrent ? theme.colorScheme.primary : theme.colorScheme.outline.withOpacity(0.15),
+              color: isCurrent
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.outline.withOpacity(0.15),
               width: isCurrent ? 1.5 : 1,
             ),
             boxShadow: [
@@ -307,11 +367,19 @@ class SiteConfigPage extends StatelessWidget {
                   width: 48,
                   height: 48,
                   decoration: BoxDecoration(
-                    color: isCurrent ? theme.colorScheme.primary.withOpacity(0.1) : theme.colorScheme.primaryContainer.withOpacity(0.2),
+                    color: isCurrent
+                        ? theme.colorScheme.primary.withOpacity(0.1)
+                        : theme.colorScheme.primaryContainer.withOpacity(0.2),
                     borderRadius: Style.mdRadius,
                   ),
                   child: Icon(
-                    isLocalZip ? Icons.folder_zip : (site.isLocalFile ? Icons.insert_drive_file : (isLocal ? Icons.folder_open_outlined : Icons.link)),
+                    isLocalZip
+                        ? Icons.folder_zip
+                        : (site.isLocalFile
+                              ? Icons.insert_drive_file
+                              : (isLocal
+                                    ? Icons.folder_open_outlined
+                                    : Icons.link)),
                     color: theme.colorScheme.primary,
                     size: 24,
                   ),
@@ -326,11 +394,12 @@ class SiteConfigPage extends StatelessWidget {
                           Expanded(
                             child: Text(
                               site.name,
-                              style: TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w600,
-                                color: isCurrent ? theme.colorScheme.primary : theme.colorScheme.onSurface,
-                              ),
+                              style: SettingTextStyles.itemTitle(theme)
+                                  ?.copyWith(
+                                    color: isCurrent
+                                        ? theme.colorScheme.primary
+                                        : theme.colorScheme.onSurface,
+                                  ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -339,7 +408,10 @@ class SiteConfigPage extends StatelessWidget {
                             const SizedBox(width: 6),
                             if (isLocalZip)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: theme.colorScheme.tertiaryContainer,
                                   borderRadius: BorderRadius.circular(4),
@@ -348,14 +420,18 @@ class SiteConfigPage extends StatelessWidget {
                                   '本地ZIP',
                                   style: TextStyle(
                                     fontSize: 10,
-                                    color: theme.colorScheme.onTertiaryContainer,
+                                    color:
+                                        theme.colorScheme.onTertiaryContainer,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               )
                             else if (site.isLocalFile)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: theme.colorScheme.secondaryContainer,
                                   borderRadius: BorderRadius.circular(4),
@@ -364,14 +440,18 @@ class SiteConfigPage extends StatelessWidget {
                                   '本地文件',
                                   style: TextStyle(
                                     fontSize: 10,
-                                    color: theme.colorScheme.onSecondaryContainer,
+                                    color:
+                                        theme.colorScheme.onSecondaryContainer,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               )
                             else if (site.isLocalConfig)
                               Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
                                 decoration: BoxDecoration(
                                   color: theme.colorScheme.secondaryContainer,
                                   borderRadius: BorderRadius.circular(4),
@@ -380,7 +460,8 @@ class SiteConfigPage extends StatelessWidget {
                                   '本地缓存',
                                   style: TextStyle(
                                     fontSize: 10,
-                                    color: theme.colorScheme.onSecondaryContainer,
+                                    color:
+                                        theme.colorScheme.onSecondaryContainer,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
@@ -391,17 +472,23 @@ class SiteConfigPage extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text(
-                          isLocalZip ? (site.zipFilePath ?? site.api) : site.api,
+                          isLocalZip
+                              ? (site.zipFilePath ?? site.api)
+                              : site.api,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+                          style: SettingTextStyles.itemDescription(theme),
                         ),
                       ),
                     ],
                   ),
                 ),
                 if (isCurrent) ...[
-                  Icon(Icons.check_circle, color: theme.colorScheme.primary, size: 20),
+                  Icon(
+                    Icons.check_circle,
+                    color: theme.colorScheme.primary,
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
                 ],
                 PopupMenuButton<String>(
@@ -418,9 +505,40 @@ class SiteConfigPage extends StatelessWidget {
                     }
                   },
                   itemBuilder: (context) => [
-                    const PopupMenuItem(value: 'edit', child: Row(children: [Icon(Icons.edit_outlined, size: 18), SizedBox(width: 8), Text('编辑')])),
-                    const PopupMenuItem(value: 'copy', child: Row(children: [Icon(Icons.copy, size: 18), SizedBox(width: 8), Text('复制链接')])),
-                    const PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete_outline, size: 18, color: Colors.red), SizedBox(width: 8), Text('删除', style: TextStyle(color: Colors.red))])),
+                    const PopupMenuItem(
+                      value: 'edit',
+                      child: Row(
+                        children: [
+                          Icon(Icons.edit_outlined, size: 18),
+                          SizedBox(width: 8),
+                          Text('编辑'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'copy',
+                      child: Row(
+                        children: [
+                          Icon(Icons.copy, size: 18),
+                          SizedBox(width: 8),
+                          Text('复制链接'),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.delete_outline,
+                            size: 18,
+                            color: Colors.red,
+                          ),
+                          SizedBox(width: 8),
+                          Text('删除', style: TextStyle(color: Colors.red)),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ],
@@ -455,7 +573,10 @@ class SiteConfigPage extends StatelessWidget {
   // ================================================================
   // 恢复功能
   // ================================================================
-  void _performRestore(List<Map<String, dynamic>> newSites, SiteConfigController controller) {
+  void _performRestore(
+    List<Map<String, dynamic>> newSites,
+    SiteConfigController controller,
+  ) {
     // 保留手动源配置
     final existing = GStorage.getCustomSites();
     final manual = existing.firstWhere(
@@ -491,7 +612,10 @@ class SiteConfigPage extends StatelessWidget {
     SmartDialog.showToast('恢复成功');
   }
 
-  Future<void> _restoreFromClipboard(BuildContext context, SiteConfigController controller) async {
+  Future<void> _restoreFromClipboard(
+    BuildContext context,
+    SiteConfigController controller,
+  ) async {
     final clipboardData = await Clipboard.getData(Clipboard.kTextPlain);
     if (clipboardData == null || clipboardData.text == null) {
       SmartDialog.showToast('剪切板为空');
@@ -508,13 +632,19 @@ class SiteConfigPage extends StatelessWidget {
         SmartDialog.showToast('剪切板内容格式错误：期望数组格式');
         return;
       }
-      _performRestore(jsonData.map((e) => Map<String, dynamic>.from(e)).toList(), controller);
+      _performRestore(
+        jsonData.map((e) => Map<String, dynamic>.from(e)).toList(),
+        controller,
+      );
     } catch (e) {
       SmartDialog.showToast('解析剪切板内容失败: $e');
     }
   }
 
-  Future<void> _restoreFromFile(BuildContext context, SiteConfigController controller) async {
+  Future<void> _restoreFromFile(
+    BuildContext context,
+    SiteConfigController controller,
+  ) async {
     if (!await _checkStoragePermission(context)) return;
     try {
       final file = await FilePicker.pickFile(
@@ -528,13 +658,19 @@ class SiteConfigPage extends StatelessWidget {
         SmartDialog.showToast('文件内容格式错误：期望数组格式');
         return;
       }
-      _performRestore(jsonData.map((e) => Map<String, dynamic>.from(e)).toList(), controller);
+      _performRestore(
+        jsonData.map((e) => Map<String, dynamic>.from(e)).toList(),
+        controller,
+      );
     } catch (e) {
       SmartDialog.showToast('加载文件失败: $e');
     }
   }
 
-  void _showManualRestoreDialog(BuildContext context, SiteConfigController controller) {
+  void _showManualRestoreDialog(
+    BuildContext context,
+    SiteConfigController controller,
+  ) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final TextEditingController textController = TextEditingController();
@@ -552,9 +688,15 @@ class SiteConfigPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('恢复所有接口配置', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: colorScheme.onSurface)),
+              Text(
+                '恢复所有接口配置',
+                style: SettingTextStyles.dialogTitle(theme),
+              ),
               const SizedBox(height: 12),
-              Text('请粘贴完整的接口列表 JSON 数组', style: TextStyle(fontSize: 13, color: colorScheme.outline)),
+              Text(
+                '请粘贴完整的接口列表 JSON 数组',
+                style: SettingTextStyles.itemDescription(theme),
+              ),
               const SizedBox(height: 12),
               Expanded(
                 child: TextField(
@@ -563,7 +705,9 @@ class SiteConfigPage extends StatelessWidget {
                   expands: true,
                   style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
                   decoration: InputDecoration(
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                     contentPadding: const EdgeInsets.all(12),
                     hintText: '粘贴 JSON 数组...',
                   ),
@@ -576,10 +720,17 @@ class SiteConfigPage extends StatelessWidget {
                   GestureDetector(
                     onTap: () => Navigator.pop(dialogContext),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       child: Text(
                         '取消',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: colorScheme.outline),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: colorScheme.outline,
+                        ),
                       ),
                     ),
                   ),
@@ -597,7 +748,9 @@ class SiteConfigPage extends StatelessWidget {
                           SmartDialog.showToast('格式错误：期望数组');
                           return;
                         }
-                        final sites = jsonData.map((e) => Map<String, dynamic>.from(e)).toList();
+                        final sites = jsonData
+                            .map((e) => Map<String, dynamic>.from(e))
+                            .toList();
                         Navigator.pop(dialogContext);
                         _performRestore(sites, controller);
                       } catch (e) {
@@ -605,10 +758,17 @@ class SiteConfigPage extends StatelessWidget {
                       }
                     },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       child: Text(
                         '恢复',
-                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: colorScheme.primary),
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.primary,
+                        ),
                       ),
                     ),
                   ),
@@ -624,7 +784,10 @@ class SiteConfigPage extends StatelessWidget {
   // ================================================================
   // 导入配置包：中央弹窗
   // ================================================================
-  void _showImportPackageDialog(BuildContext context, SiteConfigController controller) {
+  void _showImportPackageDialog(
+    BuildContext context,
+    SiteConfigController controller,
+  ) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
 
@@ -640,11 +803,17 @@ class SiteConfigPage extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text('导入配置包', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: colorScheme.onSurface)),
+              Text(
+                '导入配置包',
+                style: SettingTextStyles.dialogTitle(theme),
+              ),
               const SizedBox(height: 16),
               ListTile(
                 leading: Icon(Icons.edit, color: colorScheme.primary),
-                title: Text('手动输入', style: TextStyle(color: colorScheme.onSurface)),
+                title: Text(
+                  '手动输入',
+                  style: SettingTextStyles.itemTitle(theme),
+                ),
                 onTap: () {
                   Navigator.pop(dialogContext);
                   _showManualImportDialog(context, controller);
@@ -652,7 +821,10 @@ class SiteConfigPage extends StatelessWidget {
               ),
               ListTile(
                 leading: Icon(Icons.content_paste, color: colorScheme.primary),
-                title: Text('从剪切板导入', style: TextStyle(color: colorScheme.onSurface)),
+                title: Text(
+                  '从剪切板导入',
+                  style: TextStyle(color: colorScheme.onSurface),
+                ),
                 onTap: () {
                   Navigator.pop(dialogContext);
                   _importFromClipboard(context, controller);
@@ -660,7 +832,10 @@ class SiteConfigPage extends StatelessWidget {
               ),
               ListTile(
                 leading: Icon(Icons.folder_open, color: colorScheme.primary),
-                title: Text('从本地文件导入', style: TextStyle(color: colorScheme.onSurface)),
+                title: Text(
+                  '从本地文件导入',
+                  style: TextStyle(color: colorScheme.onSurface),
+                ),
                 onTap: () {
                   Navigator.pop(dialogContext);
                   _importFromLocalFile(context, controller);
@@ -674,7 +849,10 @@ class SiteConfigPage extends StatelessWidget {
     );
   }
 
-  void _showManualImportDialog(BuildContext context, SiteConfigController controller) {
+  void _showManualImportDialog(
+    BuildContext context,
+    SiteConfigController controller,
+  ) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final TextEditingController textController = TextEditingController();
@@ -692,9 +870,15 @@ class SiteConfigPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('手动输入配置', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: colorScheme.onSurface)),
+              Text(
+                '手动输入配置',
+                style: SettingTextStyles.dialogTitle(theme),
+              ),
               const SizedBox(height: 12),
-              Text('请粘贴完整的 JSON 配置（包含 sites 和 parses）', style: TextStyle(fontSize: 13, color: colorScheme.outline)),
+              Text(
+                '请粘贴完整的 JSON 配置（包含 sites 和 parses）',
+                style: SettingTextStyles.itemDescription(theme),
+              ),
               const SizedBox(height: 12),
               Expanded(
                 child: TextField(
@@ -703,7 +887,9 @@ class SiteConfigPage extends StatelessWidget {
                   expands: true,
                   style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
                   decoration: InputDecoration(
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                     contentPadding: const EdgeInsets.all(12),
                     hintText: '粘贴 JSON 配置...',
                   ),
@@ -716,7 +902,10 @@ class SiteConfigPage extends StatelessWidget {
                   GestureDetector(
                     onTap: () => Navigator.pop(dialogContext),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       child: Text(
                         '取消',
                         style: TextStyle(
@@ -741,7 +930,8 @@ class SiteConfigPage extends StatelessWidget {
                           SmartDialog.showToast('配置格式错误：期望对象格式');
                           return;
                         }
-                        if (jsonData['sites'] == null || jsonData['sites'] is! List) {
+                        if (jsonData['sites'] == null ||
+                            jsonData['sites'] is! List) {
                           SmartDialog.showToast('配置格式错误：缺少 sites 字段');
                           return;
                         }
@@ -752,7 +942,10 @@ class SiteConfigPage extends StatelessWidget {
                       }
                     },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       child: Text(
                         '确定',
                         style: TextStyle(
@@ -772,7 +965,10 @@ class SiteConfigPage extends StatelessWidget {
     );
   }
 
-  void _importFromClipboard(BuildContext context, SiteConfigController controller) async {
+  void _importFromClipboard(
+    BuildContext context,
+    SiteConfigController controller,
+  ) async {
     final clipboardData = await Clipboard.getData(Clipboard.kTextPlain);
     if (clipboardData == null || clipboardData.text == null) {
       SmartDialog.showToast('剪切板为空');
@@ -799,7 +995,10 @@ class SiteConfigPage extends StatelessWidget {
     }
   }
 
-  void _importFromLocalFile(BuildContext context, SiteConfigController controller) async {
+  void _importFromLocalFile(
+    BuildContext context,
+    SiteConfigController controller,
+  ) async {
     if (!await _checkStoragePermission(context)) return;
     try {
       final file = await FilePicker.pickFile(
@@ -825,7 +1024,12 @@ class SiteConfigPage extends StatelessWidget {
       _pendingConfigPackage = jsonData;
 
       final baseName = file.name.split('.').first;
-      _showAddDialog(context, controller, initialName: baseName, initialApi: file.path);
+      _showAddDialog(
+        context,
+        controller,
+        initialName: baseName,
+        initialApi: file.path,
+      );
     } catch (e) {
       SmartDialog.showToast('加载文件失败: $e');
     }
@@ -859,26 +1063,45 @@ class SiteConfigPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('导入配置', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: colorScheme.onSurface)),
+              Text(
+                '导入配置',
+                style: SettingTextStyles.dialogTitle(theme),
+              ),
               const SizedBox(height: 16),
-              Text('检测到配置包，包含 $sitesCount 个站点', style: TextStyle(fontSize: 14, color: colorScheme.outline)),
+              Text(
+                '检测到配置包，包含 $sitesCount 个站点',
+                style: SettingTextStyles.itemDescription(theme),
+              ),
               const SizedBox(height: 16),
               TextField(
                 controller: nameController,
                 style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
                 decoration: InputDecoration(
                   labelText: '线路名称',
-                  labelStyle: TextStyle(fontSize: 13, color: colorScheme.outline),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  labelStyle: TextStyle(
+                    fontSize: 13,
+                    color: colorScheme.outline,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                    borderSide: BorderSide(
+                      color: colorScheme.outline.withOpacity(0.2),
+                    ),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+                    borderSide: BorderSide(
+                      color: colorScheme.primary,
+                      width: 1.5,
+                    ),
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                 ),
               ),
               const SizedBox(height: 24),
@@ -888,7 +1111,10 @@ class SiteConfigPage extends StatelessWidget {
                   GestureDetector(
                     onTap: () => Navigator.pop(dialogContext),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       child: Text(
                         '取消',
                         style: TextStyle(
@@ -908,12 +1134,16 @@ class SiteConfigPage extends StatelessWidget {
                         return;
                       }
                       Navigator.pop(dialogContext);
-                      final fileName = '${name}_${DateTime.now().millisecondsSinceEpoch}.json';
+                      final fileName =
+                          '${name}_${DateTime.now().millisecondsSinceEpoch}.json';
                       controller.addLocalConfig(name, fileName, configPackage);
                       SmartDialog.showToast('配置导入成功');
                     },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
                       child: Text(
                         '导入',
                         style: TextStyle(
@@ -936,13 +1166,19 @@ class SiteConfigPage extends StatelessWidget {
   // ================================================================
   // 备份功能
   // ================================================================
-  void _exportToClipboard(BuildContext context, SiteConfigController controller) {
+  void _exportToClipboard(
+    BuildContext context,
+    SiteConfigController controller,
+  ) {
     final configs = GStorage.getCustomSites();
     Clipboard.setData(ClipboardData(text: jsonEncode(configs)));
     SmartDialog.showToast('已备份到剪切板');
   }
 
-  void _exportToFile(BuildContext context, SiteConfigController controller) async {
+  void _exportToFile(
+    BuildContext context,
+    SiteConfigController controller,
+  ) async {
     if (!await _checkStoragePermission(context)) return;
     final content = jsonEncode(GStorage.getCustomSites());
     final bytes = Uint8List.fromList(utf8.encode(content));
@@ -981,7 +1217,9 @@ class SiteConfigPage extends StatelessWidget {
           final colorScheme = theme.colorScheme;
 
           return Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+            ),
             backgroundColor: colorScheme.surface,
             child: Container(
               padding: const EdgeInsets.all(24),
@@ -992,35 +1230,47 @@ class SiteConfigPage extends StatelessWidget {
                 children: [
                   Text(
                     '新增接口',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurface,
-                    ),
+                    style: SettingTextStyles.dialogTitle(theme),
                   ),
                   const SizedBox(height: 20),
 
                   TextField(
                     controller: nameController,
-                    style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: colorScheme.onSurface,
+                    ),
                     decoration: InputDecoration(
                       labelText: '线路名称',
-                      labelStyle: TextStyle(fontSize: 13, color: colorScheme.outline),
+                      labelStyle: TextStyle(
+                        fontSize: 13,
+                        color: colorScheme.outline,
+                      ),
                       hintText: '请输入线路名称',
                       hintStyle: TextStyle(
                         fontSize: 13,
                         color: colorScheme.outline.withOpacity(0.5),
                       ),
-                      border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                        borderSide: BorderSide(
+                          color: colorScheme.outline.withOpacity(0.2),
+                        ),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+                        borderSide: BorderSide(
+                          color: colorScheme.primary,
+                          width: 1.5,
+                        ),
                       ),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -1029,26 +1279,42 @@ class SiteConfigPage extends StatelessWidget {
                     value: selectedConfigType,
                     decoration: InputDecoration(
                       labelText: '接口类型',
-                      labelStyle: TextStyle(fontSize: 13, color: colorScheme.outline),
+                      labelStyle: TextStyle(
+                        fontSize: 13,
+                        color: colorScheme.outline,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                        borderSide: BorderSide(
+                          color: colorScheme.outline.withOpacity(0.2),
+                        ),
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                        borderSide: BorderSide(
+                          color: colorScheme.outline.withOpacity(0.2),
+                        ),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
-                        borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+                        borderSide: BorderSide(
+                          color: colorScheme.primary,
+                          width: 1.5,
+                        ),
                       ),
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 14,
+                      ),
                     ),
                     dropdownColor: colorScheme.surface,
                     menuMaxHeight: 160,
                     iconSize: 20,
                     isExpanded: true,
-                    style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
+                    style: TextStyle(
+                      fontSize: 14,
+                      color: colorScheme.onSurface,
+                    ),
                     items: const [
                       DropdownMenuItem(
                         value: 'tvbox',
@@ -1056,7 +1322,10 @@ class SiteConfigPage extends StatelessWidget {
                       ),
                       DropdownMenuItem(
                         value: 'catvod',
-                        child: Text('CatVod (猫影视)', style: TextStyle(fontSize: 14)),
+                        child: Text(
+                          'CatVod (猫影视)',
+                          style: TextStyle(fontSize: 14),
+                        ),
                       ),
                       // DropdownMenuItem(
                       //   value: 'manual',
@@ -1082,10 +1351,16 @@ class SiteConfigPage extends StatelessWidget {
                         Expanded(
                           child: TextField(
                             controller: apiController,
-                            style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: colorScheme.onSurface,
+                            ),
                             decoration: InputDecoration(
                               labelText: '接口链接或本地文件路径',
-                              labelStyle: TextStyle(fontSize: 13, color: colorScheme.outline),
+                              labelStyle: TextStyle(
+                                fontSize: 13,
+                                color: colorScheme.outline,
+                              ),
                               hintText: '输入 URL 或点击右侧选择文件',
                               hintStyle: TextStyle(
                                 fontSize: 13,
@@ -1129,7 +1404,10 @@ class SiteConfigPage extends StatelessWidget {
                               setState(() {
                                 apiController.text = file.path!;
                                 if (nameController.text.isEmpty) {
-                                  nameController.text = file.name.replaceAll(RegExp(r'\.[^.]+$'), '');
+                                  nameController.text = file.name.replaceAll(
+                                    RegExp(r'\.[^.]+$'),
+                                    '',
+                                  );
                                 }
                               });
                               SmartDialog.showToast('已选择文件: ${file.name}');
@@ -1159,7 +1437,10 @@ class SiteConfigPage extends StatelessWidget {
                         selectedConfigType == 'tvbox'
                             ? 'TVBox 支持远程 URL 或本地 json/txt 文件'
                             : 'CatVod 支持远程 URL 或本地 zip 文件',
-                        style: TextStyle(fontSize: 12, color: colorScheme.outline),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colorScheme.outline,
+                        ),
                       ),
                     ),
 
@@ -1168,7 +1449,10 @@ class SiteConfigPage extends StatelessWidget {
                       padding: const EdgeInsets.only(top: 6),
                       child: Text(
                         '手动源配置用于管理本地 py / dr2 / dr3 / js / html 源，可在创建后进入「本地源管理」上传文件。',
-                        style: TextStyle(fontSize: 12, color: colorScheme.outline),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: colorScheme.outline,
+                        ),
                       ),
                     ),
 
@@ -1180,7 +1464,10 @@ class SiteConfigPage extends StatelessWidget {
                       GestureDetector(
                         onTap: () => Navigator.pop(dialogContext),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                           child: Text(
                             '取消',
                             style: TextStyle(
@@ -1203,7 +1490,9 @@ class SiteConfigPage extends StatelessWidget {
                           if (selectedConfigType == 'manual') {
                             // 已存在则只改名，不存在则创建
                             final list = GStorage.getCustomSites();
-                            final has = list.any((s) => s['key']?.toString() == 'manual_source');
+                            final has = list.any(
+                              (s) => s['key']?.toString() == 'manual_source',
+                            );
                             if (has) {
                               controller.renameManualConfig(name);
                             } else {
@@ -1236,7 +1525,8 @@ class SiteConfigPage extends StatelessWidget {
 
                           if (isLocalFile) {
                             if (selectedConfigType == 'tvbox') {
-                              if (!api.endsWith('.json') && !api.endsWith('.txt')) {
+                              if (!api.endsWith('.json') &&
+                                  !api.endsWith('.txt')) {
                                 SmartDialog.showToast(
                                   'TVBox 本地文件仅支持 .json 或 .txt 格式',
                                 );
@@ -1249,7 +1539,10 @@ class SiteConfigPage extends StatelessWidget {
                                 SmartDialog.showToast('CatVod 本地文件仅支持 .zip 格式');
                                 return;
                               }
-                              await controller.sourceManager.importCatvodZip(name, api);
+                              await controller.sourceManager.importCatvodZip(
+                                name,
+                                api,
+                              );
                               SmartDialog.showToast('CatVod 本地配置导入成功');
                             }
                           } else {
@@ -1257,7 +1550,11 @@ class SiteConfigPage extends StatelessWidget {
                               SmartDialog.showToast('请输入有效的 URL（如 http://...）');
                               return;
                             }
-                            controller.addSite(name, api, configType: selectedConfigType);
+                            controller.addSite(
+                              name,
+                              api,
+                              configType: selectedConfigType,
+                            );
                             SmartDialog.showToast('接口添加成功');
                           }
 
@@ -1265,7 +1562,10 @@ class SiteConfigPage extends StatelessWidget {
                           controller.loadSites();
                         },
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
                           child: Text(
                             '确定',
                             style: TextStyle(
@@ -1287,7 +1587,11 @@ class SiteConfigPage extends StatelessWidget {
     );
   }
 
-  void _showEditDialog(BuildContext context, SiteConfigController controller, Site site) {
+  void _showEditDialog(
+    BuildContext context,
+    SiteConfigController controller,
+    Site site,
+  ) {
     final nameController = TextEditingController(text: site.name);
     final apiController = TextEditingController(text: site.api);
     final theme = Theme.of(context);
@@ -1310,7 +1614,7 @@ class SiteConfigPage extends StatelessWidget {
                 site.isLocalConfig
                     ? '编辑本地缓存配置'
                     : (site.isLocalFile ? '编辑本地文件配置' : '编辑接口'),
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: colorScheme.onSurface),
+                style: SettingTextStyles.dialogTitle(theme),
               ),
               const SizedBox(height: 20),
               TextField(
@@ -1318,17 +1622,30 @@ class SiteConfigPage extends StatelessWidget {
                 style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
                 decoration: InputDecoration(
                   labelText: '线路名称',
-                  labelStyle: TextStyle(fontSize: 13, color: colorScheme.outline),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  labelStyle: TextStyle(
+                    fontSize: 13,
+                    color: colorScheme.outline,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                    borderSide: BorderSide(
+                      color: colorScheme.outline.withOpacity(0.2),
+                    ),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+                    borderSide: BorderSide(
+                      color: colorScheme.primary,
+                      width: 1.5,
+                    ),
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -1337,19 +1654,36 @@ class SiteConfigPage extends StatelessWidget {
                 enabled: !site.isLocalConfig && !site.isLocalFile,
                 style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
                 decoration: InputDecoration(
-                  labelText: site.isLocalFile ? '文件路径' : (site.isLocalConfig ? '文件名' : '接口链接'),
-                  labelStyle: TextStyle(fontSize: 13, color: colorScheme.outline),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
+                  labelText: site.isLocalFile
+                      ? '文件路径'
+                      : (site.isLocalConfig ? '文件名' : '接口链接'),
+                  labelStyle: TextStyle(
+                    fontSize: 13,
+                    color: colorScheme.outline,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                    borderSide: BorderSide(
+                      color: colorScheme.outline.withOpacity(0.2),
+                    ),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+                    borderSide: BorderSide(
+                      color: colorScheme.primary,
+                      width: 1.5,
+                    ),
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  fillColor: (site.isLocalConfig || site.isLocalFile) ? colorScheme.surfaceContainerHighest.withOpacity(0.3) : null,
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  fillColor: (site.isLocalConfig || site.isLocalFile)
+                      ? colorScheme.surfaceContainerHighest.withOpacity(0.3)
+                      : null,
                   filled: site.isLocalConfig || site.isLocalFile,
                 ),
               ),
@@ -1360,8 +1694,18 @@ class SiteConfigPage extends StatelessWidget {
                   GestureDetector(
                     onTap: () => Navigator.pop(dialogContext),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: colorScheme.outline)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Text(
+                        '取消',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: colorScheme.outline,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -1372,14 +1716,28 @@ class SiteConfigPage extends StatelessWidget {
                         SmartDialog.showToast('请输入线路名称');
                         return;
                       }
-                      controller.updateSite(site.key, name, apiController.text.trim());
+                      controller.updateSite(
+                        site.key,
+                        name,
+                        apiController.text.trim(),
+                      );
                       Navigator.pop(dialogContext);
                       controller.loadSites();
                       SmartDialog.showToast('配置已更新');
                     },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Text('保存', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: colorScheme.primary)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Text(
+                        '保存',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.primary,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -1391,7 +1749,11 @@ class SiteConfigPage extends StatelessWidget {
     );
   }
 
-  void _showDeleteConfirm(BuildContext context, SiteConfigController controller, Site site) {
+  void _showDeleteConfirm(
+    BuildContext context,
+    SiteConfigController controller,
+    Site site,
+  ) {
     if (site.isManualConfig) {
       SmartDialog.showToast('手动源配置不可删除');
       return;
@@ -1403,7 +1765,10 @@ class SiteConfigPage extends StatelessWidget {
         title: const Text('删除接口'),
         content: Text('确定要删除"${site.name}"吗？'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('取消'),
+          ),
           TextButton(
             onPressed: () {
               controller.deleteSite(site.key);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 
 class SetSwitchItem extends StatefulWidget {
@@ -84,14 +85,12 @@ class _SetSwitchItemState extends State<SetSwitchItem> {
     final theme = Theme.of(context);
     final titleStyle =
         widget.titleStyle ??
-        theme.textTheme.titleMedium?.copyWith(
+        SettingTextStyles.itemTitle(theme)?.copyWith(
           color: widget.onTap != null && !val
               ? theme.colorScheme.outline
               : null,
         );
-    final subTitleStyle = theme.textTheme.labelMedium?.copyWith(
-      color: theme.colorScheme.outline,
-    );
+    final subTitleStyle = SettingTextStyles.itemDescription(theme);
 
     final switchBtn = Transform.scale(
       scale: 0.8,

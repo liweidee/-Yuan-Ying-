@@ -9,6 +9,7 @@ import 'package:yuanying/modules/setting/widgets/slider_dialog.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 import 'package:yuanying/utils/feed_back.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class ExtraSettingPage extends StatefulWidget {
   const ExtraSettingPage({super.key, this.showAppBar = true});
@@ -23,7 +24,6 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
     final showAppBar = widget.showAppBar;
 
     return Scaffold(
@@ -132,7 +132,7 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
             value: PlayerPref.feedBackEnable,
             onChanged: (v) {
               PlayerPref.feedBackEnable = v;
-              enableFeedback = v;  // 更新 feed_back.dart 中的全局变量
+              enableFeedback = v; // 更新 feed_back.dart 中的全局变量
               setState(() {});
             },
           ),
@@ -200,6 +200,8 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return Material(
       color: Colors.transparent,
@@ -237,16 +239,10 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      title,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                    ),
+                    Text(title, style: titleStyle),
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        subtitle,
-                        style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                      ),
+                      child: Text(subtitle, style: subtitleStyle),
                     ),
                   ],
                 ),
@@ -270,6 +266,8 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return Material(
       color: Colors.transparent,
@@ -304,17 +302,11 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                  ),
+                  Text(title, style: titleStyle),
                   if (subtitle != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        subtitle,
-                        style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                      ),
+                      child: Text(subtitle, style: subtitleStyle),
                     ),
                 ],
               ),
@@ -343,6 +335,8 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final bool enabled = SettingPref.enableSystemProxy;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return Material(
       color: Colors.transparent,
@@ -370,7 +364,11 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
                 color: colorScheme.primaryContainer.withOpacity(0.2),
                 borderRadius: Style.mdRadius,
               ),
-              child: Icon(Icons.airplane_ticket_outlined, color: colorScheme.primary, size: 24),
+              child: Icon(
+                Icons.airplane_ticket_outlined,
+                color: colorScheme.primary,
+                size: 24,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -379,15 +377,12 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '设置代理',
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
-                    ),
+                    Text('设置代理', style: titleStyle),
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
                         '设置代理 host:port',
-                        style: TextStyle(fontSize: 12, color: colorScheme.outline),
+                        style: subtitleStyle,
                       ),
                     ),
                   ],
@@ -455,17 +450,24 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
               suffixStyle: TextStyle(color: colorScheme.outline),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                borderSide: BorderSide(
+                  color: colorScheme.outline.withOpacity(0.2),
+                ),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                borderSide: BorderSide(
+                  color: colorScheme.outline.withOpacity(0.2),
+                ),
               ),
               focusedBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(10),
                 borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
               ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 14,
+              ),
             ),
           ),
           actions: [
@@ -511,7 +513,10 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
     );
   }
 
-  void _showRefreshDragDialog(BuildContext context, VoidCallback setState) async {
+  void _showRefreshDragDialog(
+    BuildContext context,
+    VoidCallback setState,
+  ) async {
     final res = await showDialog<double>(
       context: context,
       builder: (context) => SliderDialog(
@@ -561,7 +566,10 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
       onConfirm: (value) {
         try {
           final val = num.parse(value);
-          StorageManager.setSetting(SettingBoxKey.maxCacheSize, val * 1024 * 1024);
+          StorageManager.setSetting(
+            SettingBoxKey.maxCacheSize,
+            val * 1024 * 1024,
+          );
           setState();
           SmartDialog.showToast('设置成功');
         } catch (_) {
@@ -592,20 +600,32 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
                 decoration: InputDecoration(
                   labelText: 'Host',
                   hintText: '请输入 Host，使用 . 分割',
-                  hintStyle: TextStyle(color: colorScheme.outline.withOpacity(0.5)),
+                  hintStyle: TextStyle(
+                    color: colorScheme.outline.withOpacity(0.5),
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                    borderSide: BorderSide(
+                      color: colorScheme.outline.withOpacity(0.2),
+                    ),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                    borderSide: BorderSide(
+                      color: colorScheme.outline.withOpacity(0.2),
+                    ),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+                    borderSide: BorderSide(
+                      color: colorScheme.primary,
+                      width: 1.5,
+                    ),
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                   isDense: true,
                 ),
                 onChanged: (e) => host = e,
@@ -618,20 +638,32 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
                 decoration: InputDecoration(
                   labelText: 'Port',
                   hintText: '请输入 Port',
-                  hintStyle: TextStyle(color: colorScheme.outline.withOpacity(0.5)),
+                  hintStyle: TextStyle(
+                    color: colorScheme.outline.withOpacity(0.5),
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                    borderSide: BorderSide(
+                      color: colorScheme.outline.withOpacity(0.2),
+                    ),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
+                    borderSide: BorderSide(
+                      color: colorScheme.outline.withOpacity(0.2),
+                    ),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
-                    borderSide: BorderSide(color: colorScheme.primary, width: 1.5),
+                    borderSide: BorderSide(
+                      color: colorScheme.primary,
+                      width: 1.5,
+                    ),
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                   isDense: true,
                 ),
                 onChanged: (e) => port = e,

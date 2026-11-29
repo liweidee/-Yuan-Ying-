@@ -76,6 +76,7 @@ import 'package:yuanying/services/ad_block_proxy_service.dart';
 import 'package:yuanying/services/tmdb_match_cache_service.dart';
 
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
+import 'package:yuanying/services/proxy/proxy_contract.dart';
 
 import 'package:yuanying/modules/download/services/cache_service.dart';
 import 'package:yuanying/services/magnet/magnet_cache_manager.dart';
@@ -539,7 +540,8 @@ void main() async {
     MediaProxyBackend.instance.start().then((_) {
       debugPrint(
         '[MediaProxy] 已启动: '
-        'http://127.0.0.1:${MediaProxyBackend.instance.port}/proxy',
+        'http://127.0.0.1:${MediaProxyBackend.instance.port}'
+        '${ProxyContract.mediaProxyPath}',
       );
     }).catchError((Object e) {
       debugPrint('[MediaProxy] 启动失败: $e');

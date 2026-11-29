@@ -20,6 +20,7 @@ import 'package:yuanying/utils/storage.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 import 'package:yuanying/utils/update.dart';
 import 'package:yuanying/utils/utils.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 /// 重置操作的三种粒度
 enum _ResetAction { settings, userData, all }
@@ -109,15 +110,13 @@ class _AboutPageState extends State<AboutPage> {
       leading: Icon(icon, color: color),
       title: Text(
         title,
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w600,
+        style: SettingTextStyles.itemTitle(theme)?.copyWith(
           color: danger ? color : null,
         ),
       ),
       subtitle: Text(
         subtitle,
-        style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+        style: SettingTextStyles.itemDescription(theme),
       ),
       onTap: () => Navigator.of(ctx).pop(action),
     );
@@ -240,7 +239,7 @@ class _AboutPageState extends State<AboutPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final outline = theme.colorScheme.outline;
-    final subTitleStyle = TextStyle(fontSize: 13, color: outline);
+    final subTitleStyle = SettingTextStyles.itemDescription(theme);
     final showAppBar = widget.showAppBar;
     final padding = MediaQuery.viewPaddingOf(context);
 
@@ -304,10 +303,7 @@ class _AboutPageState extends State<AboutPage> {
             onTap: () => Update.checkUpdate(false),
             onLongPress: () => Utils.copyText(AppVersion.display),
             title: const Text('当前版本'),
-            subtitle: const Text(
-              '点击检查更新',
-              style: TextStyle(fontSize: 12),
-            ),
+            subtitle: Text('点击检查更新', style: subTitleStyle),
             leading: const Icon(Icons.commit_outlined),
             trailing: Text('v${AppVersion.display}', style: subTitleStyle),
           ),
@@ -317,7 +313,7 @@ class _AboutPageState extends State<AboutPage> {
             title: Text(
               '版本号: ${AppVersion.name} '
               '(build: ${AppVersion.code})',
-              style: const TextStyle(fontSize: 14),
+              style: SettingTextStyles.itemTitle(theme),
             ),
             leading: const Icon(Icons.info_outline),
             onLongPress: () => Utils.copyText(AppVersion.display),
@@ -429,10 +425,7 @@ class _AboutPageState extends State<AboutPage> {
           // ===== 备份与恢复（ZIP）=====
           ListTile(
             title: const Text('备份与恢复'),
-            subtitle: const Text(
-              '导出/导入所有设置为 ZIP 文件',
-              style: TextStyle(fontSize: 12),
-            ),
+            subtitle: Text('导出/导入所有设置为 ZIP 文件', style: subTitleStyle),
             leading: const Icon(Icons.backup_outlined),
             onTap: () => showBackupDialog(context),
           ),

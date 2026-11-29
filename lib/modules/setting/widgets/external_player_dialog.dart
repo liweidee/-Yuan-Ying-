@@ -98,11 +98,11 @@ class _ExternalPlayerDialogState extends State<ExternalPlayerDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // ---- 播放器类型选择 ----
-              const Align(
+              Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
                   '播放器类型',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  style: theme.textTheme.titleSmall,
                 ),
               ),
               const SizedBox(height: 8),
@@ -132,11 +132,11 @@ class _ExternalPlayerDialogState extends State<ExternalPlayerDialog> {
               const SizedBox(height: 16),
 
               // ---- 播放器路径选择 ----
-              const Align(
+              Align(
                 alignment: Alignment.centerLeft,
                 child: Text(
                   '播放器路径',
-                  style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                  style: theme.textTheme.titleSmall,
                 ),
               ),
               const SizedBox(height: 8),

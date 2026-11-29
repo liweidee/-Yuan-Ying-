@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class NormalItem extends StatefulWidget {
   final String? title;
@@ -36,9 +37,7 @@ class _NormalItemState extends State<NormalItem> {
     if ((widget.subtitle ?? widget.getSubtitle?.call()) case final text?) {
       subtitle = Text(
         text,
-        style: theme.textTheme.labelMedium?.copyWith(
-          color: theme.colorScheme.outline,
-        ),
+        style: SettingTextStyles.itemDescription(theme),
       );
     }
     return ListTile(
@@ -48,7 +47,7 @@ class _NormalItemState extends State<NormalItem> {
           : () => widget.onTap!(context, refresh),
       title: Text(
         widget.title ?? widget.getTitle!(),
-        style: widget.titleStyle ?? theme.textTheme.titleMedium,
+        style: widget.titleStyle ?? SettingTextStyles.itemTitle(theme),
       ),
       subtitle: subtitle,
       leading: widget.leading,

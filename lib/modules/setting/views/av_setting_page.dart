@@ -7,6 +7,7 @@ import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/plugin/pl_player/models/hwdec_type.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
 import 'package:yuanying/common/widgets/dialog/ordered_multi_select_dialog.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 /// 音视频设置页
 ///
@@ -71,7 +72,8 @@ class _AvSettingPageState extends State<AvSettingPage> {
             _buildNavigateItem(
               icon: Icons.memory_outlined,
               title: '硬解模式',
-              subtitle: '当前：${PlayerPref.hardwareDecoding.replaceAll(',', ' → ')}',
+              subtitle:
+                  '当前：${PlayerPref.hardwareDecoding.replaceAll(',', ' → ')}',
               onTap: _showHwDecDialog,
             ),
             const SizedBox(height: 8),
@@ -79,7 +81,8 @@ class _AvSettingPageState extends State<AvSettingPage> {
             _buildNavigateItem(
               icon: Icons.storage_outlined,
               title: '缓冲大小',
-              subtitle: '当前：${PlayerPref.bufferSize}MB（对应 mpv 的 --demuxer-max-bytes）',
+              subtitle:
+                  '当前：${PlayerPref.bufferSize}MB（对应 mpv 的 --demuxer-max-bytes）',
               onTap: () => _showDecimalDialog(
                 title: '缓冲大小',
                 currentValue: PlayerPref.bufferSize,
@@ -188,9 +191,7 @@ class _AvSettingPageState extends State<AvSettingPage> {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              isMpv
-                  ? '当前内核：MPV（以下设置已生效）'
-                  : '当前内核：MDK（FVP，以下设置已生效）',
+              isMpv ? '当前内核：MPV（以下设置已生效）' : '当前内核：MDK（FVP，以下设置已生效）',
               style: TextStyle(
                 fontSize: 13,
                 color: colorScheme.onSurface,
@@ -258,6 +259,8 @@ class _AvSettingPageState extends State<AvSettingPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return Container(
       decoration: BoxDecoration(
@@ -280,21 +283,11 @@ class _AvSettingPageState extends State<AvSettingPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+                Text(title, style: titleStyle),
                 if (subtitle != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      subtitle,
-                      style:
-                          TextStyle(fontSize: 12, color: colorScheme.outline),
-                    ),
+                    child: Text(subtitle, style: subtitleStyle),
                   ),
               ],
             ),
@@ -317,6 +310,8 @@ class _AvSettingPageState extends State<AvSettingPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return InkWell(
       borderRadius: Style.mdRadius,
@@ -342,20 +337,10 @@ class _AvSettingPageState extends State<AvSettingPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+                  Text(title, style: titleStyle),
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      subtitle,
-                      style:
-                          TextStyle(fontSize: 12, color: colorScheme.outline),
-                    ),
+                    child: Text(subtitle, style: subtitleStyle),
                   ),
                 ],
               ),
@@ -575,10 +560,12 @@ class _AvSettingPageState extends State<AvSettingPage> {
         .split(',')
         .map((s) => s.trim())
         .where((s) => s.isNotEmpty)
-        .map((s) => HwDecType.values.firstWhere(
-              (e) => e.hwdec == s,
-              orElse: () => HwDecType.auto,
-            ))
+        .map(
+          (s) => HwDecType.values.firstWhere(
+            (e) => e.hwdec == s,
+            orElse: () => HwDecType.auto,
+          ),
+        )
         .toList();
 
     final result = await showDialog<List<HwDecType>>(
@@ -588,8 +575,7 @@ class _AvSettingPageState extends State<AvSettingPage> {
         initValues: initValues,
         // 显示格式：hwdec + 描述
         values: {
-          for (final e in HwDecType.values)
-            e: '${e.hwdec}\n${e.desc}',
+          for (final e in HwDecType.values) e: '${e.hwdec}\n${e.desc}',
         },
       ),
     );

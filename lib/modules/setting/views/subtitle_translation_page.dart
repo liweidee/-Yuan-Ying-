@@ -7,6 +7,7 @@ import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/subtitle_translation/services/subtitle_translation_service.dart';
 import 'package:yuanying/modules/subtitle_translation/services/translation_engine.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class SubtitleTranslationPage extends StatefulWidget {
   const SubtitleTranslationPage({super.key});
@@ -104,8 +105,6 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
   // ============================================================
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Scaffold(
       appBar: AppBar(
         title: const Text('字幕翻译'),
@@ -148,7 +147,8 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
           if (!_enabled) ...[
             _buildInfoCard(
               icon: Icons.info_outline,
-              content: '开启后可翻译当前已加载的字幕。字幕文本会上传到第三方翻译服务，'
+              content:
+                  '开启后可翻译当前已加载的字幕。字幕文本会上传到第三方翻译服务，'
                   '请注意隐私。支持百度翻译与微软 Azure 翻译。',
             ),
           ] else ...[
@@ -204,9 +204,7 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
             _buildNavigateItem(
               icon: Icons.wifi_tethering,
               title: '测试连接',
-              subtitle: _testing
-                  ? '正在测试…'
-                  : '发送一条测试文本验证配置是否可用',
+              subtitle: _testing ? '正在测试…' : '发送一条测试文本验证配置是否可用',
               onTap: _testing ? () {} : _testConnection,
             ),
             const SizedBox(height: 24),
@@ -292,8 +290,7 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
               title: 'APP ID',
               hint: '百度翻译开放平台「开发者信息」中的 APP ID',
               controller: _baiduAppIdCtrl,
-              onChanged: (v) =>
-                  PlayerPref.subtitleTranslationBaiduAppId = v,
+              onChanged: (v) => PlayerPref.subtitleTranslationBaiduAppId = v,
             ),
             _divider(),
             _buildInnerTextFieldTile(
@@ -302,8 +299,7 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
               hint: '百度翻译开放平台「开发者信息」中的密钥',
               controller: _baiduSecretCtrl,
               obscure: true,
-              onChanged: (v) =>
-                  PlayerPref.subtitleTranslationBaiduSecret = v,
+              onChanged: (v) => PlayerPref.subtitleTranslationBaiduSecret = v,
             ),
           ] else ...[
             // Azure：密钥 + 区域
@@ -321,8 +317,7 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
               title: '位置 / 区域',
               hint: '如 eastasia',
               controller: _azureRegionCtrl,
-              onChanged: (v) =>
-                  PlayerPref.subtitleTranslationAzureRegion = v,
+              onChanged: (v) => PlayerPref.subtitleTranslationAzureRegion = v,
             ),
           ],
           // ===== 底部小字提示：输入自动保存 =====
@@ -379,7 +374,10 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
     required T currentValue,
     required ValueChanged<T> onSelected,
   }) {
+    final theme = Theme.of(context);
     final colorScheme = Theme.of(context).colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return InkWell(
       onTap: () async {
@@ -409,21 +407,9 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+                  Text(title, style: titleStyle),
                   const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: colorScheme.outline,
-                    ),
-                  ),
+                  Text(subtitle, style: subtitleStyle),
                 ],
               ),
             ),
@@ -449,7 +435,9 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
     bool obscure = false,
     required ValueChanged<String> onChanged,
   }) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
@@ -460,13 +448,7 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
             children: [
               Icon(icon, size: 20, color: colorScheme.primary),
               const SizedBox(width: 16),
-              Text(
-                title,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
+              Text(title, style: titleStyle),
             ],
           ),
           const SizedBox(height: 10),
@@ -525,6 +507,8 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return Container(
       decoration: BoxDecoration(
@@ -547,23 +531,11 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
+                Text(title, style: titleStyle),
                 if (subtitle != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colorScheme.outline,
-                      ),
-                    ),
+                    child: Text(subtitle, style: subtitleStyle),
                   ),
               ],
             ),
@@ -586,6 +558,8 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return InkWell(
       borderRadius: Style.mdRadius,
@@ -611,23 +585,11 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+                  Text(title, style: titleStyle),
                   if (subtitle != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        subtitle,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colorScheme.outline,
-                        ),
-                      ),
+                      child: Text(subtitle, style: subtitleStyle),
                     ),
                 ],
               ),
@@ -650,6 +612,8 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return InkWell(
       borderRadius: Style.mdRadius,
@@ -691,22 +655,10 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+                  Text(title, style: titleStyle),
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: colorScheme.outline,
-                      ),
-                    ),
+                    child: Text(subtitle, style: subtitleStyle),
                   ),
                 ],
               ),

@@ -1,6 +1,7 @@
 // lib/modules/setting/widgets/model_picker_sheet.dart
 
 import 'package:flutter/material.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 /// 模型选择底部面板：搜索 + 列表，点选返回模型名
 Future<String?> showModelPickerSheet({
@@ -54,14 +55,15 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
       _filtered = query.isEmpty
           ? widget.models
           : widget.models
-              .where((m) => m.toLowerCase().contains(query))
-              .toList();
+                .where((m) => m.toLowerCase().contains(query))
+                .toList();
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
 
     return Container(
       constraints: BoxConstraints(
@@ -94,10 +96,7 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
                   Expanded(
                     child: Text(
                       '选择模型（${widget.models.length}）',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                      ),
+                      style: SettingTextStyles.dialogTitle(theme),
                     ),
                   ),
                   IconButton(
@@ -145,10 +144,7 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
                       padding: const EdgeInsets.symmetric(vertical: 32),
                       child: Text(
                         '没有匹配的模型',
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: cs.outline,
-                        ),
+                        style: SettingTextStyles.itemDescription(theme),
                       ),
                     )
                   : ListView.separated(
@@ -163,14 +159,8 @@ class _ModelPickerSheetState extends State<_ModelPickerSheet> {
                           dense: true,
                           title: Text(
                             m,
-                            style: TextStyle(
-                              fontSize: 14,
-                              fontWeight: selected
-                                  ? FontWeight.w600
-                                  : FontWeight.normal,
-                              color: selected
-                                  ? cs.primary
-                                  : cs.onSurface,
+                            style: SettingTextStyles.itemTitle(theme)?.copyWith(
+                              color: selected ? cs.primary : cs.onSurface,
                             ),
                           ),
                           trailing: selected

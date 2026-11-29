@@ -49,6 +49,7 @@ import 'package:yuanying/plugin/pl_player/models/external_player_type.dart';
 import 'package:yuanying/modules/setting/views/play_setting_page.dart';
 import 'package:yuanying/services/ad_block_proxy_service.dart';
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
+import 'package:yuanying/services/proxy/proxy_contract.dart';
 import 'package:yuanying/utils/ios_pip_helper.dart';
 
 import 'package:yuanying/modules/download/models/cache_entry.dart';
@@ -2897,7 +2898,10 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
 
   /// 包装 URL：只有 M3U8 且开关开启时才走代理
   String _wrapUrlIfNeeded(String url, {Map<String, String>? headers}) {
+    if (ProxyContract.isAdBlockUrl(url)) return url;
     url = MediaProxyBackend.instance.authorizeLocalUrl(url);
+    // 媒体代理和去广告代理必须各司其职，禁止二次嵌套。
+    if (MediaProxyBackend.instance.isMediaProxyUrl(url)) return url;
     return AdBlockProxyService.instance.wrapIfNeeded(
       url,
       referer: headers != null ? _findReferer(headers) : null,

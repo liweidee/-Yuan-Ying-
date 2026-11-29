@@ -14,6 +14,7 @@ import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
 import 'package:yuanying/modules/plugin_center/services/runtime_executable_resolver.dart';
 import 'package:yuanying/modules/plugin_center/services/service_manager.dart';
 import 'package:yuanying/services/media_proxy/media_proxy_server.dart';
+import 'package:yuanying/services/proxy/proxy_contract.dart';
 import 'package:yuanying/services/system_log_service.dart';
 import 'package:yuanying/utils/storage.dart';
 
@@ -45,43 +46,7 @@ class MediaProxyBackend {
   String get auth => _auth;
   bool get usesPlugin => _kind == MediaProxyBackendKind.plugin;
 
-  static Uri? _parseLocalMediaProxyUri(String url, {int? activePort}) {
-    try {
-      final uri = Uri.parse(url);
-      if (uri.scheme != 'http' ||
-          (uri.host != '127.0.0.1' &&
-              uri.host != 'localhost' &&
-              uri.host != '::1')) {
-        return null;
-      }
-      if (!const {
-        '/',
-        '/proxy',
-        '/webResource',
-        '/mediaProxy',
-      }.contains(uri.path)) {
-        return null;
-      }
-
-      // AdBlockProxy 也使用本机 /proxy，但不会带以下 mediaProxy 参数。
-      final query = uri.queryParameters;
-      final hasMediaProxyMarker =
-          uri.port == preferredPort ||
-          uri.port == activePort ||
-          uri.path != '/proxy' ||
-          const {
-            'thread',
-            'chunkSize',
-            'size',
-            'header',
-            'headers',
-            'auth',
-          }.any(query.containsKey);
-      return hasMediaProxyMarker ? uri : null;
-    } catch (_) {
-      return null;
-    }
-  }
+  bool isMediaProxyUrl(String url) => ProxyContract.isMediaProxyUrl(url);
 
   /// 为源脚本生成的本地代理 URL 补齐插件鉴权。
   ///
@@ -97,15 +62,11 @@ class MediaProxyBackend {
     required String auth,
   }) {
     if (url.isEmpty || auth.isEmpty) return url;
-    try {
-      final uri = _parseLocalMediaProxyUri(url, activePort: port);
-      if (uri == null) return url;
-      final query = Map<String, String>.from(uri.queryParameters)
-        ..['auth'] = auth;
-      return uri.replace(port: port, queryParameters: query).toString();
-    } catch (_) {
-      return url;
-    }
+    return ProxyContract.normalizeMediaProxyUrl(
+      url,
+      port: port,
+      auth: auth,
+    );
   }
 
   bool get isRunning {

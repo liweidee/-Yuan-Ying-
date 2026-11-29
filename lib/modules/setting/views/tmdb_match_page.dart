@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/setting/controllers/tmdb_config_controller.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class TmdbMatchPage extends StatefulWidget {
   const TmdbMatchPage({super.key});
@@ -45,7 +46,7 @@ class _TmdbMatchPageState extends State<TmdbMatchPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('站源 TMDB 匹配', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        title: const Text('站源 TMDB 匹配'),
         leading: IconButton(
           icon: Icon(Icons.arrow_back_ios_new, color: colorScheme.onSurface),
           onPressed: () => Get.back(),
@@ -60,24 +61,34 @@ class _TmdbMatchPageState extends State<TmdbMatchPage> {
                 Expanded(
                   child: TextField(
                     onChanged: _filterSites,
-                    style: TextStyle(color: colorScheme.onSurface, fontSize: 14),
+                    style: TextStyle(
+                      color: colorScheme.onSurface,
+                      fontSize: 14,
+                    ),
                     decoration: InputDecoration(
                       hintText: '搜索站源名称...',
                       hintStyle: TextStyle(color: colorScheme.outline),
-                      prefixIcon: Icon(Icons.search, color: colorScheme.outline),
+                      prefixIcon: Icon(
+                        Icons.search,
+                        color: colorScheme.outline,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
                         borderSide: BorderSide.none,
                       ),
                       filled: true,
-                      fillColor: colorScheme.surfaceContainerHighest.withOpacity(0.3),
+                      fillColor: colorScheme.surfaceContainerHighest
+                          .withOpacity(0.3),
                       contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: colorScheme.primaryContainer,
                     borderRadius: BorderRadius.circular(10),
@@ -98,7 +109,8 @@ class _TmdbMatchPageState extends State<TmdbMatchPage> {
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: Style.safeSpace),
               itemCount: _filteredSites.length,
-              separatorBuilder: (_, __) => const SizedBox(height: Style.cardSpace),
+              separatorBuilder: (_, __) =>
+                  const SizedBox(height: Style.cardSpace),
               itemBuilder: (context, index) {
                 final site = _filteredSites[index];
                 final key = site['key']?.toString() ?? '';
@@ -110,16 +122,16 @@ class _TmdbMatchPageState extends State<TmdbMatchPage> {
                   shape: RoundedRectangleBorder(borderRadius: Style.mdRadius),
                   color: colorScheme.surface,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                     child: Row(
                       children: [
                         Expanded(
                           child: Text(
                             name,
-                            style: TextStyle(
-                              fontSize: 15,
-                              color: colorScheme.onSurface,
-                            ),
+                            style: SettingTextStyles.itemTitle(theme),
                           ),
                         ),
                         Switch(

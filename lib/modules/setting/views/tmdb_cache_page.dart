@@ -6,6 +6,7 @@ import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/services/tmdb_match_cache_service.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/modules/setting/controllers/tmdb_config_controller.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 import 'package:yuanying/models/tmdb_match_record.dart';
 
 class TmdbCachePage extends StatefulWidget {
@@ -96,10 +97,7 @@ class _TmdbCachePageState extends State<TmdbCachePage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'TMDB 匹配缓存',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-        ),
+        title: const Text('TMDB 匹配缓存'),
         leading: IconButton(
           icon: Icon(Icons.arrow_back_ios_new, color: colorScheme.onSurface),
           onPressed: () => Get.back(),
@@ -134,23 +132,27 @@ class _TmdbCachePageState extends State<TmdbCachePage> {
                     decoration: InputDecoration(
                       hintText: '搜索片名 / 站点...',
                       hintStyle: TextStyle(color: colorScheme.outline),
-                      prefixIcon:
-                          Icon(Icons.search, color: colorScheme.outline),
+                      prefixIcon: Icon(
+                        Icons.search,
+                        color: colorScheme.outline,
+                      ),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(10),
                         borderSide: BorderSide.none,
                       ),
                       filled: true,
-                      fillColor:
-                          colorScheme.surfaceContainerHighest.withOpacity(0.3),
+                      fillColor: colorScheme.surfaceContainerHighest
+                          .withOpacity(0.3),
                       contentPadding: const EdgeInsets.symmetric(vertical: 10),
                     ),
                   ),
                 ),
                 const SizedBox(width: 12),
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
                   decoration: BoxDecoration(
                     color: colorScheme.primaryContainer,
                     borderRadius: BorderRadius.circular(10),
@@ -209,6 +211,7 @@ class _TmdbCachePageState extends State<TmdbCachePage> {
   }
 
   Widget _buildEntryCard(TmdbCacheEntry entry, ColorScheme colorScheme) {
+    final theme = Theme.of(context);
     final record = entry.record;
     final siteName = _getSiteName(entry.siteKey);
 
@@ -245,11 +248,7 @@ class _TmdbCachePageState extends State<TmdbCachePage> {
                 children: [
                   Text(
                     record.title,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurface,
-                    ),
+                    style: SettingTextStyles.itemTitle(theme),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -260,15 +259,14 @@ class _TmdbCachePageState extends State<TmdbCachePage> {
                       if (record.displayYear.isNotEmpty) record.displayYear,
                       record.mediaType == 'tv' ? '剧集' : '电影',
                     ].join(' · '),
-                    style: TextStyle(fontSize: 12, color: colorScheme.outline),
+                    style: SettingTextStyles.itemDescription(theme),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 2),
                   Text(
                     'vodId: ${entry.vodId}',
-                    style: TextStyle(
-                      fontSize: 11,
+                    style: theme.textTheme.labelSmall?.copyWith(
                       color: colorScheme.outline.withOpacity(0.7),
                     ),
                     maxLines: 1,

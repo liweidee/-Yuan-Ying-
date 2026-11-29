@@ -8,6 +8,7 @@ import 'package:yuanying/modules/setting/controllers/tmdb_config_controller.dart
 import 'package:yuanying/modules/setting/views/tmdb_match_page.dart';
 import 'package:yuanying/services/tmdb_match_cache_service.dart';
 import 'package:yuanying/modules/setting/views/tmdb_cache_page.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class TmdbConfigPage extends StatelessWidget {
   const TmdbConfigPage({super.key});
@@ -23,7 +24,7 @@ class TmdbConfigPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('TMDB 配置', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        title: const Text('TMDB 配置'),
         leading: IconButton(
           icon: Icon(Icons.arrow_back_ios_new, color: colorScheme.onSurface),
           onPressed: () => Get.back(),
@@ -32,7 +33,12 @@ class TmdbConfigPage extends StatelessWidget {
       body: Stack(
         children: [
           ListView(
-            padding: const EdgeInsets.fromLTRB(Style.safeSpace, Style.safeSpace, Style.safeSpace, 120),
+            padding: const EdgeInsets.fromLTRB(
+              Style.safeSpace,
+              Style.safeSpace,
+              Style.safeSpace,
+              120,
+            ),
             children: [
               _buildGlobalSwitch(context, theme, controller),
               const SizedBox(height: Style.cardSpace),
@@ -56,7 +62,11 @@ class TmdbConfigPage extends StatelessWidget {
     );
   }
 
-  Widget _buildGlobalSwitch(BuildContext context, ThemeData theme, TmdbConfigController controller) {
+  Widget _buildGlobalSwitch(
+    BuildContext context,
+    ThemeData theme,
+    TmdbConfigController controller,
+  ) {
     final colorScheme = theme.colorScheme;
     return Card(
       elevation: 0,
@@ -82,32 +92,27 @@ class TmdbConfigPage extends StatelessWidget {
                 children: [
                   Text(
                     '启用 TMDB 集成',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.onSurface,
-                    ),
+                    style: SettingTextStyles.itemTitle(theme),
                   ),
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
                       '开启后视频详情页将显示 TMDB 剧集等信息',
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: colorScheme.outline,
-                      ),
+                      style: SettingTextStyles.itemDescription(theme),
                     ),
                   ),
                 ],
               ),
             ),
-            Obx(() => Switch(
-              value: controller.enabled.value,
-              onChanged: (v) {
-                controller.enabled.value = v;
-                controller.saveSettings();
-              },
-            )),
+            Obx(
+              () => Switch(
+                value: controller.enabled.value,
+                onChanged: (v) {
+                  controller.enabled.value = v;
+                  controller.saveSettings();
+                },
+              ),
+            ),
           ],
         ),
       ),
@@ -144,7 +149,11 @@ class TmdbConfigPage extends StatelessWidget {
                   color: Colors.green.withOpacity(0.12),
                   borderRadius: BorderRadius.circular(10),
                 ),
-                child: const Icon(Icons.folder_open, color: Colors.green, size: 24),
+                child: const Icon(
+                  Icons.folder_open,
+                  color: Colors.green,
+                  size: 24,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -153,7 +162,7 @@ class TmdbConfigPage extends StatelessWidget {
                   children: [
                     Text(
                       '站源匹配管理',
-                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: colorScheme.onSurface),
+                      style: SettingTextStyles.itemTitle(theme),
                     ),
                     const SizedBox(height: 2),
                     Obx(() {
@@ -161,7 +170,7 @@ class TmdbConfigPage extends StatelessWidget {
                       final totalCount = controller.getSites().length;
                       return Text(
                         '已启用 $enabledCount / $totalCount 个站源',
-                        style: TextStyle(fontSize: 13, color: colorScheme.outline),
+                        style: SettingTextStyles.itemDescription(theme),
                       );
                     }),
                   ],
@@ -210,16 +219,12 @@ class TmdbConfigPage extends StatelessWidget {
                   children: [
                     Text(
                       '匹配缓存管理',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: colorScheme.onSurface,
-                      ),
+                      style: SettingTextStyles.itemTitle(theme),
                     ),
                     const SizedBox(height: 2),
                     Text(
                       '已缓存 ${cacheService.count} 条匹配记录',
-                      style: TextStyle(fontSize: 13, color: colorScheme.outline),
+                      style: SettingTextStyles.itemDescription(theme),
                     ),
                   ],
                 ),
@@ -255,11 +260,7 @@ class TmdbConfigPage extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   'Access Token',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
+                  style: SettingTextStyles.itemTitle(theme),
                 ),
                 const Spacer(),
                 GestureDetector(
@@ -273,7 +274,11 @@ class TmdbConfigPage extends StatelessWidget {
                   },
                   child: Row(
                     children: [
-                      Icon(Icons.open_in_new, size: 16, color: colorScheme.primary),
+                      Icon(
+                        Icons.open_in_new,
+                        size: 16,
+                        color: colorScheme.primary,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         '获取',
@@ -296,15 +301,22 @@ class TmdbConfigPage extends StatelessWidget {
                 style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
                 decoration: InputDecoration(
                   filled: true,
-                  fillColor: colorScheme.surfaceContainerHighest.withOpacity(0.3),
+                  fillColor: colorScheme.surfaceContainerHighest.withOpacity(
+                    0.3,
+                  ),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(10),
                     borderSide: BorderSide.none,
                   ),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                   suffixIcon: IconButton(
                     icon: Icon(
-                      obscureText.value ? Icons.visibility_off : Icons.visibility,
+                      obscureText.value
+                          ? Icons.visibility_off
+                          : Icons.visibility,
                       color: colorScheme.outline,
                     ),
                     onPressed: () => obscureText.toggle(),
@@ -339,18 +351,14 @@ class TmdbConfigPage extends StatelessWidget {
                 const SizedBox(width: 8),
                 Text(
                   '代理设置',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
+                  style: SettingTextStyles.itemTitle(theme),
                 ),
               ],
             ),
             const SizedBox(height: 4),
             Text(
               '国内用户需设置代理才能访问 TMDB，留空则使用官方地址',
-              style: TextStyle(fontSize: 12, color: colorScheme.outline),
+              style: SettingTextStyles.itemDescription(theme),
             ),
             const SizedBox(height: 16),
             _buildProxySubSection(
@@ -390,11 +398,7 @@ class TmdbConfigPage extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: colorScheme.onSurface,
-          ),
+          style: theme.textTheme.titleSmall,
         ),
         const SizedBox(height: 8),
         TextField(
@@ -407,7 +411,10 @@ class TmdbConfigPage extends StatelessWidget {
               borderRadius: BorderRadius.circular(10),
               borderSide: BorderSide.none,
             ),
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 14,
+            ),
             suffixIcon: IconButton(
               icon: Icon(Icons.clear, color: colorScheme.outline, size: 18),
               onPressed: () {
@@ -421,12 +428,19 @@ class TmdbConfigPage extends StatelessWidget {
           spacing: 8,
           children: options.map((url) {
             return ActionChip(
-              label: Text(_getOptionLabel(url, options), style: TextStyle(fontSize: 12)),
+              label: Text(
+                _getOptionLabel(url, options),
+                style: TextStyle(fontSize: 12),
+              ),
               onPressed: () => onChipTap(url),
-              backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(0.3),
+              backgroundColor: colorScheme.surfaceContainerHighest.withOpacity(
+                0.3,
+              ),
               side: BorderSide(color: colorScheme.outline.withOpacity(0.2)),
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+              ),
             );
           }).toList(),
         ),
@@ -489,7 +503,9 @@ class TmdbConfigPage extends StatelessWidget {
               style: OutlinedButton.styleFrom(
                 foregroundColor: Colors.green,
                 side: BorderSide(color: Colors.green.withOpacity(0.5)),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
                 padding: const EdgeInsets.symmetric(vertical: 14),
               ),
               child: const Text('清除配置'),
@@ -505,7 +521,9 @@ class TmdbConfigPage extends StatelessWidget {
               style: ElevatedButton.styleFrom(
                 backgroundColor: Colors.green,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
                 padding: const EdgeInsets.symmetric(vertical: 14),
                 elevation: 0,
               ),

@@ -4,13 +4,18 @@ import 'dart:convert';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 import 'package:yuanying/modules/web_tab/models/ds_env.dart';
+import 'package:yuanying/services/proxy/proxy_contract.dart';
 
 class DsBridgeService {
   static const String handlerName = 'ds';
 
   static String buildSkeleton(DsEnv env) {
-    final bridge =
-        _template.replaceFirst('__ENV_PLACEHOLDER__', env.toJsonString());
+    final bridge = _template
+        .replaceFirst('__ENV_PLACEHOLDER__', env.toJsonString())
+        .replaceFirst(
+          '__MEDIA_PROXY_PATH__',
+          ProxyContract.mediaProxyPath,
+        );
     return '$bridge\n$_sniffHook';
   }
 
@@ -113,7 +118,7 @@ class DsBridgeService {
     res: function(url, opts) {
       if (!url) return '';
       var gw = (ENV && ENV.gwPort) || 5575;
-      var s = 'http://127.0.0.1:' + gw + '/webResource?url=' + encodeURIComponent(url);
+      var s = 'http://127.0.0.1:' + gw + '__MEDIA_PROXY_PATH__?url=' + encodeURIComponent(url);
       if (ENV && ENV.gwAuth) {
         s += '&auth=' + encodeURIComponent(ENV.gwAuth);
       }

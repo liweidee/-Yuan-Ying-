@@ -19,6 +19,7 @@ import 'package:yuanying/modules/setting/widgets/external_player_dialog.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/services/ad_block_proxy_service.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class PlaySettingPage extends StatefulWidget {
   const PlaySettingPage({super.key});
@@ -55,11 +56,11 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
         children: [
           // ===== 播放器切换 =====
           _buildSettingItem(
-              icon: Icons.settings_overscan,
-              title: '默认播放器',
-              subtitle: _getEngineLabel(),
-              onTap: _showEngineDialog,
-            ),
+            icon: Icons.settings_overscan,
+            title: '默认播放器',
+            subtitle: _getEngineLabel(),
+            onTap: _showEngineDialog,
+          ),
           const SizedBox(height: 8),
           // ===== 第三方播放器（仅桌面端） =====
           if (PlatformUtils.isDesktop) ...[
@@ -267,7 +268,8 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
           _buildSelectItem<int>(
             icon: Icons.drag_handle_outlined,
             title: '滑动快进/快退时长',
-            subtitle: '当前: ${PlayerPref.sliderDuration}${PlayerPref.useRelativeSlide ? '%' : 's'}',
+            subtitle:
+                '当前: ${PlayerPref.sliderDuration}${PlayerPref.useRelativeSlide ? '%' : 's'}',
             values: const [25, 50, 90, 100],
             displayValues: const ['25%', '50%', '90%', '100%'],
             currentValue: PlayerPref.sliderDuration,
@@ -333,7 +335,8 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
           _buildSelectItem<FullScreenMode>(
             icon: Icons.screen_rotation_outlined,
             title: '默认全屏方向',
-            subtitle: '当前: ${FullScreenMode.values[PlayerPref.fullScreenMode].desc}',
+            subtitle:
+                '当前: ${FullScreenMode.values[PlayerPref.fullScreenMode].desc}',
             values: FullScreenMode.values,
             displayValues: FullScreenMode.values.map((e) => e.desc).toList(),
             currentValue: FullScreenMode.values[PlayerPref.fullScreenMode],
@@ -348,10 +351,14 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
           _buildSelectItem<BtmProgressBehavior>(
             icon: Icons.border_bottom_outlined,
             title: '底部进度条展示',
-            subtitle: '当前: ${BtmProgressBehavior.values[PlayerPref.btmProgressBehavior].desc}',
+            subtitle:
+                '当前: ${BtmProgressBehavior.values[PlayerPref.btmProgressBehavior].desc}',
             values: BtmProgressBehavior.values,
-            displayValues: BtmProgressBehavior.values.map((e) => e.desc).toList(),
-            currentValue: BtmProgressBehavior.values[PlayerPref.btmProgressBehavior],
+            displayValues: BtmProgressBehavior.values
+                .map((e) => e.desc)
+                .toList(),
+            currentValue:
+                BtmProgressBehavior.values[PlayerPref.btmProgressBehavior],
             onSelected: (value) {
               PlayerPref.btmProgressBehavior = value.index;
               // 如果播放器已初始化，同步更新 Rx
@@ -386,7 +393,9 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
   // ========== 原有方法 ==========
   String _getEngineLabel() {
     final currentType = PlayerPref.playerEngine;
-    return currentType == PlayerEngineType.mediaKit ? '当前：MPV（默认）' : '当前：MDK（实验性）';
+    return currentType == PlayerEngineType.mediaKit
+        ? '当前：MPV（默认）'
+        : '当前：MDK（实验性）';
   }
 
   /// 第三方播放器标签
@@ -411,26 +420,36 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
 
   String _getStrategyLabel(int index) {
     switch (index) {
-      case 0: return '当前：智能模式（推荐）';
-      case 1: return '当前：完整模式';
-      case 2: return '当前：最小模式';
-      default: return '当前：智能模式（推荐）';
+      case 0:
+        return '当前：智能模式（推荐）';
+      case 1:
+        return '当前：完整模式';
+      case 2:
+        return '当前：最小模式';
+      default:
+        return '当前：智能模式（推荐）';
     }
   }
 
   String _getParseModeLabel(int index) {
     switch (index) {
-      case 0: return '当前：顺序解析';
-      case 1: return '当前：并发解析';
-      default: return '当前：顺序解析';
+      case 0:
+        return '当前：顺序解析';
+      case 1:
+        return '当前：并发解析';
+      default:
+        return '当前：顺序解析';
     }
   }
 
   String _getPushModeLabel(int index) {
     switch (index) {
-      case 0: return '当前：手动推送';
-      case 1: return '当前：自动模式';
-      default: return '当前：手动推送';
+      case 0:
+        return '当前：手动推送';
+      case 1:
+        return '当前：自动模式';
+      default:
+        return '当前：手动推送';
     }
   }
 
@@ -511,6 +530,8 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return Material(
       color: Colors.transparent,
@@ -539,13 +560,10 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                    Text(title, style: titleStyle),
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        subtitle,
-                        style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                      ),
+                      child: Text(subtitle, style: subtitleStyle),
                     ),
                   ],
                 ),
@@ -568,6 +586,8 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return Container(
       decoration: BoxDecoration(
@@ -590,14 +610,11 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                Text(title, style: titleStyle),
                 if (subtitle != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                    ),
+                    child: Text(subtitle, style: subtitleStyle),
                   ),
               ],
             ),
@@ -621,6 +638,8 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return InkWell(
       borderRadius: Style.mdRadius,
@@ -646,14 +665,11 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                  Text(title, style: titleStyle),
                   if (subtitle != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        subtitle,
-                        style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                      ),
+                      child: Text(subtitle, style: subtitleStyle),
                     ),
                 ],
               ),
@@ -677,6 +693,8 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return InkWell(
       borderRadius: Style.mdRadius,
@@ -686,7 +704,11 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
           builder: (context) => SelectDialog<T>(
             title: title,
             value: currentValue,
-            values: values.asMap().entries.map((e) => (e.value, displayValues[e.key])).toList(),
+            values: values
+                .asMap()
+                .entries
+                .map((e) => (e.value, displayValues[e.key]))
+                .toList(),
           ),
         );
         if (result != null && mounted) {
@@ -714,13 +736,10 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                  Text(title, style: titleStyle),
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                    ),
+                    child: Text(subtitle, style: subtitleStyle),
                   ),
                 ],
               ),

@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class PlaySpeedSetPage extends StatefulWidget {
   const PlaySpeedSetPage({super.key});
@@ -106,6 +107,7 @@ class _PlaySpeedSetPageState extends State<PlaySpeedSetPage> {
   void _showBottomSheet(int index) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
     showModalBottomSheet(
       context: context,
       useSafeArea: true,
@@ -129,7 +131,7 @@ class _PlaySpeedSetPageState extends State<PlaySpeedSetPage> {
                 minLeadingWidth: 0,
                 iconColor: colorScheme.onSurface,
                 leading: item.icon,
-                title: Text(item.title, style: const TextStyle(fontSize: 14)),
+                title: Text(item.title, style: titleStyle),
               ),
             ),
             SizedBox(height: 25 + MediaQuery.viewPaddingOf(context).bottom),
@@ -230,12 +232,8 @@ class _PlaySpeedSetPageState extends State<PlaySpeedSetPage> {
                 },
                 style: FilledButton.styleFrom(
                   // 高亮当前默认倍速，使用更深的主题色
-                  backgroundColor: isDefault
-                      ? colorScheme.primary
-                      : null,
-                  foregroundColor: isDefault
-                      ? colorScheme.onPrimary
-                      : null,
+                  backgroundColor: isDefault ? colorScheme.primary : null,
+                  foregroundColor: isDefault ? colorScheme.onPrimary : null,
                   tapTargetSize: MaterialTapTargetSize.padded,
                 ),
                 child: Text('${speed}x'),
@@ -255,6 +253,8 @@ class _PlaySpeedSetPageState extends State<PlaySpeedSetPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return Container(
       decoration: BoxDecoration(
@@ -275,13 +275,10 @@ class _PlaySpeedSetPageState extends State<PlaySpeedSetPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                Text(title, style: titleStyle),
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    '当前: ${currentValue}x',
-                    style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                  ),
+                  child: Text('当前: ${currentValue}x', style: subtitleStyle),
                 ),
               ],
             ),
@@ -299,6 +296,8 @@ class _PlaySpeedSetPageState extends State<PlaySpeedSetPage> {
   }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     return Container(
       decoration: BoxDecoration(
@@ -319,13 +318,10 @@ class _PlaySpeedSetPageState extends State<PlaySpeedSetPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500)),
+                Text(title, style: titleStyle),
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Text(
-                    subtitle,
-                    style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                  ),
+                  child: Text(subtitle, style: subtitleStyle),
                 ),
               ],
             ),

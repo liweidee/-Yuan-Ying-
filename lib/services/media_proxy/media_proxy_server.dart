@@ -7,6 +7,8 @@ import 'package:dio/dio.dart';
 import 'package:dio/io.dart' show IOHttpClientAdapter;
 import 'package:mime/mime.dart';
 
+import 'package:yuanying/services/proxy/proxy_contract.dart';
+
 import 'concurrent_downloader.dart';
 import 'proxy_models.dart';
 
@@ -116,7 +118,10 @@ class MediaProxyServer {
       },
     );
 
-    log('[MediaProxy] 已启动: http://127.0.0.1:$actualPort/proxy');
+    log(
+      '[MediaProxy] 已启动: '
+      'http://127.0.0.1:$actualPort${ProxyContract.mediaProxyPath}',
+    );
   }
 
   Future<void> stop() async {
@@ -153,7 +158,7 @@ class MediaProxyServer {
         return;
       }
 
-      if (request.uri.path != '/proxy' && request.uri.path != '/webResource') {
+      if (request.uri.path != ProxyContract.mediaProxyPath) {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
         return;

@@ -13,22 +13,26 @@ import 'package:yuanying/modules/setting/views/tmdb_config_page.dart';
 import 'package:yuanying/modules/setting/views/live_config_page.dart';
 import 'package:yuanying/modules/setting/views/av_setting_page.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class SettingPage extends StatelessWidget {
   const SettingPage({super.key});
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
     return Scaffold(
-      backgroundColor: Colors.transparent, 
+      backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const SizedBox.shrink(),
         toolbarHeight: 0,
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(Style.safeSpace, Style.safeSpace, Style.safeSpace, 100),
+        padding: const EdgeInsets.fromLTRB(
+          Style.safeSpace,
+          Style.safeSpace,
+          Style.safeSpace,
+          100,
+        ),
         children: [
           _buildSettingItem(
             context: context,
@@ -214,7 +218,7 @@ class SettingPage extends StatelessWidget {
             icon: Icons.info_outline,
             title: '关于',
             subtitle: '应用版本信息与调试日志',
-            onTap: () => Get.toNamed(AppPages.about),  // 跳转到关于页面
+            onTap: () => Get.toNamed(AppPages.about), // 跳转到关于页面
           ),
         ],
       ),
@@ -229,6 +233,8 @@ class SettingPage extends StatelessWidget {
     required VoidCallback onTap,
   }) {
     final theme = Theme.of(context);
+    final titleStyle = SettingTextStyles.itemTitle(theme);
+    final subtitleStyle = SettingTextStyles.itemDescription(theme);
 
     // 使用 Material 包裹，修复 ListTile 涟漪效果
     return Material(
@@ -268,13 +274,13 @@ class SettingPage extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+                      style: titleStyle,
                     ),
                     Padding(
                       padding: const EdgeInsets.only(top: 4),
                       child: Text(
                         subtitle,
-                        style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+                        style: subtitleStyle,
                       ),
                     ),
                   ],

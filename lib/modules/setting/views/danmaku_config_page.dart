@@ -5,6 +5,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/models/danmaku/danmaku_api.dart';
 import 'package:yuanying/modules/setting/controllers/danmaku_config_controller.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class DanmakuConfigPage extends StatelessWidget {
   const DanmakuConfigPage({super.key});
@@ -13,11 +14,10 @@ class DanmakuConfigPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = Get.put(DanmakuConfigController());
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('弹幕API配置', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        title: const Text('弹幕API配置'),
         actions: [
           IconButton(
             onPressed: () => _showAddDialog(context, controller),
@@ -37,9 +37,15 @@ class DanmakuConfigPage extends StatelessWidget {
                 return _buildEmptyState(context, theme, controller);
               }
               return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(Style.safeSpace, 0, Style.safeSpace, Style.safeSpace),
+                padding: const EdgeInsets.fromLTRB(
+                  Style.safeSpace,
+                  0,
+                  Style.safeSpace,
+                  Style.safeSpace,
+                ),
                 itemCount: controller.apis.length,
-                separatorBuilder: (_, __) => const SizedBox(height: Style.cardSpace),
+                separatorBuilder: (_, __) =>
+                    const SizedBox(height: Style.cardSpace),
                 itemBuilder: (context, index) {
                   final api = controller.apis[index];
                   final isCurrent = controller.currentKey.value == api.key;
@@ -60,9 +66,18 @@ class DanmakuConfigPage extends StatelessWidget {
   }
 
   // ----- 全局开关 -----
-  Widget _buildGlobalSwitch(BuildContext context, ThemeData theme, DanmakuConfigController controller) {
+  Widget _buildGlobalSwitch(
+    BuildContext context,
+    ThemeData theme,
+    DanmakuConfigController controller,
+  ) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(Style.safeSpace, Style.safeSpace, Style.safeSpace, 0),
+      padding: const EdgeInsets.fromLTRB(
+        Style.safeSpace,
+        Style.safeSpace,
+        Style.safeSpace,
+        0,
+      ),
       child: Material(
         color: Colors.transparent,
         borderRadius: Style.mdRadius,
@@ -74,8 +89,16 @@ class DanmakuConfigPage extends StatelessWidget {
             decoration: BoxDecoration(
               color: theme.colorScheme.surface,
               borderRadius: Style.mdRadius,
-              border: Border.all(color: theme.colorScheme.outline.withOpacity(0.15)),
-              boxShadow: [BoxShadow(color: theme.shadowColor.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))],
+              border: Border.all(
+                color: theme.colorScheme.outline.withOpacity(0.15),
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: theme.shadowColor.withOpacity(0.08),
+                  blurRadius: 8,
+                  offset: const Offset(0, 2),
+                ),
+              ],
             ),
             child: Row(
               children: [
@@ -86,26 +109,35 @@ class DanmakuConfigPage extends StatelessWidget {
                     color: theme.colorScheme.primaryContainer.withOpacity(0.2),
                     borderRadius: Style.mdRadius,
                   ),
-                  child: Icon(Icons.auto_awesome, color: theme.colorScheme.primary, size: 24),
+                  child: Icon(
+                    Icons.auto_awesome,
+                    color: theme.colorScheme.primary,
+                    size: 24,
+                  ),
                 ),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('自动匹配弹幕', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface)),
+                      Text('自动匹配弹幕', style: SettingTextStyles.itemTitle(theme)),
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
-                        child: Text('播放视频时自动匹配弹幕（需配置弹幕API）', style: TextStyle(fontSize: 12, color: theme.colorScheme.outline)),
+                        child: Text(
+                          '播放视频时自动匹配弹幕（需配置弹幕API）',
+                          style: SettingTextStyles.itemDescription(theme),
+                        ),
                       ),
                     ],
                   ),
                 ),
-                Obx(() => Switch(
-                  value: controller.autoMatch.value,
-                  onChanged: (v) => controller.toggleAutoMatch(v),
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                )),
+                Obx(
+                  () => Switch(
+                    value: controller.autoMatch.value,
+                    onChanged: (v) => controller.toggleAutoMatch(v),
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
               ],
             ),
           ),
@@ -115,12 +147,20 @@ class DanmakuConfigPage extends StatelessWidget {
   }
 
   // ----- 空状态 -----
-  Widget _buildEmptyState(BuildContext context, ThemeData theme, DanmakuConfigController controller) {
+  Widget _buildEmptyState(
+    BuildContext context,
+    ThemeData theme,
+    DanmakuConfigController controller,
+  ) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.closed_caption_off_outlined, size: 64, color: theme.colorScheme.outline),
+          Icon(
+            Icons.closed_caption_off_outlined,
+            size: 64,
+            color: theme.colorScheme.outline,
+          ),
           const SizedBox(height: 16),
           Text('暂无弹幕API', style: TextStyle(color: theme.colorScheme.outline)),
           const SizedBox(height: 16),
@@ -161,10 +201,18 @@ class DanmakuConfigPage extends StatelessWidget {
             color: theme.colorScheme.surface,
             borderRadius: Style.mdRadius,
             border: Border.all(
-              color: isCurrent ? theme.colorScheme.primary : theme.colorScheme.outline.withOpacity(0.15),
+              color: isCurrent
+                  ? theme.colorScheme.primary
+                  : theme.colorScheme.outline.withOpacity(0.15),
               width: isCurrent ? 1.5 : 1,
             ),
-            boxShadow: [BoxShadow(color: theme.shadowColor.withOpacity(0.08), blurRadius: 8, offset: const Offset(0, 2))],
+            boxShadow: [
+              BoxShadow(
+                color: theme.shadowColor.withOpacity(0.08),
+                blurRadius: 8,
+                offset: const Offset(0, 2),
+              ),
+            ],
           ),
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
@@ -173,10 +221,16 @@ class DanmakuConfigPage extends StatelessWidget {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: isCurrent ? theme.colorScheme.primary.withOpacity(0.1) : theme.colorScheme.primaryContainer.withOpacity(0.2),
+                  color: isCurrent
+                      ? theme.colorScheme.primary.withOpacity(0.1)
+                      : theme.colorScheme.primaryContainer.withOpacity(0.2),
                   borderRadius: Style.mdRadius,
                 ),
-                child: Icon(Icons.api, color: theme.colorScheme.primary, size: 24),
+                child: Icon(
+                  Icons.api,
+                  color: theme.colorScheme.primary,
+                  size: 24,
+                ),
               ),
               const SizedBox(width: 12),
               Expanded(
@@ -185,10 +239,10 @@ class DanmakuConfigPage extends StatelessWidget {
                   children: [
                     Text(
                       api.name,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: isCurrent ? theme.colorScheme.primary : theme.colorScheme.onSurface,
+                      style: SettingTextStyles.itemTitle(theme)?.copyWith(
+                        color: isCurrent
+                            ? theme.colorScheme.primary
+                            : theme.colorScheme.onSurface,
                       ),
                     ),
                     Padding(
@@ -197,14 +251,18 @@ class DanmakuConfigPage extends StatelessWidget {
                         api.api,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 12, color: theme.colorScheme.outline),
+                        style: SettingTextStyles.itemDescription(theme),
                       ),
                     ),
                   ],
                 ),
               ),
               if (isCurrent) ...[
-                Icon(Icons.check_circle, color: theme.colorScheme.primary, size: 20),
+                Icon(
+                  Icons.check_circle,
+                  color: theme.colorScheme.primary,
+                  size: 20,
+                ),
                 const SizedBox(width: 8),
               ],
               PopupMenuButton<String>(
@@ -212,14 +270,44 @@ class DanmakuConfigPage extends StatelessWidget {
                 offset: const Offset(0, 40),
                 tooltip: '显示菜单',
                 onSelected: (value) {
-                  if (value == 'edit') _showEditDialog(context, controller, api);
-                  else if (value == 'copy') _copyApiLink(context, api.api);
-                  else if (value == 'delete') _showDeleteConfirm(context, controller, api);
+                  if (value == 'edit')
+                    _showEditDialog(context, controller, api);
+                  else if (value == 'copy')
+                    _copyApiLink(context, api.api);
+                  else if (value == 'delete')
+                    _showDeleteConfirm(context, controller, api);
                 },
                 itemBuilder: (context) => [
-                  const PopupMenuItem(value: 'edit', child: Row(children: [Icon(Icons.edit_outlined, size: 18), SizedBox(width: 8), Text('编辑')])),
-                  const PopupMenuItem(value: 'copy', child: Row(children: [Icon(Icons.copy, size: 18), SizedBox(width: 8), Text('复制链接')])),
-                  const PopupMenuItem(value: 'delete', child: Row(children: [Icon(Icons.delete_outline, size: 18, color: Colors.red), SizedBox(width: 8), Text('删除', style: TextStyle(color: Colors.red))])),
+                  const PopupMenuItem(
+                    value: 'edit',
+                    child: Row(
+                      children: [
+                        Icon(Icons.edit_outlined, size: 18),
+                        SizedBox(width: 8),
+                        Text('编辑'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'copy',
+                    child: Row(
+                      children: [
+                        Icon(Icons.copy, size: 18),
+                        SizedBox(width: 8),
+                        Text('复制链接'),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete_outline, size: 18, color: Colors.red),
+                        SizedBox(width: 8),
+                        Text('删除', style: TextStyle(color: Colors.red)),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -235,7 +323,10 @@ class DanmakuConfigPage extends StatelessWidget {
     SmartDialog.showToast('API链接已复制到剪贴板');
   }
 
-  void _showAddDialog(BuildContext context, DanmakuConfigController controller) {
+  void _showAddDialog(
+    BuildContext context,
+    DanmakuConfigController controller,
+  ) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final nameController = TextEditingController();
@@ -254,20 +345,45 @@ class DanmakuConfigPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('新增弹幕API', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: colorScheme.onSurface)),
+              Text(
+                '新增弹幕API',
+                style: SettingTextStyles.dialogTitle(theme),
+              ),
               const SizedBox(height: 20),
               TextField(
                 controller: nameController,
                 style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
                 decoration: InputDecoration(
                   labelText: '名称',
-                  labelStyle: TextStyle(fontSize: 13, color: colorScheme.outline),
+                  labelStyle: TextStyle(
+                    fontSize: 13,
+                    color: colorScheme.outline,
+                  ),
                   hintText: '例如：LogVar弹幕',
-                  hintStyle: TextStyle(fontSize: 13, color: colorScheme.outline.withOpacity(0.5)),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2))),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colorScheme.primary, width: 1.5)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  hintStyle: TextStyle(
+                    fontSize: 13,
+                    color: colorScheme.outline.withOpacity(0.5),
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(
+                      color: colorScheme.outline.withOpacity(0.2),
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(
+                      color: colorScheme.primary,
+                      width: 1.5,
+                    ),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -277,23 +393,50 @@ class DanmakuConfigPage extends StatelessWidget {
                   Expanded(
                     child: TextField(
                       controller: apiController,
-                      style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: colorScheme.onSurface,
+                      ),
                       decoration: InputDecoration(
                         labelText: 'API地址',
-                        labelStyle: TextStyle(fontSize: 13, color: colorScheme.outline),
+                        labelStyle: TextStyle(
+                          fontSize: 13,
+                          color: colorScheme.outline,
+                        ),
                         hintText: '输入弹幕接口地址',
-                        hintStyle: TextStyle(fontSize: 13, color: colorScheme.outline.withOpacity(0.5)),
-                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                        enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2))),
-                        focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colorScheme.primary, width: 1.5)),
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                        hintStyle: TextStyle(
+                          fontSize: 13,
+                          color: colorScheme.outline.withOpacity(0.5),
+                        ),
+                        border: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(
+                            color: colorScheme.outline.withOpacity(0.2),
+                          ),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(10),
+                          borderSide: BorderSide(
+                            color: colorScheme.primary,
+                            width: 1.5,
+                          ),
+                        ),
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
                       ),
                     ),
                   ),
                   const SizedBox(width: 10),
                   GestureDetector(
                     onTap: () async {
-                      final data = await Clipboard.getData(Clipboard.kTextPlain);
+                      final data = await Clipboard.getData(
+                        Clipboard.kTextPlain,
+                      );
                       if (data?.text != null && data!.text!.isNotEmpty) {
                         apiController.text = data.text!.trim();
                       } else {
@@ -303,8 +446,15 @@ class DanmakuConfigPage extends StatelessWidget {
                     child: Container(
                       width: 36,
                       height: 36,
-                      decoration: BoxDecoration(color: colorScheme.primary, shape: BoxShape.circle),
-                      child: Icon(Icons.paste, size: 18, color: colorScheme.onPrimary),
+                      decoration: BoxDecoration(
+                        color: colorScheme.primary,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.paste,
+                        size: 18,
+                        color: colorScheme.onPrimary,
+                      ),
                     ),
                   ),
                 ],
@@ -316,8 +466,18 @@ class DanmakuConfigPage extends StatelessWidget {
                   GestureDetector(
                     onTap: () => Navigator.pop(dialogContext),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: colorScheme.outline)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Text(
+                        '取消',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: colorScheme.outline,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -338,8 +498,18 @@ class DanmakuConfigPage extends StatelessWidget {
                       SmartDialog.showToast('API添加成功');
                     },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Text('确定', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: colorScheme.primary)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Text(
+                        '确定',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.primary,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -351,7 +521,11 @@ class DanmakuConfigPage extends StatelessWidget {
     );
   }
 
-  void _showEditDialog(BuildContext context, DanmakuConfigController controller, DanmakuApi api) {
+  void _showEditDialog(
+    BuildContext context,
+    DanmakuConfigController controller,
+    DanmakuApi api,
+  ) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final nameController = TextEditingController(text: api.name);
@@ -370,18 +544,40 @@ class DanmakuConfigPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('编辑弹幕API', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: colorScheme.onSurface)),
+              Text(
+                '编辑弹幕API',
+                style: SettingTextStyles.dialogTitle(theme),
+              ),
               const SizedBox(height: 20),
               TextField(
                 controller: nameController,
                 style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
                 decoration: InputDecoration(
                   labelText: '名称',
-                  labelStyle: TextStyle(fontSize: 13, color: colorScheme.outline),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2))),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colorScheme.primary, width: 1.5)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  labelStyle: TextStyle(
+                    fontSize: 13,
+                    color: colorScheme.outline,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(
+                      color: colorScheme.outline.withOpacity(0.2),
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(
+                      color: colorScheme.primary,
+                      width: 1.5,
+                    ),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                 ),
               ),
               const SizedBox(height: 14),
@@ -390,11 +586,30 @@ class DanmakuConfigPage extends StatelessWidget {
                 style: TextStyle(fontSize: 14, color: colorScheme.onSurface),
                 decoration: InputDecoration(
                   labelText: 'API地址',
-                  labelStyle: TextStyle(fontSize: 13, color: colorScheme.outline),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colorScheme.outline.withOpacity(0.2))),
-                  focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: colorScheme.primary, width: 1.5)),
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                  labelStyle: TextStyle(
+                    fontSize: 13,
+                    color: colorScheme.outline,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(
+                      color: colorScheme.outline.withOpacity(0.2),
+                    ),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: BorderSide(
+                      color: colorScheme.primary,
+                      width: 1.5,
+                    ),
+                  ),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
                 ),
               ),
               const SizedBox(height: 24),
@@ -404,8 +619,18 @@ class DanmakuConfigPage extends StatelessWidget {
                   GestureDetector(
                     onTap: () => Navigator.pop(dialogContext),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Text('取消', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: colorScheme.outline)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Text(
+                        '取消',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: colorScheme.outline,
+                        ),
+                      ),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -426,8 +651,18 @@ class DanmakuConfigPage extends StatelessWidget {
                       SmartDialog.showToast('更新成功');
                     },
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                      child: Text('保存', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: colorScheme.primary)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      child: Text(
+                        '保存',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: colorScheme.primary,
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -439,7 +674,11 @@ class DanmakuConfigPage extends StatelessWidget {
     );
   }
 
-  void _showDeleteConfirm(BuildContext context, DanmakuConfigController controller, DanmakuApi api) {
+  void _showDeleteConfirm(
+    BuildContext context,
+    DanmakuConfigController controller,
+    DanmakuApi api,
+  ) {
     showDialog(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -447,7 +686,10 @@ class DanmakuConfigPage extends StatelessWidget {
         title: const Text('删除API'),
         content: Text('确定要删除 "${api.name}" 吗？'),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('取消')),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('取消'),
+          ),
           TextButton(
             onPressed: () async {
               await controller.deleteApi(api.key);

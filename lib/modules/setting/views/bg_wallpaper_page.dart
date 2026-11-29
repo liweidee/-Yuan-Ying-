@@ -10,6 +10,7 @@ import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/models/common/bg_source_type.dart';
 import 'package:yuanying/modules/setting/controllers/bg_config_controller.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
+import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
 class BgWallpaperPage extends StatefulWidget {
   const BgWallpaperPage({super.key});
@@ -49,8 +50,14 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
 
         final enabled = SettingPref.bgEnabled;
         // 如果类型是 none 或越界，回退到渐变
-        final rawType = BgSourceType.values[SettingPref.bgSourceTypeIndex.clamp(0, BgSourceType.values.length - 1)];
-        final type = rawType == BgSourceType.none ? BgSourceType.gradient : rawType;
+        final rawType =
+            BgSourceType.values[SettingPref.bgSourceTypeIndex.clamp(
+              0,
+              BgSourceType.values.length - 1,
+            )];
+        final type = rawType == BgSourceType.none
+            ? BgSourceType.gradient
+            : rawType;
 
         return ListView(
           padding: const EdgeInsets.only(top: 8, bottom: 80),
@@ -66,7 +73,10 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
                 clipBehavior: Clip.antiAlias,
                 child: SwitchListTile(
                   title: const Text('启用背景壁纸'),
-                  subtitle: const Text('开启后，在支持的页面显示所选背景', style: TextStyle(fontSize: 12)),
+                  subtitle: Text(
+                    '开启后，在支持的页面显示所选背景',
+                    style: SettingTextStyles.itemDescription(theme),
+                  ),
                   value: enabled,
                   onChanged: (v) {
                     ctrl.setEnabled(v);
@@ -95,7 +105,8 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
                     _buildColorSquare(
                       label: kBgGradients[i].label,
                       colors: kBgGradients[i].colors,
-                      isSelected: type == BgSourceType.gradient &&
+                      isSelected:
+                          type == BgSourceType.gradient &&
                           SettingPref.bgGradientIndex == i,
                       onTap: () {
                         _applyAndEnable(BgSourceType.gradient);
@@ -126,7 +137,8 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
                   for (int i = 1; i <= Assets.bgCount; i++) ...[
                     _buildPresetSquare(
                       index: i,
-                      isSelected: type == BgSourceType.preset &&
+                      isSelected:
+                          type == BgSourceType.preset &&
                           SettingPref.bgPresetIndex == i,
                       onTap: () {
                         _applyAndEnable(BgSourceType.preset);
@@ -252,7 +264,7 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
             style: TextStyle(
               fontSize: 12,
               color: isSelected ? const Color(0xFFC75B5B) : cs.onSurfaceVariant,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+              fontWeight: isSelected ? FontWeight.w500 : FontWeight.normal,
             ),
           ),
         ],
@@ -261,7 +273,8 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
   }
 
   Widget _buildCustomSquare({required bool isSelected}) {
-    final hasImage = SettingPref.bgCustomPath.isNotEmpty &&
+    final hasImage =
+        SettingPref.bgCustomPath.isNotEmpty &&
         File(SettingPref.bgCustomPath).existsSync();
 
     return InkWell(
@@ -285,10 +298,9 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
               border: Border.all(
                 color: isSelected
                     ? const Color(0xFFC75B5B)
-                    : Theme.of(context)
-                        .colorScheme
-                        .outlineVariant
-                        .withValues(alpha: 0.5),
+                    : Theme.of(
+                        context,
+                      ).colorScheme.outlineVariant.withValues(alpha: 0.5),
                 width: isSelected ? 2 : 1,
               ),
               image: hasImage
@@ -316,7 +328,7 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
               color: isSelected
                   ? const Color(0xFFC75B5B)
                   : Theme.of(context).colorScheme.onSurfaceVariant,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+              fontWeight: isSelected ? FontWeight.w500 : FontWeight.normal,
             ),
           ),
         ],
@@ -353,8 +365,11 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
                 cacheWidth: 150,
                 errorBuilder: (_, __, ___) => Container(
                   color: cs.surfaceContainerHighest,
-                  child: Icon(Icons.image_not_supported,
-                      color: cs.outline, size: 20),
+                  child: Icon(
+                    Icons.image_not_supported,
+                    color: cs.outline,
+                    size: 20,
+                  ),
                 ),
               ),
             ),
@@ -365,7 +380,7 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
             style: TextStyle(
               fontSize: 12,
               color: isSelected ? const Color(0xFFC75B5B) : cs.onSurfaceVariant,
-              fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+              fontWeight: isSelected ? FontWeight.w500 : FontWeight.normal,
             ),
           ),
         ],
@@ -451,21 +466,18 @@ class _CustomSlider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
     final percent = value.clamp(0.0, 1.0);
-    final displayValue =
-        (isBlur && percent == 0) ? '关' : '${(percent * 100).round()}%';
+    final displayValue = (isBlur && percent == 0)
+        ? '关'
+        : '${(percent * 100).round()}%';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
           '$title · $displayValue',
-          style: TextStyle(
-            fontSize: 14,
-            fontWeight: FontWeight.w500,
-            color: cs.onSurface,
-          ),
+          style: theme.textTheme.titleSmall,
         ),
         const SizedBox(height: 20),
         LayoutBuilder(
@@ -523,7 +535,9 @@ class _SliderPainter extends CustomPainter {
 
     final bgPaint = Paint()..color = const Color(0xFFFFE0E0);
     canvas.drawRRect(
-        RRect.fromRectAndRadius(trackRect, Radius.circular(radius)), bgPaint);
+      RRect.fromRectAndRadius(trackRect, Radius.circular(radius)),
+      bgPaint,
+    );
 
     final dotPaint = Paint()..color = const Color(0xFF333333);
     for (int i = 0; i <= 19; i++) {
@@ -540,8 +554,9 @@ class _SliderPainter extends CustomPainter {
       );
       final activePaint = Paint()..color = const Color(0xFF9E5252);
       canvas.drawRRect(
-          RRect.fromRectAndRadius(activeRect, Radius.circular(radius)),
-          activePaint);
+        RRect.fromRectAndRadius(activeRect, Radius.circular(radius)),
+        activePaint,
+      );
     }
 
     final thumbX = trackRect.left + trackWidth * value;

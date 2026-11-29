@@ -5,7 +5,7 @@
 // 设计原则：
 //   1. 只处理 M3U8，其他类型一律透传
 //   2. 宁漏杀不误杀，7 层串联防护
-//   3. 零项目耦合，只依赖 dio
+//   3. 只依赖 dio 与统一代理路由契约
 //
 // 使用方式：
 //   final proxy = AdBlockProxy();
@@ -19,6 +19,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
+
+import 'package:yuanying/services/proxy/proxy_contract.dart';
 
 // ============================================================
 // 对外配置
@@ -189,16 +191,11 @@ class AdBlockProxy {
   /// 如果是 M3U8 且代理已启动，返回代理 URL；否则返回原始 URL。
   String wrap(String url, {String? referer}) {
     if (_port == null || !shouldProxy(url)) return url;
-
-    final encodedUrl = base64Url.encode(utf8.encode(url));
-    var result = 'http://127.0.0.1:$_port/proxy?url=$encodedUrl';
-
-    if (referer != null && referer.isNotEmpty) {
-      final encodedReferer = base64Url.encode(utf8.encode(referer));
-      result += '&referer=$encodedReferer';
-    }
-
-    return result;
+    return ProxyContract.buildAdBlockUrl(
+      port: _port!,
+      targetUrl: url,
+      referer: referer,
+    );
   }
 
   // ----------------------------------------------------------
@@ -207,7 +204,7 @@ class AdBlockProxy {
 
   Future<void> _handleRequest(HttpRequest request) async {
     try {
-      if (request.uri.path != '/proxy') {
+      if (request.uri.path != ProxyContract.adBlockPath) {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
         return;
