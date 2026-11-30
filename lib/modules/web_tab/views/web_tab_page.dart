@@ -1014,7 +1014,7 @@ class _WebTabPageState extends State<WebTabPage>
       onReload: () => _web?.reload(),
       onFullscreen: () => _isFullscreen.value = true,
       onMenu: _showMenu,
-      glassEnabled: SettingPref.bgActive,
+      wallpaperActive: SettingPref.bgActive,
     );
   }
 

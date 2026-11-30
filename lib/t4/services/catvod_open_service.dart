@@ -1671,19 +1671,13 @@ class CatvodOpenService implements ISpiderService {
 
       final raw = finalResult.stringResult;
       try {
-        dynamic parsed = jsonDecode(raw);
-        if (parsed is String) {
-          try {
-            parsed = jsonDecode(parsed);
-          } catch (_) {
-            if (method == 'init') return const {};
-            return {'data': parsed};
-          }
-        }
+        dynamic parsed = _decodeNestedJson(raw);
+        parsed = _unwrapDataEnvelope(method, parsed);
         if (parsed is Map) {
           final resultMap = parsed.map(
             (key, value) => MapEntry(key.toString(), value),
           );
+          _normalizeContainerFields(resultMap);
           if (resultMap.containsKey('error')) {
             final error = resultMap['error']?.toString().trim() ?? '';
             if (error.isNotEmpty) return {'error': error};
@@ -1719,6 +1713,49 @@ class CatvodOpenService implements ISpiderService {
     }
   }
 
+  dynamic _decodeNestedJson(dynamic value) {
+    var current = value;
+    for (var depth = 0; depth < 4 && current is String; depth++) {
+      final text = current.trim();
+      if (!(text.startsWith('{') ||
+          text.startsWith('[') ||
+          text.startsWith('"'))) {
+        break;
+      }
+      try {
+        current = jsonDecode(text);
+      } catch (_) {
+        break;
+      }
+    }
+    return current;
+  }
+
+  dynamic _unwrapDataEnvelope(String method, dynamic value) {
+    if (const {
+          'home',
+          'homeVod',
+          'category',
+          'detail',
+          'search',
+        }.contains(method) &&
+        value is Map &&
+        value.length == 1 &&
+        value.containsKey('data')) {
+      return _decodeNestedJson(value['data']);
+    }
+    return value;
+  }
+
+  void _normalizeContainerFields(Map<String, dynamic> result) {
+    for (final key in const ['class', 'list', 'filters']) {
+      final value = result[key];
+      if (value is! String) continue;
+      final decoded = _decodeNestedJson(value);
+      if (decoded is List || decoded is Map) result[key] = decoded;
+    }
+  }
+
   Future<Map<String, dynamic>> _callApi(
     String method, {
     List<dynamic> args = const [],
@@ -1737,7 +1774,15 @@ class CatvodOpenService implements ISpiderService {
 
   @override
   Future<Map<String, dynamic>> fetchHome({int filter = 1}) async {
-    return await _callApi('home', args: [filter]);
+    final result = await _callApi('home', args: [filter]);
+    if (!result.containsKey('error') && !result.containsKey('class')) {
+      final preview = result.toString();
+      debugPrint(
+        '[CatvodOpen] home 缺少 class，keys=${result.keys.toList()} '
+        'value=${preview.substring(0, preview.length.clamp(0, 500))}',
+      );
+    }
+    return result;
   }
 
   @override

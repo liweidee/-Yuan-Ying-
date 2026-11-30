@@ -63,6 +63,8 @@ class _MainPageState extends State<MainPage> {
       final selectedIndex = _controller.selectedIndex.value;
       final navigationBars = _controller.navigationBars;
       final isWebFullscreen = _controller.isWebFullscreen.value;
+      final useWebEdgeToEdge =
+          bgActive && navigationBars[selectedIndex] == NavigationBarType.web;
 
       return PopScope(
         // 全屏时禁止直接 pop，先由 onPopInvoked 退出全屏
@@ -86,6 +88,7 @@ class _MainPageState extends State<MainPage> {
         child: useBottomNav
             ? Scaffold(
                 extendBody: true,
+                extendBodyBehindAppBar: useWebEdgeToEdge,
                 resizeToAvoidBottomInset: false,
                 // backgroundColor: bgActive ? Colors.transparent : colorScheme.surface,
                 appBar: AppBar(

@@ -15,7 +15,7 @@ class WebTabTopBar extends StatelessWidget {
   final VoidCallback onReload;
   final VoidCallback onFullscreen;
   final VoidCallback onMenu;
-  final bool glassEnabled;
+  final bool wallpaperActive;
 
   const WebTabTopBar({
     super.key,
@@ -30,15 +30,14 @@ class WebTabTopBar extends StatelessWidget {
     required this.onReload,
     required this.onFullscreen,
     required this.onMenu,
-    this.glassEnabled = false,
+    this.wallpaperActive = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final bg = Color.alphaBlend(cs.primary.withValues(alpha: 0.06), cs.surface);
     final padding = EdgeInsets.only(
-      top: MediaQuery.viewPaddingOf(context).top + 4,
+      top: wallpaperActive ? MediaQuery.viewPaddingOf(context).top + 4 : 4,
       left: 8,
       right: 4,
       bottom: 6,
@@ -138,30 +137,42 @@ class WebTabTopBar extends StatelessWidget {
       ],
     );
 
-    if (!glassEnabled) {
-      return Container(color: bg, padding: padding, child: content);
-    }
-
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    return RepaintBoundary(
-      child: ClipRect(
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              color: cs.surface.withValues(alpha: isDark ? 0.75 : 0.65),
-              border: Border(
-                bottom: BorderSide(
-                  color: cs.outline.withValues(alpha: 0.1),
-                  width: 0.5,
+    final borderColor = cs.outline.withValues(alpha: 0.08);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (wallpaperActive)
+          RepaintBoundary(
+            child: ClipRect(
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 15, sigmaY: 15),
+                child: Container(
+                  width: double.infinity,
+                  padding: padding,
+                  decoration: BoxDecoration(
+                    color: cs.surface.withValues(alpha: isDark ? 0.75 : 0.65),
+                    border: Border(
+                      bottom: BorderSide(color: borderColor, width: 0.5),
+                    ),
+                  ),
+                  child: content,
                 ),
               ),
             ),
-            child: content,
+          )
+        else
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: cs.surface,
+              border: Border(
+                bottom: BorderSide(color: borderColor, width: 0.5),
+              ),
+            ),
+            child: Padding(padding: padding, child: content),
           ),
-        ),
-      ),
+      ],
     );
   }
 
