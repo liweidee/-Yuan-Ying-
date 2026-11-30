@@ -39,6 +39,7 @@ class ManualSourceEditResult {
 Future<ManualSourceEditResult?> showManualSourceEditDialog(
   BuildContext context, {
   ManualSourceItem? existing,
+  bool fileOnly = false,
 }) async {
   final isAdd = existing == null;
 
@@ -63,7 +64,12 @@ Future<ManualSourceEditResult?> showManualSourceEditDialog(
         final isMulti = selectedType.isMultiFile;
         // HTML 不参与搜索/筛选，也不需要名称输入
         final isHtml = selectedType == ManualSourceType.html;
-        final fileLock = !isAdd && existing != null && existing.type.isFileBased;
+        final hidesFileExt =
+            selectedType == ManualSourceType.dr2 ||
+            selectedType == ManualSourceType.dr3 ||
+            selectedType == ManualSourceType.xbpq ||
+            selectedType == ManualSourceType.xyq;
+        final fileLock = existing?.type.isFileBased ?? false;
 
         final canSubmit = () {
           if (fileLock) return true;
@@ -72,11 +78,7 @@ Future<ManualSourceEditResult?> showManualSourceEditDialog(
                 apiCtrl.text.trim().isNotEmpty;
           }
           if (isMulti) {
-            final hasMain = pickedMultiPaths.any((p) {
-              final l = p.toLowerCase();
-              return l.endsWith('.web.json') || l.endsWith('.html');
-            });
-            return hasMain;
+            return _isValidBundle(pickedMultiPaths);
           }
           return pickedSinglePath != null && pickedSinglePath!.isNotEmpty;
         }();
@@ -85,7 +87,7 @@ Future<ManualSourceEditResult?> showManualSourceEditDialog(
           shape: RoundedRectangleBorder(borderRadius: Style.mdRadius),
           backgroundColor: colorScheme.surface,
           title: Text(
-            isAdd ? '添加源' : '编辑 ${existing.name}',
+            isAdd ? (fileOnly ? '文件导入' : '添加源') : '编辑 ${existing.name}',
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -106,12 +108,15 @@ Future<ManualSourceEditResult?> showManualSourceEditDialog(
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
-                      items: ManualSourceType.values.map((t) {
-                        return DropdownMenuItem(
-                          value: t,
-                          child: Text(t.label),
-                        );
-                      }).toList(),
+                      items: ManualSourceType.values
+                          .where((t) => !fileOnly || t != ManualSourceType.t4)
+                          .map((t) {
+                            return DropdownMenuItem(
+                              value: t,
+                              child: Text(t.dialogLabel),
+                            );
+                          })
+                          .toList(),
                       onChanged: (v) {
                         if (v == null) return;
                         setState(() {
@@ -159,9 +164,10 @@ Future<ManualSourceEditResult?> showManualSourceEditDialog(
                       onPressed: () async {
                         final List<PlatformFile> files =
                             await FilePicker.pickFiles(
-                          type: FileType.custom,
-                          allowedExtensions: ['html', 'json', 'js'],
-                        );
+                              type: FileType.custom,
+                              allowedExtensions: ['html', 'json', 'js'],
+                            );
+                        if (!ctx.mounted) return;
                         if (files.isEmpty) return;
                         final paths = files
                             .map((f) => f.path)
@@ -200,21 +206,24 @@ Future<ManualSourceEditResult?> showManualSourceEditDialog(
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: colorScheme.primaryContainer
-                              .withValues(alpha: 0.2),
+                          color: colorScheme.primaryContainer.withValues(
+                            alpha: 0.2,
+                          ),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: pickedMultiPaths.map((path) {
-                            final fileName =
-                                File(path).uri.pathSegments.last;
+                            final fileName = File(path).uri.pathSegments.last;
                             return Padding(
                               padding: const EdgeInsets.symmetric(vertical: 2),
                               child: Row(
                                 children: [
-                                  Icon(Icons.check_circle,
-                                      size: 14, color: colorScheme.primary),
+                                  Icon(
+                                    Icons.check_circle,
+                                    size: 14,
+                                    color: colorScheme.primary,
+                                  ),
                                   const SizedBox(width: 6),
                                   Expanded(
                                     child: Text(
@@ -231,6 +240,18 @@ Future<ManualSourceEditResult?> showManualSourceEditDialog(
                               ),
                             );
                           }).toList(),
+                        ),
+                      ),
+                    if (pickedMultiPaths.isNotEmpty &&
+                        !_isValidBundle(pickedMultiPaths))
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6, left: 4),
+                        child: Text(
+                          '所选文件必须属于同一个源：主文件只能有一个 basename，配套 .js 必须同名。',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: colorScheme.error,
+                          ),
                         ),
                       ),
                     Padding(
@@ -286,14 +307,18 @@ Future<ManualSourceEditResult?> showManualSourceEditDialog(
                       Container(
                         padding: const EdgeInsets.all(8),
                         decoration: BoxDecoration(
-                          color: colorScheme.primaryContainer
-                              .withValues(alpha: 0.2),
+                          color: colorScheme.primaryContainer.withValues(
+                            alpha: 0.2,
+                          ),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Row(
                           children: [
-                            Icon(Icons.check_circle,
-                                size: 16, color: colorScheme.primary),
+                            Icon(
+                              Icons.check_circle,
+                              size: 16,
+                              color: colorScheme.primary,
+                            ),
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -347,18 +372,18 @@ Future<ManualSourceEditResult?> showManualSourceEditDialog(
                       onChanged: (v) => setState(() => filterable = v),
                     ),
                     const SizedBox(height: 8),
-                    TextField(
-                      controller: extCtrl,
-                      minLines: 1,
-                      maxLines: 3,
-                      decoration: const InputDecoration(
-                        labelText: 'ext 配置（选填，JSON 或字符串）',
-                        border: OutlineInputBorder(),
-                        isDense: true,
+                    if (!hidesFileExt)
+                      TextField(
+                        controller: extCtrl,
+                        minLines: 1,
+                        maxLines: 3,
+                        decoration: const InputDecoration(
+                          labelText: 'ext 配置（选填，JSON 或字符串）',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
                       ),
-                    ),
                   ],
-                    
                 ],
               ),
             ),
@@ -372,21 +397,20 @@ Future<ManualSourceEditResult?> showManualSourceEditDialog(
               onPressed: canSubmit
                   ? () {
                       // HTML 类型：三个开关固定为 0（不参与搜索/筛选）
-                      final finalSearchable =
-                          isHtml ? 0 : (searchable ? 1 : 0);
-                      final finalFilterable =
-                          isHtml ? 0 : (filterable ? 1 : 0);
-                      final finalQuickSearch =
-                          isHtml ? 0 : (quickSearch ? 1 : 0);
+                      final finalSearchable = isHtml ? 0 : (searchable ? 1 : 0);
+                      final finalFilterable = isHtml ? 0 : (filterable ? 1 : 0);
+                      final finalQuickSearch = isHtml
+                          ? 0
+                          : (quickSearch ? 1 : 0);
 
                       // name：HTML 类型从文件自动派生；其他类型用 nameCtrl
                       final computedName = fileLock
-                          ? existing.name
+                          ? (existing?.name ?? '')
                           : (isT4
-                              ? nameCtrl.text.trim()
-                              : isHtml
-                                  ? _autoNameFor(pickedMultiPaths)
-                                  : (nameCtrl.text.trim().isEmpty
+                                ? nameCtrl.text.trim()
+                                : isHtml
+                                ? _autoNameFor(pickedMultiPaths)
+                                : (nameCtrl.text.trim().isEmpty
                                       ? _autoNameFor([pickedSinglePath!])
                                       : nameCtrl.text.trim()));
 
@@ -396,19 +420,19 @@ Future<ManualSourceEditResult?> showManualSourceEditDialog(
                           type: selectedType,
                           name: computedName,
                           api: fileLock
-                              ? existing.path
+                              ? (existing?.path ?? '')
                               : (isT4 ? apiCtrl.text.trim() : ''),
                           localFilePaths: fileLock
                               ? null
                               : (isMulti
-                                  ? List<String>.from(pickedMultiPaths)
-                                  : (pickedSinglePath != null
-                                      ? [pickedSinglePath!]
-                                      : null)),
+                                    ? List<String>.from(pickedMultiPaths)
+                                    : (pickedSinglePath != null
+                                          ? [pickedSinglePath!]
+                                          : null)),
                           searchable: finalSearchable,
                           filterable: finalFilterable,
                           quickSearch: finalQuickSearch,
-                          ext: extCtrl.text.trim(),
+                          ext: hidesFileExt ? '' : extCtrl.text.trim(),
                         ),
                       );
                     }
@@ -451,4 +475,18 @@ String _autoNameFor(List<String> paths) {
   if (main == null) return '';
   final base = _extractBaseName(main);
   return base.isEmpty ? File(main).uri.pathSegments.last : base;
+}
+
+bool _isValidBundle(List<String> paths) {
+  final mainFiles = paths.where((path) {
+    final lower = path.toLowerCase();
+    return lower.endsWith('.web.json') || lower.endsWith('.html');
+  }).toList();
+  if (mainFiles.length != 1) return false;
+  final mainBase = _extractBaseName(mainFiles.single).toLowerCase();
+  for (final path in paths) {
+    final base = _extractBaseName(path).toLowerCase();
+    if (base != mainBase) return false;
+  }
+  return true;
 }

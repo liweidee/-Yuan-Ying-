@@ -1,10 +1,8 @@
 // lib/modules/web_tab/services/ds_handlers.dart
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io' show Platform;
 
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -15,6 +13,7 @@ import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/http/browser_ua.dart';
 import 'package:yuanying/http/init.dart';
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
+import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
 import 'package:yuanying/services/search_filter_service.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
@@ -23,6 +22,7 @@ import 'package:yuanying/utils/storage.dart';
 class DsHandlers {
   final InAppWebViewController controller;
   final RxBool isFullscreen;
+  final ManualSourceItem? webSource;
 
   final _boxCache = <String, Future<Box>>{};
 
@@ -32,17 +32,19 @@ class DsHandlers {
   /// 网盘链接列表回调（由 WebTabPage 注入）
   void Function(List<Map<String, dynamic>> links)? _onCloudLinksCb;
 
-  DsHandlers(this.controller, {RxBool? isFullscreen})
-      : isFullscreen = isFullscreen ?? false.obs;
+  DsHandlers(
+    this.controller, {
+    RxBool? isFullscreen,
+    this.webSource,
+  }) : isFullscreen = isFullscreen ?? false.obs;
 
   /// 由 WebTabPage 接线
-  void setSniffedVideoCallback(
-          void Function(String url, String title)? cb) =>
+  void setSniffedVideoCallback(void Function(String url, String title)? cb) =>
       _onSniffedVideoCb = cb;
 
   void setCloudLinksCallback(
-          void Function(List<Map<String, dynamic>> links)? cb) =>
-      _onCloudLinksCb = cb;
+    void Function(List<Map<String, dynamic>> links)? cb,
+  ) => _onCloudLinksCb = cb;
 
   Future<Map<String, dynamic>> dispatchRaw(List<dynamic> args) async {
     if (args.isEmpty || args[0] is! Map) {
@@ -63,36 +65,64 @@ class DsHandlers {
   Future<dynamic> _dispatch(String method, dynamic args) async {
     final a = (args is List) ? args : <dynamic>[];
     switch (method) {
-      case 'req':                return _req(a);
-      case 'toast':              return _toast(a);
-      case 'openVod':            return _openVod(a);
-      case 'openLive':           return _openLive();
-      case 'openKeep':           return _openKeep();
-      case 'openSetting':        return _openSetting();
-      case 'search':             return _search(a);
-      case 'vod':                return _vod(a);
-      case 'play':               return _play(a);
-      case 'fullscreen':         return _fullscreen(a);
-      case 'tab':                return _tab(a);
-      case 'back':               return _back();
-      case 'reload':             return _reload();
-      case 'replay':             return _reload();
-      case 'store.get':          return _storeGet(a);
-      case 'store.set':          return _storeSet(a);
-      case 'store.del':          return _storeDel(a);
-      case 'device':             return _device();
-      case 'site':               return _site();
-      case 'config':             return _config();
-      case 'history':            return _history();
-      case 'viewport':           return _viewport();
-      case 'extInfo':            return _extInfo();
+      case 'req':
+        return _req(a);
+      case 'toast':
+        return _toast(a);
+      case 'openVod':
+        return _openVod(a);
+      case 'openLive':
+        return _openLive();
+      case 'openKeep':
+        return _openKeep();
+      case 'openSetting':
+        return _openSetting();
+      case 'search':
+        return _search(a);
+      case 'vod':
+        return _vod(a);
+      case 'play':
+        return _play(a);
+      case 'fullscreen':
+        return _fullscreen(a);
+      case 'tab':
+        return _tab(a);
+      case 'back':
+        return _back();
+      case 'reload':
+        return _reload();
+      case 'replay':
+        return _reload();
+      case 'store.get':
+        return _storeGet(a);
+      case 'store.set':
+        return _storeSet(a);
+      case 'store.del':
+        return _storeDel(a);
+      case 'device':
+        return _device();
+      case 'site':
+        return _site();
+      case 'config':
+        return _config();
+      case 'history':
+        return _history();
+      case 'viewport':
+        return _viewport();
+      case 'extInfo':
+        return _extInfo();
 
       // ★ 嗅探 / 网盘推送
-      case 'sniffedVideo':       return _onSniffedVideo(a);
-      case 'showSniffedVideo':   return _onSniffedVideo(a);
-      case 'reportCloudLinks':   return _onReportCloudLinks(a);
-      case 'showCloudPush':      return _onShowCloudPush(a);
-      case 'pan.play':           return _onPanPlay(a);
+      case 'sniffedVideo':
+        return _onSniffedVideo(a);
+      case 'showSniffedVideo':
+        return _onSniffedVideo(a);
+      case 'reportCloudLinks':
+        return _onReportCloudLinks(a);
+      case 'showCloudPush':
+        return _onShowCloudPush(a);
+      case 'pan.play':
+        return _onPanPlay(a);
 
       case '__resolveDone':
         return true;
@@ -202,14 +232,15 @@ class DsHandlers {
           responseType: rt == 'json'
               ? ResponseType.json
               : rt == 'bytes'
-                  ? ResponseType.bytes
-                  : ResponseType.plain,
+              ? ResponseType.bytes
+              : ResponseType.plain,
           sendTimeout: Duration(seconds: timeoutSec),
           receiveTimeout: Duration(seconds: timeoutSec),
         ),
       );
     } on DioException catch (e) {
-      resp = e.response ??
+      resp =
+          e.response ??
           Response(
             requestOptions: e.requestOptions,
             statusCode: 0,
@@ -446,10 +477,12 @@ class DsHandlers {
           if (part.isEmpty) continue;
           final idx = part.indexOf(r'$');
           if (idx > 0) {
-            eps.add(Episode(
-              name: part.substring(0, idx),
-              url: part.substring(idx + 1),
-            ));
+            eps.add(
+              Episode(
+                name: part.substring(0, idx),
+                url: part.substring(idx + 1),
+              ),
+            );
           } else {
             eps.add(Episode(name: part, url: part));
           }
@@ -463,11 +496,11 @@ class DsHandlers {
     if (playSources.isEmpty) throw Exception('openVod: 无剧集');
 
     final detail = VideoDetail(
-      vodId: raw['vod_id']?.toString() ??
+      vodId:
+          raw['vod_id']?.toString() ??
           'web_${DateTime.now().millisecondsSinceEpoch}',
-      vodName: raw['vod_name']?.toString() ??
-          raw['title']?.toString() ??
-          'Web 播放',
+      vodName:
+          raw['vod_name']?.toString() ?? raw['title']?.toString() ?? 'Web 播放',
       vodPic: raw['vod_pic']?.toString() ?? '',
       vodRemarks: raw['vod_remarks']?.toString(),
       vodActor: raw['vod_actor']?.toString(),
@@ -539,8 +572,7 @@ class DsHandlers {
       if (cached != null && cached.length == 32) return cached;
       final generated = List.generate(
         32,
-        (_) => '0123456789abcdef'[
-            DateTime.now().microsecondsSinceEpoch % 16],
+        (_) => '0123456789abcdef'[DateTime.now().microsecondsSinceEpoch % 16],
       ).join();
       box.put('web_ds_uuid', generated);
       return generated;
@@ -550,17 +582,32 @@ class DsHandlers {
   }
 
   Future<Map<String, dynamic>> _device() async => {
-        'uuid': _stableUuid(),
-        'name': '源影客户端',
-        'ip': '127.0.0.1',
-        'type': (Platform.isAndroid || Platform.isIOS) ? 0 : 1,
-        'serial': '',
-        'eth': '',
-        'wlan': '',
-        'time': DateTime.now().millisecondsSinceEpoch,
-      };
+    'uuid': _stableUuid(),
+    'name': '源影客户端',
+    'ip': '127.0.0.1',
+    'type': (Platform.isAndroid || Platform.isIOS) ? 0 : 1,
+    'serial': '',
+    'eth': '',
+    'wlan': '',
+    'time': DateTime.now().millisecondsSinceEpoch,
+  };
 
   Future<Map<String, dynamic>> _site() async {
+    final currentWebSource = webSource;
+    if (currentWebSource != null) {
+      final runtime = currentWebSource.runtimeSite;
+      var homePage = runtime?['api']?.toString() ?? currentWebSource.path;
+      if (homePage.toLowerCase().startsWith('web://')) {
+        homePage = homePage.substring('web://'.length);
+      }
+      return {
+        'key': currentWebSource.sourceKey ?? currentWebSource.id,
+        'name': currentWebSource.displayName,
+        'homePage': homePage,
+        'type': (runtime?['type'] as num?)?.toInt() ?? 3,
+        'header': <String, dynamic>{},
+      };
+    }
     Map<String, dynamic>? site;
     try {
       if (Get.isRegistered<SourceManager>()) {
@@ -577,11 +624,11 @@ class DsHandlers {
   }
 
   Future<Map<String, dynamic>> _config() async => {
-        'id': 'yuanying',
-        'url': '',
-        'desc': '源影',
-        'driveCheck': false,
-      };
+    'id': 'yuanying',
+    'url': '',
+    'desc': '源影',
+    'driveCheck': false,
+  };
 
   Future<List<Map<String, dynamic>>> _history() async {
     try {

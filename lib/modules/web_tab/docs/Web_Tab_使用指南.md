@@ -44,15 +44,18 @@ Web Tab 位于底部导航栏，行为类似浏览器，但额外注入了壳子
 | 类型 | 文件 | 用途 |
 |------|------|------|
 | **HTML 源** | `xxx.html`（可配 `xxx.js`） | 纯本地页面，配合 `ds.*` 桥接或 JS 增强 |
-| **Web 源** | `xxx.web.json` + `xxx.js` | 加载远程页面（`homePage`），注入 `.js` 增强脚本 |
+| **本地 Web 源** | `xxx.web.json` + `xxx.js` | 加载远程页面（`homePage`），注入本地 `.js` 增强脚本 |
+| **在线 Web 源** | 无需本地文件 | 在「手动源管理 → 在线添加」填写 `https://...` 或 `web://https://...` |
 
-两者上传后都出现在「Web Tab 源列表」中，可像切换普通源一样切换。
+本地文件和在线 Web 源都会出现在「Web Tab 源列表」中，可像切换普通源一样切换。
 
 ### 1.3 源的存放位置
 
-统一放在壳子数据目录下的 `spider/html/` 子目录：
+本地文件源统一放在壳子数据目录下的 `spider/html/` 子目录：
 
 ```
+
+在线 Web 源只保存远程首页 URL，不会在 `spider/html/` 下创建文件，也不会加载本地配套 `.js`。
 <ApplicationSupportDirectory>/spider/html/
 ├── my_page.html        # HTML 源
 ├── my_page.js          # HTML 源的配套增强（可选）
@@ -115,9 +118,9 @@ target.js         （可选，同名配套）
 
 **加载逻辑**：
 
-1. 剥掉 `web://` 前缀得到 `homePage`
+1. 剥掉 `web://` 前缀得到 `homePage`；直接使用 `https://...` 的在线源同样支持
 2. WebView 加载 `homePage`
-3. 若存在 `target.js`，在 `onLoadStop` 时注入执行
+3. 若本地 `.web.json` 存在同名 `target.js`，在 `onLoadStop` 时注入执行
 
 **适用场景**：
 

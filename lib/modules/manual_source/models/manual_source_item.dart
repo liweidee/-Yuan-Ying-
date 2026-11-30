@@ -8,18 +8,27 @@ enum ManualSourceType {
   xbpq,
   xyq,
   t4,
-  html,;
+  html,
+  ;
 
   String get dirName {
     switch (this) {
-      case ManualSourceType.py: return 'hipy';
-      case ManualSourceType.dr2: return 'dr2';
-      case ManualSourceType.dr3: return 'dr3';
-      case ManualSourceType.js: return 'js';
-      case ManualSourceType.html: return 'html';
-      case ManualSourceType.xbpq: return 'xbpq';
-      case ManualSourceType.xyq: return 'xyq';
-      case ManualSourceType.t4: return '';
+      case ManualSourceType.py:
+        return 'hipy';
+      case ManualSourceType.dr2:
+        return 'dr2';
+      case ManualSourceType.dr3:
+        return 'dr3';
+      case ManualSourceType.js:
+        return 'js';
+      case ManualSourceType.html:
+        return 'html';
+      case ManualSourceType.xbpq:
+        return 'xbpq';
+      case ManualSourceType.xyq:
+        return 'xyq';
+      case ManualSourceType.t4:
+        return '';
     }
   }
 
@@ -27,26 +36,60 @@ enum ManualSourceType {
   /// （HTML 类型多选时由 edit dialog 单独指定 ['html', 'json', 'js']）
   String get ext {
     switch (this) {
-      case ManualSourceType.py: return 'py';
-      case ManualSourceType.html: return 'html';
-      case ManualSourceType.t4: return '';
+      case ManualSourceType.py:
+        return 'py';
+      case ManualSourceType.html:
+        return 'html';
+      case ManualSourceType.t4:
+        return '';
       case ManualSourceType.xbpq:
       case ManualSourceType.xyq:
         return 'json';
-      default: return 'js';
+      default:
+        return 'js';
     }
   }
 
   String get label {
     switch (this) {
-      case ManualSourceType.py: return 'PY';
-      case ManualSourceType.dr2: return 'DR2';
-      case ManualSourceType.dr3: return 'DR3';
-      case ManualSourceType.js: return 'JS';
-      case ManualSourceType.html: return 'HTML';
-      case ManualSourceType.xbpq: return 'XBPQ';
-      case ManualSourceType.xyq: return 'XYQ';
-      case ManualSourceType.t4: return 'T4';
+      case ManualSourceType.py:
+        return 'PY';
+      case ManualSourceType.dr2:
+        return 'DR2';
+      case ManualSourceType.dr3:
+        return 'DR3';
+      case ManualSourceType.js:
+        return 'JS';
+      case ManualSourceType.html:
+        return 'HTML';
+      case ManualSourceType.xbpq:
+        return 'XBPQ';
+      case ManualSourceType.xyq:
+        return 'XYQ';
+      case ManualSourceType.t4:
+        return 'T4';
+    }
+  }
+
+  /// 仅用于添加弹窗中的类型下拉框，筛选 Tab 继续使用短名称 [label]。
+  String get dialogLabel {
+    switch (this) {
+      case ManualSourceType.py:
+        return 'PY 爬虫源';
+      case ManualSourceType.dr2:
+        return 'DR2 爬虫源';
+      case ManualSourceType.dr3:
+        return 'DR3 爬虫源';
+      case ManualSourceType.js:
+        return 'JS 爬虫源';
+      case ManualSourceType.html:
+        return 'HTML 网页源';
+      case ManualSourceType.xbpq:
+        return 'XBPQ 爬虫源';
+      case ManualSourceType.xyq:
+        return 'XYQ 爬虫源';
+      case ManualSourceType.t4:
+        return 'T4 接口';
     }
   }
 
@@ -69,6 +112,10 @@ class ManualSourceItem {
   final String path;
   final int size;
   final DateTime modified;
+  final String? storageId;
+  final String? sourceKey;
+  final bool online;
+  final Map<String, dynamic>? runtimeSite;
   final bool disabled;
   final int searchable;
   final int filterable;
@@ -85,6 +132,10 @@ class ManualSourceItem {
     required this.path,
     required this.size,
     required this.modified,
+    this.storageId,
+    this.sourceKey,
+    this.online = false,
+    this.runtimeSite,
     this.disabled = false,
     this.searchable = 1,
     this.filterable = 1,
@@ -93,12 +144,18 @@ class ManualSourceItem {
     this.customDisplayName,
   });
 
-  String get id => 'manual_${type.name}_$name';
+  String get id => storageId ?? 'manual_${type.name}_$name';
+
+  /// 是否为应用本地文件（而不是在线 URL 或外部路径）。
+  bool get isLocalFile => !online;
+
+  /// Web Tab 直接加载远程首页，不需要读取本地文件。
+  bool get isWebRemote => type == ManualSourceType.html && online;
 
   String get displayName => customDisplayName ?? '$name(${type.label})';
 
   String get sizeText {
-    if (!type.isFileBased) return '';
+    if (online || !type.isFileBased) return '';
     if (size < 1024) return '${size}B';
     if (size < 1024 * 1024) return '${(size / 1024).toStringAsFixed(1)}KB';
     return '${(size / 1024 / 1024).toStringAsFixed(1)}MB';
@@ -120,6 +177,10 @@ class ManualSourceMeta {
   final String? name;
   final String? api;
   final String? ext;
+  final String? sourceKey;
+  final String? manualKind;
+  final bool online;
+  final Map<String, dynamic>? runtimeSite;
 
   const ManualSourceMeta({
     this.searchable = 1,
@@ -129,27 +190,42 @@ class ManualSourceMeta {
     this.name,
     this.api,
     this.ext,
+    this.sourceKey,
+    this.manualKind,
+    this.online = false,
+    this.runtimeSite,
   });
 
-  factory ManualSourceMeta.fromJson(Map<String, dynamic> j) => ManualSourceMeta(
-        searchable: (j['searchable'] as num?)?.toInt() ?? 1,
-        filterable: (j['filterable'] as num?)?.toInt() ?? 1,
-        quickSearch: (j['quickSearch'] as num?)?.toInt() ?? 1,
-        disabled: j['disabled'] == true,
-        name: j['name']?.toString(),
-        api: j['api']?.toString(),
-        ext: j['ext']?.toString(),
-      );
+  factory ManualSourceMeta.fromJson(Map<String, dynamic> j) {
+    final rawSite = j['runtimeSite'];
+    return ManualSourceMeta(
+      searchable: (j['searchable'] as num?)?.toInt() ?? 1,
+      filterable: (j['filterable'] as num?)?.toInt() ?? 1,
+      quickSearch: (j['quickSearch'] as num?)?.toInt() ?? 1,
+      disabled: j['disabled'] == true,
+      name: j['name']?.toString(),
+      api: j['api']?.toString(),
+      ext: j['ext']?.toString(),
+      sourceKey: j['sourceKey']?.toString(),
+      manualKind: j['manualKind']?.toString(),
+      online: j['online'] == true,
+      runtimeSite: rawSite is Map ? Map<String, dynamic>.from(rawSite) : null,
+    );
+  }
 
   Map<String, dynamic> toJson() => {
-        'searchable': searchable,
-        'filterable': filterable,
-        'quickSearch': quickSearch,
-        'disabled': disabled,
-        if (name != null) 'name': name,
-        if (api != null) 'api': api,
-        if (ext != null) 'ext': ext,
-      };
+    'searchable': searchable,
+    'filterable': filterable,
+    'quickSearch': quickSearch,
+    'disabled': disabled,
+    if (name != null) 'name': name,
+    if (api != null) 'api': api,
+    if (ext != null) 'ext': ext,
+    if (sourceKey != null) 'sourceKey': sourceKey,
+    if (manualKind != null) 'manualKind': manualKind,
+    if (online) 'online': true,
+    if (runtimeSite != null) 'runtimeSite': runtimeSite,
+  };
 
   ManualSourceMeta copyWith({
     int? searchable,
@@ -159,14 +235,21 @@ class ManualSourceMeta {
     String? name,
     String? api,
     String? ext,
-  }) =>
-      ManualSourceMeta(
-        searchable: searchable ?? this.searchable,
-        filterable: filterable ?? this.filterable,
-        quickSearch: quickSearch ?? this.quickSearch,
-        disabled: disabled ?? this.disabled,
-        name: name ?? this.name,
-        api: api ?? this.api,
-        ext: ext ?? this.ext,
-      );
+    String? sourceKey,
+    String? manualKind,
+    bool? online,
+    Map<String, dynamic>? runtimeSite,
+  }) => ManualSourceMeta(
+    searchable: searchable ?? this.searchable,
+    filterable: filterable ?? this.filterable,
+    quickSearch: quickSearch ?? this.quickSearch,
+    disabled: disabled ?? this.disabled,
+    name: name ?? this.name,
+    api: api ?? this.api,
+    ext: ext ?? this.ext,
+    sourceKey: sourceKey ?? this.sourceKey,
+    manualKind: manualKind ?? this.manualKind,
+    online: online ?? this.online,
+    runtimeSite: runtimeSite ?? this.runtimeSite,
+  );
 }

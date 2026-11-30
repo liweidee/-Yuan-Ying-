@@ -1,17 +1,23 @@
 // lib/modules/manual_source/views/manual_source_page.dart
 
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
+import 'package:yuanying/modules/manual_source/models/manual_source_import_plan.dart';
 import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
 import 'package:yuanying/modules/manual_source/services/manual_source_scanner.dart';
 import 'package:yuanying/modules/manual_source/widgets/manual_source_edit_dialog.dart';
+import 'package:yuanying/modules/manual_source/widgets/online_source_dialog.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
+import 'package:yuanying/utils/storage_utils.dart';
 
 class ManualSourcePage extends StatefulWidget {
   const ManualSourcePage({super.key});
@@ -58,31 +64,74 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
   // ===== AppBar =====
   PreferredSizeWidget _buildAppBar(ColorScheme colorScheme) {
     return AppBar(
-      title: const Text('手动源管理',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+      title: const Text(
+        '手动源管理',
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+      ),
       actions: [
-        Obx(() => _ctrl.loading.value
-            ? const Padding(
-                padding: EdgeInsets.all(14),
-                child: SizedBox(
+        Obx(
+          () => _ctrl.loading.value
+              ? const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2)),
-              )
-            : IconButton(
-                tooltip: '刷新',
-                icon: const Icon(Icons.refresh, size: 22),
-                onPressed: _ctrl.refresh,
-              )),
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : IconButton(
+                  tooltip: '刷新',
+                  icon: const Icon(Icons.refresh, size: 22),
+                  onPressed: _ctrl.refresh,
+                ),
+        ),
         IconButton(
           tooltip: '添加源',
           icon: const Icon(Icons.add, size: 22),
-          onPressed: _onAdd,
+          onPressed: _showAddMenu,
         ),
-        IconButton(
-          tooltip: '批量操作',
-          icon: const Icon(Icons.checklist, size: 22),
-          onPressed: () => _ctrl.enterSelection(''),
+        PopupMenuButton<String>(
+          tooltip: '更多操作',
+          icon: const Icon(Icons.more_vert, size: 22),
+          onSelected: (value) {
+            switch (value) {
+              case 'batch':
+                _ctrl.enterSelection('');
+                break;
+              case 'import':
+                _onImportConfig();
+                break;
+              case 'export':
+                _onExportConfig();
+                break;
+            }
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: 'batch',
+              child: ListTile(
+                leading: Icon(Icons.checklist),
+                title: Text('批量操作'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            PopupMenuItem(
+              value: 'import',
+              child: ListTile(
+                leading: Icon(Icons.file_open_outlined),
+                title: Text('配置导入'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            PopupMenuItem(
+              value: 'export',
+              child: ListTile(
+                leading: Icon(Icons.save_alt),
+                title: Text('配置导出'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -95,12 +144,18 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
         icon: const Icon(Icons.arrow_back),
         onPressed: _ctrl.exitSelection,
       ),
-      title: Text('已选 $n 项',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+      title: Text(
+        '已选 $n 项',
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+      ),
       actions: [
         TextButton(
           onPressed: _ctrl.selectAll,
           child: const Text('全选'),
+        ),
+        TextButton(
+          onPressed: _ctrl.invertSelection,
+          child: const Text('反选'),
         ),
         IconButton(
           icon: const Icon(Icons.close),
@@ -138,10 +193,12 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
           scrollDirection: Axis.horizontal,
           child: Row(
             children: items
-                .map((w) => Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: w,
-                    ))
+                .map(
+                  (w) => Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: w,
+                  ),
+                )
                 .toList(),
           ),
         ),
@@ -188,8 +245,10 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
           hintText: '搜索名称 / 路径',
           prefixIcon: const Icon(Icons.search, size: 18),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 10,
+          ),
         ),
         onChanged: (v) => _ctrl.search.value = v,
       ),
@@ -211,16 +270,20 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
               style: TextStyle(fontSize: 12, color: colorScheme.outline),
             ),
             const SizedBox(width: 8),
-            Text('$count 个',
-                style: TextStyle(
-                    fontSize: 12,
-                    color: colorScheme.outline,
-                    fontWeight: FontWeight.w600)),
+            Text(
+              '$count 个',
+              style: TextStyle(
+                fontSize: 12,
+                color: colorScheme.outline,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
             const Spacer(),
             if (canDrag && count > 1)
-              Text('长按图标拖拽排序',
-                  style:
-                      TextStyle(fontSize: 11, color: colorScheme.outline)),
+              Text(
+                '长按图标拖拽排序',
+                style: TextStyle(fontSize: 11, color: colorScheme.outline),
+              ),
           ],
         ),
       );
@@ -239,13 +302,18 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.description_outlined,
-                  size: 64, color: colorScheme.outline),
+              Icon(
+                Icons.description_outlined,
+                size: 64,
+                color: colorScheme.outline,
+              ),
               const SizedBox(height: 16),
               Text('暂无源', style: TextStyle(color: colorScheme.outline)),
               const SizedBox(height: 8),
-              Text('点击右上角 + 添加',
-                  style: TextStyle(fontSize: 12, color: colorScheme.outline)),
+              Text(
+                '点击右上角 + 添加',
+                style: TextStyle(fontSize: 12, color: colorScheme.outline),
+              ),
             ],
           ),
         );
@@ -264,8 +332,7 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
         padding: const EdgeInsets.all(Style.safeSpace),
         buildDefaultDragHandles: false,
         itemCount: list.length,
-        onReorder: (oldIndex, newIndex) =>
-            _ctrl.reorder(oldIndex, newIndex),
+        onReorder: (oldIndex, newIndex) => _ctrl.reorder(oldIndex, newIndex),
         itemBuilder: (context, i) {
           final item = list[i];
           return Padding(
@@ -279,8 +346,11 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
   }
 
   // ===== 卡片 =====
-  Widget _buildCard(BuildContext context, ManualSourceItem item,
-      {int? dragIndex}) {
+  Widget _buildCard(
+    BuildContext context,
+    ManualSourceItem item, {
+    int? dragIndex,
+  }) {
     final colorScheme = Theme.of(context).colorScheme;
     final sel = _ctrl.selectionMode.value;
     final selected = _ctrl.selectedIds.contains(item.id);
@@ -326,7 +396,7 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
                   const SizedBox(width: 4),
                 ] else if (showDragHandle) ...[
                   ReorderableDragStartListener(
-                    index: dragIndex!,
+                    index: dragIndex,
                     child: Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: Icon(
@@ -351,32 +421,45 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(item.displayName,
-                          style: const TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w600),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
+                      Text(
+                        item.displayName,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       const SizedBox(height: 2),
-                      Text('${item.tagLine} · ${item.path}',
-                          style: TextStyle(
-                              fontSize: 11, color: colorScheme.outline),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis),
+                      Text(
+                        '${item.tagLine} · ${item.path}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: colorScheme.outline,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                     ],
                   ),
                 ),
                 if (item.disabled)
                   Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
                     decoration: BoxDecoration(
                       color: colorScheme.errorContainer,
                       borderRadius: BorderRadius.circular(4),
                     ),
-                    child: Text('禁用',
-                        style: TextStyle(
-                            fontSize: 10,
-                            color: colorScheme.onErrorContainer)),
+                    child: Text(
+                      '禁用',
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: colorScheme.onErrorContainer,
+                      ),
+                    ),
                   ),
                 if (!sel)
                   PopupMenuButton<String>(
@@ -387,17 +470,15 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
                       if (v == 'delete') _confirmDelete(item);
                     },
                     itemBuilder: (ctx) => [
-                      if (item.type != ManualSourceType.html)
-                        const PopupMenuItem(
-                            value: 'edit', child: Text('编辑')),
+                      if (item.online || item.type != ManualSourceType.html)
+                        const PopupMenuItem(value: 'edit', child: Text('编辑')),
                       PopupMenuItem(
                         value: 'toggle',
                         child: Text(item.disabled ? '启用' : '禁用'),
                       ),
                       const PopupMenuItem(
                         value: 'delete',
-                        child: Text('删除',
-                            style: TextStyle(color: Colors.red)),
+                        child: Text('删除', style: TextStyle(color: Colors.red)),
                       ),
                     ],
                   ),
@@ -411,14 +492,21 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
 
   IconData _iconFor(ManualSourceType t) {
     switch (t) {
-      case ManualSourceType.py: return Icons.code;
+      case ManualSourceType.py:
+        return Icons.code;
       case ManualSourceType.dr2:
-      case ManualSourceType.dr3: return Icons.javascript;
-      case ManualSourceType.js: return Icons.extension;
-      case ManualSourceType.html: return Icons.language;
-      case ManualSourceType.xbpq: return Icons.code;
-      case ManualSourceType.xyq: return Icons.code;
-      case ManualSourceType.t4: return Icons.cloud;
+      case ManualSourceType.dr3:
+        return Icons.javascript;
+      case ManualSourceType.js:
+        return Icons.extension;
+      case ManualSourceType.html:
+        return Icons.language;
+      case ManualSourceType.xbpq:
+        return Icons.code;
+      case ManualSourceType.xyq:
+        return Icons.code;
+      case ManualSourceType.t4:
+        return Icons.cloud;
     }
   }
 
@@ -431,8 +519,8 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
         decoration: BoxDecoration(
           color: colorScheme.surface,
           border: Border(
-              top: BorderSide(
-                  color: colorScheme.outline.withValues(alpha: 0.15))),
+            top: BorderSide(color: colorScheme.outline.withValues(alpha: 0.15)),
+          ),
         ),
         child: Row(
           children: [
@@ -453,10 +541,15 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
             Expanded(
               child: TextButton.icon(
                 onPressed: n == 0 ? null : _confirmBatchDelete,
-                icon: Icon(Icons.delete_outline,
-                    size: 18, color: colorScheme.error),
-                label: Text('删除($n)',
-                    style: TextStyle(color: colorScheme.error)),
+                icon: Icon(
+                  Icons.delete_outline,
+                  size: 18,
+                  color: colorScheme.error,
+                ),
+                label: Text(
+                  '删除($n)',
+                  style: TextStyle(color: colorScheme.error),
+                ),
               ),
             ),
           ],
@@ -465,23 +558,49 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
     );
   }
 
-  // ===== 添加（统一走 edit dialog）=====
-  Future<void> _onAdd() async {
-    final r = await showManualSourceEditDialog(context);
-    if (r == null) return;
+  // ===== 添加入口 =====
+  void _showAddMenu() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.cloud_outlined),
+              title: const Text('在线添加'),
+              subtitle: const Text('添加 T4、PY、JS、Web 等在线源'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _onAddOnline();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.folder_open_outlined),
+              title: const Text('文件导入'),
+              subtitle: const Text('导入本地脚本或 HTML/Web 文件组'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _onImportFiles();
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
 
-    // T4
-    if (r.type == ManualSourceType.t4) {
-      await _ctrl.addT4Source(
-        name: r.name,
-        api: r.api,
-        searchable: r.searchable,
-        filterable: r.filterable,
-        quickSearch: r.quickSearch,
-        ext: r.ext,
-      );
-      return;
-    }
+  Future<void> _onAddOnline() async {
+    final draft = await showOnlineSourceDialog(context);
+    if (draft == null) return;
+    await _ctrl.addOnlineSource(draft);
+  }
+
+  Future<void> _onImportFiles() async {
+    final r = await showManualSourceEditDialog(context, fileOnly: true);
+    if (r == null) return;
 
     // 文件类型
     final paths = r.localFilePaths;
@@ -492,14 +611,26 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
 
     try {
       // 1. 保存所有文件
-      final savedFiles = <String>[];
-      for (final path in paths) {
-        final saved = await ManualSourceScanner.saveBytes(
-          r.type,
-          File(path).uri.pathSegments.last,
-          await File(path).readAsBytes(),
-        );
-        savedFiles.add(saved);
+      final List<String> savedFiles;
+      if (r.type == ManualSourceType.html) {
+        final uploads = <({String fileName, List<int> bytes})>[];
+        for (final path in paths) {
+          uploads.add((
+            fileName: File(path).uri.pathSegments.last,
+            bytes: await File(path).readAsBytes(),
+          ));
+        }
+        savedFiles = await ManualSourceScanner.saveHtmlBundle(uploads);
+      } else {
+        savedFiles = [];
+        for (final path in paths) {
+          final saved = await ManualSourceScanner.saveBytes(
+            r.type,
+            File(path).uri.pathSegments.last,
+            await File(path).readAsBytes(),
+          );
+          savedFiles.add(saved);
+        }
       }
 
       // 2. 确定主文件名（用于 id）
@@ -524,21 +655,21 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
       final mainName = File(mainPath).uri.pathSegments.last;
       String baseName;
       if (mainName.toLowerCase().endsWith('.web.json')) {
-        baseName =
-            mainName.substring(0, mainName.length - '.web.json'.length);
+        baseName = mainName.substring(0, mainName.length - '.web.json'.length);
       } else {
         final dot = mainName.lastIndexOf('.');
         baseName = dot > 0 ? mainName.substring(0, dot) : mainName;
       }
 
       final newId = 'manual_${r.type.name}_$baseName';
+      final ext = r.ext.trim();
       await _ctrl.updateSourceById(
         newId,
         ManualSourceMeta(
           searchable: r.searchable,
           filterable: r.filterable,
           quickSearch: r.quickSearch,
-          ext: r.ext,
+          ext: ext.isEmpty ? null : ext,
         ),
       );
 
@@ -549,9 +680,232 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
     }
   }
 
+  Future<void> _onImportConfig() async {
+    final file = await FilePicker.pickFile(
+      type: FileType.custom,
+      allowedExtensions: ['json', 'txt'],
+    );
+    if (file == null) return;
+    if (!mounted) return;
+
+    final ManualSourceImportPlan plan;
+    try {
+      final content = utf8.decode(await file.readAsBytes());
+      plan = _ctrl.prepareImport(content);
+    } catch (e) {
+      SmartDialog.showToast('配置解析失败: $e');
+      return;
+    }
+    if (!mounted) return;
+    if (plan.candidates.isEmpty) {
+      SmartDialog.showToast('没有可导入的在线源');
+      return;
+    }
+
+    var mode = ManualImportConflictMode.merge;
+    final confirmed = await showDialog<ManualImportConflictMode>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) {
+          final typeCounts = <ManualSourceType, int>{};
+          for (final item in plan.candidates) {
+            typeCounts[item.type] = (typeCounts[item.type] ?? 0) + 1;
+          }
+          final typeText = typeCounts.entries
+              .map((e) => '${e.key.label}: ${e.value}')
+              .join('，');
+          return AlertDialog(
+            title: const Text('配置导入'),
+            content: SizedBox(
+              width: 480,
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '共检测到 ${plan.total} 项，可导入 ${plan.candidates.length} 项。',
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      typeText,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Theme.of(ctx).colorScheme.outline,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (plan.existingCount > 0) ...[
+                      DropdownButtonFormField<ManualImportConflictMode>(
+                        initialValue: mode,
+                        decoration: const InputDecoration(
+                          labelText: '重复 key 处理',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: const [
+                          DropdownMenuItem(
+                            value: ManualImportConflictMode.merge,
+                            child: Text('合并更新'),
+                          ),
+                          DropdownMenuItem(
+                            value: ManualImportConflictMode.skip,
+                            child: Text('跳过重复'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) setState(() => mode = value);
+                        },
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    Text(
+                      '跳过 ${plan.issues.length} 项。配置导入只会修改手动源列表，'
+                      '不会新增接口配置记录。',
+                    ),
+                    if (plan.issues.isNotEmpty) ...[
+                      const SizedBox(height: 10),
+                      ...plan.issues
+                          .take(5)
+                          .map(
+                            (issue) => Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                '• ${issue.name}: ${issue.reason}',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Theme.of(ctx).colorScheme.outline,
+                                ),
+                              ),
+                            ),
+                          ),
+                      if (plan.issues.length > 5)
+                        Text(
+                          '另有 ${plan.issues.length - 5} 项未显示',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Theme.of(ctx).colorScheme.outline,
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, mode),
+                child: const Text('导入'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (confirmed == null) return;
+
+    final result = await _ctrl.commitImport(plan, conflictMode: confirmed);
+    SmartDialog.showToast(
+      '导入完成：新增 ${result.added}，更新 ${result.updated}，跳过 ${result.skipped}',
+    );
+  }
+
+  Future<void> _onExportConfig() async {
+    if (_ctrl.all.isEmpty) {
+      SmartDialog.showToast('暂无可导出的手动源');
+      return;
+    }
+    bool includeDisabled = true;
+    bool includeLocal = true;
+    final scope = await showDialog<({bool includeDisabled, bool includeLocal})>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: const Text('配置导出'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: includeLocal,
+                title: const Text('包含本地文件源'),
+                subtitle: const Text('JSON 只保存路径，不包含文件正文'),
+                onChanged: (v) {
+                  if (v != null) setState(() => includeLocal = v);
+                },
+              ),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                value: includeDisabled,
+                title: const Text('包含已禁用源'),
+                onChanged: (v) {
+                  if (v != null) setState(() => includeDisabled = v);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, (
+                includeDisabled: includeDisabled,
+                includeLocal: includeLocal,
+              )),
+              child: const Text('导出'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (scope == null) return;
+
+    final sites = _ctrl.exportSites(
+      includeDisabled: scope.includeDisabled,
+      includeLocal: scope.includeLocal,
+    );
+    if (sites.isEmpty) {
+      SmartDialog.showToast('所选范围内没有可导出的源');
+      return;
+    }
+    const encoder = JsonEncoder.withIndent('  ');
+    final content =
+        '${encoder.convert({
+          'format': 'yuanying.manual-sources',
+          'version': 1,
+          'exportedAt': DateTime.now().toIso8601String(),
+          'sites': sites,
+        })}\n';
+    final now = DateTime.now();
+    final stamp =
+        '${now.year}'
+        '${now.month.toString().padLeft(2, '0')}'
+        '${now.day.toString().padLeft(2, '0')}_'
+        '${now.hour.toString().padLeft(2, '0')}'
+        '${now.minute.toString().padLeft(2, '0')}'
+        '${now.second.toString().padLeft(2, '0')}';
+    await StorageUtils.saveBytes2File(
+      name: 'manual_sources_$stamp.json',
+      bytes: Uint8List.fromList(utf8.encode(content)),
+    );
+  }
+
   Future<void> _onEdit(ManualSourceItem item) async {
+    if (item.online) {
+      final draft = await showOnlineSourceDialog(context, existing: item);
+      if (draft == null) return;
+      await _ctrl.updateOnlineSource(item, draft);
+      return;
+    }
     final r = await showManualSourceEditDialog(context, existing: item);
     if (r == null) return;
+    final ext = r.ext.trim();
     await _ctrl.updateSource(
       item,
       ManualSourceMeta(
@@ -560,7 +914,7 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
         searchable: r.searchable,
         filterable: r.filterable,
         quickSearch: r.quickSearch,
-        ext: r.ext,
+        ext: ext.isEmpty ? null : ext,
         disabled: item.disabled,
       ),
     );
@@ -574,15 +928,20 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
         shape: RoundedRectangleBorder(borderRadius: Style.mdRadius),
         backgroundColor: colorScheme.surface,
         title: const Text('删除源'),
-        content: Text(item.type == ManualSourceType.html
-            ? '确定删除 ${item.name}（含 .web.json / .html 与配套 .js）吗？'
-            : item.type.isFileBased
-                ? '确定删除 ${item.name}.${item.type.ext} 吗？'
-                : '确定删除 ${item.name} 吗？'),
+        content: Text(
+          item.online
+              ? '确定删除 ${item.name} 吗？此操作不会删除任何本地文件。'
+              : item.type == ManualSourceType.html
+              ? '确定删除 ${item.name}（含 .web.json / .html 与配套 .js）吗？'
+              : item.type.isFileBased
+              ? '确定删除 ${item.name}.${item.type.ext} 吗？'
+              : '确定删除 ${item.name} 吗？',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(
@@ -610,8 +969,9 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
         content: Text('确定删除所选 $n 个源吗？'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(

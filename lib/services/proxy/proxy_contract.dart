@@ -60,6 +60,17 @@ abstract final class ProxyContract {
     }
   }
 
+  static bool isSourceProxyUrl(String url) {
+    try {
+      final uri = Uri.parse(url);
+      if (uri.scheme != 'http' || !isLoopbackHost(uri.host)) return false;
+      if (uri.path == '/proxy' || uri.path.startsWith('/proxy/')) return true;
+      return uri.path.startsWith('/api/') && uri.path.endsWith('/proxy');
+    } catch (_) {
+      return false;
+    }
+  }
+
   static String normalizeMediaProxyUrl(
     String url, {
     required int port,

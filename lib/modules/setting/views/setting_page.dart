@@ -46,7 +46,7 @@ class SettingPage extends StatelessWidget {
             context: context,
             icon: Icons.folder_open,
             title: '手动源管理',
-            subtitle: 'py / dr2 / dr3 / cat / xbpq / xyq / html / t4 本地源',
+            subtitle: 't4 / py / dr2 / dr3 / cat / xbpq / xyq / html 本地源',
             onTap: () => Get.toNamed(AppPages.manualSource),
           ),
           const SizedBox(height: 8),

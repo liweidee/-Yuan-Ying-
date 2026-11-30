@@ -128,9 +128,11 @@ class SourceManager extends GetxController {
   static bool isDrpy2Site(Map<String, dynamic> site) {
     final type = site['type']?.toString() ?? '';
     final api = site['api']?.toString() ?? '';
+    final lang = site['lang']?.toString().toLowerCase() ?? '';
     final apiWithoutQuery = api.split('?')[0];
     return type == '3' &&
-        (apiWithoutQuery.endsWith('drpy2.min.js') ||
+        (lang == 'dr2' ||
+            apiWithoutQuery.endsWith('drpy2.min.js') ||
             apiWithoutQuery.endsWith('drpy2.js'));
   }
 

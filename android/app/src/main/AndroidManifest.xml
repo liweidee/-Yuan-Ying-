@@ -35,6 +35,11 @@
         <package android:name="dev.raccoon2api" />
         <package android:name="dev.agentmore2api" />
         <package android:name="com.dsplayer.vm" />
+        <package android:name="ru.playsoftware.j2meloader" />
+        <package android:name="nostalgia.appnes" />
+        <package android:name="com.explusalpha.NesEmu" />
+        <package android:name="ru.woesss.j2meloader" />
+        <package android:name="com.swordfish.lemuroid" />
     </queries>
 
     <queries>

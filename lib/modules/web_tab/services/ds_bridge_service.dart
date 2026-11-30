@@ -26,7 +26,8 @@ class DsBridgeService {
   ) async {
     try {
       await controller.evaluateJavascript(
-        source: 'window.__dsDispatch && window.__dsDispatch('
+        source:
+            'window.__dsDispatch && window.__dsDispatch('
             '${jsonEncode(event)}, ${jsonEncode(data)});',
       );
     } catch (_) {}

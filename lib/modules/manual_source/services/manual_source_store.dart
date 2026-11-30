@@ -32,8 +32,9 @@ abstract final class ManualSourceStore {
     for (final key in _box.keys) {
       final raw = _box.get(key);
       if (raw is Map) {
-        result[key.toString()] =
-            ManualSourceMeta.fromJson(Map<String, dynamic>.from(raw));
+        result[key.toString()] = ManualSourceMeta.fromJson(
+          Map<String, dynamic>.from(raw),
+        );
       }
     }
     return result;
@@ -42,6 +43,14 @@ abstract final class ManualSourceStore {
   static Future<void> write(String id, ManualSourceMeta meta) async {
     await ensureOpen();
     await _box.put(id, meta.toJson());
+  }
+
+  static Future<void> writeAll(Map<String, ManualSourceMeta> metas) async {
+    await ensureOpen();
+    if (metas.isEmpty) return;
+    await _box.putAll({
+      for (final entry in metas.entries) entry.key: entry.value.toJson(),
+    });
   }
 
   static Future<void> remove(String id) async {

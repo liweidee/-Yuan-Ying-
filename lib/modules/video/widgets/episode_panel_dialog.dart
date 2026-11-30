@@ -121,7 +121,9 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
     final tabIndex = _currentTabIndex.value;
     final groupIndex = _getCurrentGroupIndex();
     final episodes = _getGroupedEpisodes(tabIndex, groupIndex);
-    final maxOffset = ((episodes.length / 3).ceil() * 52 + 7).toDouble();
+    final crossAxisCount = widget.isWide ? 4 : 3;
+    final rowCount = (episodes.length / crossAxisCount).ceil();
+    final maxOffset = (rowCount * 52 + 7).toDouble();
     final target = top ^ _isReversed[tabIndex] ? 0.0 : maxOffset;
     _itemScrollControllers[tabIndex].animateTo(
       target,
@@ -158,8 +160,9 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       try {
+        final crossAxisCount = widget.isWide ? 4 : 3;
         _itemScrollControllers[tabIndex].jumpTo(
-          (localIndex / 3).floor() * 52 + 7,
+          (localIndex / crossAxisCount).floor() * 52 + 7,
         );
       } catch (_) {}
     });
@@ -403,9 +406,11 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
             return iconButton(
               iconSize: 18,
               tooltip: _isReversed[tabIndex] ? '顺序' : '倒序',
-              icon: !_isReversed[tabIndex]
-                  ? const Icon(Icons.sort_by_alpha)
-                  : const Icon(Icons.sort_by_alpha),
+              icon: Icon(
+                _isReversed[tabIndex]
+                    ? Icons.format_list_numbered_rtl
+                    : Icons.format_list_numbered,
+              ),
               onPressed: () => setState(() {
                 _isReversed[tabIndex] = !_isReversed[tabIndex];
               }),
@@ -472,6 +477,7 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
     } else {
       // 移动端改为3列网格垂直滚动
       return GridView.builder(
+        reverse: _isReversed[tabIndex],
         controller: _itemScrollControllers[tabIndex],
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(

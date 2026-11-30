@@ -2902,6 +2902,8 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     url = MediaProxyBackend.instance.authorizeLocalUrl(url);
     // 媒体代理和去广告代理必须各司其职，禁止二次嵌套。
     if (MediaProxyBackend.instance.isMediaProxyUrl(url)) return url;
+    // 爬虫源内部代理自行处理解密、切片和相对地址，不能再套 AdBlock。
+    if (ProxyContract.isSourceProxyUrl(url)) return url;
     return AdBlockProxyService.instance.wrapIfNeeded(
       url,
       referer: headers != null ? _findReferer(headers) : null,

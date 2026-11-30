@@ -15,6 +15,7 @@ import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
 import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
 import 'package:yuanying/modules/manual_source/models/web_source_meta.dart';
+import 'package:yuanying/modules/setting/models/setting_pref.dart';
 import 'package:yuanying/modules/web_tab/models/ds_env.dart';
 import 'package:yuanying/modules/web_tab/services/ds_bridge_service.dart';
 import 'package:yuanying/modules/web_tab/services/ds_handlers.dart';
@@ -97,8 +98,9 @@ class _WebTabPageState extends State<WebTabPage>
     });
 
     if (Get.isRegistered<MainController>()) {
-      _globalToLocalWorker =
-          ever(Get.find<MainController>().isWebFullscreen, (full) {
+      _globalToLocalWorker = ever(Get.find<MainController>().isWebFullscreen, (
+        full,
+      ) {
         if (_isFullscreen.value != full) {
           _isFullscreen.value = full;
         }
@@ -173,31 +175,47 @@ class _WebTabPageState extends State<WebTabPage>
     final cur = _mgr.all.firstWhereOrNull((e) => e.id == id);
     if (cur == null) return;
 
-    _resolveEntry(cur).then((r) {
-      if (!mounted) return;
-      if (_currentId != id) return;
+    _resolveEntry(cur)
+        .then((r) {
+          if (!mounted) return;
+          if (_currentId != id) return;
 
-      _pendingInjectJs = r?.injectJs;
-      _injected = false;
+          _pendingInjectJs = r?.injectJs;
+          _injected = false;
 
-      setState(() {
-        _entry = r;
-        _entryForId = id;
-      });
-    }).catchError((e) {
-      debugPrint('[WebTab] resolve entry failed: $e');
-      if (!mounted) return;
-      if (_currentId != id) return;
-      setState(() {
-        _entry = null;
-        _entryForId = id;
-      });
-    });
+          setState(() {
+            _entry = r;
+            _entryForId = id;
+          });
+        })
+        .catchError((e) {
+          debugPrint('[WebTab] resolve entry failed: $e');
+          if (!mounted) return;
+          if (_currentId != id) return;
+          setState(() {
+            _entry = null;
+            _entryForId = id;
+          });
+        });
   }
 
   Future<({String loadUrl, String? injectJs})?> _resolveEntry(
-    ManualSourceItem cur) async {
+    ManualSourceItem cur,
+  ) async {
     try {
+      if (cur.isWebRemote) {
+        var homePage = cur.path.trim();
+        if (homePage.toLowerCase().startsWith('web://')) {
+          homePage = homePage.substring('web://'.length);
+        }
+        final uri = Uri.tryParse(homePage);
+        if (uri == null ||
+            (uri.scheme != 'http' && uri.scheme != 'https') ||
+            uri.host.isEmpty) {
+          return null;
+        }
+        return (loadUrl: homePage, injectJs: null);
+      }
       final path = cur.path.toLowerCase();
 
       if (path.endsWith('.web.json')) {
@@ -206,7 +224,8 @@ class _WebTabPageState extends State<WebTabPage>
         if (meta == null || meta.homePage.isEmpty) return null;
 
         String? js;
-        final jsPath = cur.path.replaceAll('.web.json', '.js');
+        final jsPath =
+            '${cur.path.substring(0, cur.path.length - '.web.json'.length)}.js';
         final jsFile = File(jsPath);
         if (await jsFile.exists()) {
           js = await jsFile.readAsString();
@@ -216,7 +235,8 @@ class _WebTabPageState extends State<WebTabPage>
 
       if (path.endsWith('.html')) {
         String? js;
-        final jsPath = cur.path.replaceAll('.html', '.js');
+        final jsPath =
+            '${cur.path.substring(0, cur.path.length - '.html'.length)}.js';
         final jsFile = File(jsPath);
         if (await jsFile.exists()) {
           js = await jsFile.readAsString();
@@ -250,9 +270,9 @@ class _WebTabPageState extends State<WebTabPage>
       return false;
     }
     return RegExp(
-      r'\.(m3u8|mp4|flv|mpd|mkv|mov|m4v|ts|webm)(\?|#|$)',
-      caseSensitive: false,
-    ).hasMatch(lower) ||
+          r'\.(m3u8|mp4|flv|mpd|mkv|mov|m4v|ts|webm)(\?|#|$)',
+          caseSensitive: false,
+        ).hasMatch(lower) ||
         lower.contains('videoplayback') ||
         lower.contains('/video/') ||
         lower.contains('/stream/');
@@ -275,8 +295,7 @@ class _WebTabPageState extends State<WebTabPage>
 
   void _onCloudLinks(List<Map<String, dynamic>> links) {
     if (links.isEmpty) return;
-    final existing =
-        _cloudLinks.map((e) => e['url']?.toString() ?? '').toSet();
+    final existing = _cloudLinks.map((e) => e['url']?.toString() ?? '').toSet();
     for (final l in links) {
       final u = l['url']?.toString() ?? '';
       if (u.isEmpty) continue;
@@ -354,18 +373,20 @@ class _WebTabPageState extends State<WebTabPage>
               ),
               const Divider(height: 1),
               Flexible(
-                child: Obx(() => ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: _sniffedVideos.length,
-                      separatorBuilder: (_, __) => const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 16),
-                        child: Divider(height: 1),
-                      ),
-                      itemBuilder: (_, i) {
-                        final v = _sniffedVideos[i];
-                        return _buildMediaTile(ctx, v);
-                      },
-                    )),
+                child: Obx(
+                  () => ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _sniffedVideos.length,
+                    separatorBuilder: (_, __) => const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: Divider(height: 1),
+                    ),
+                    itemBuilder: (_, i) {
+                      final v = _sniffedVideos[i];
+                      return _buildMediaTile(ctx, v);
+                    },
+                  ),
+                ),
               ),
             ],
           ),
@@ -476,7 +497,6 @@ class _WebTabPageState extends State<WebTabPage>
           itemBuilder: (_, i) {
             final link = _cloudLinks[i];
             final url = link['url']?.toString() ?? '';
-            final label = link['label']?.toString() ?? '';
             final code = link['extractCode']?.toString() ?? '';
             final type = _detectCloudType(url);
             return ListTile(
@@ -488,7 +508,9 @@ class _WebTabPageState extends State<WebTabPage>
               title: Text(
                 type.isNotEmpty ? type : '网盘链接',
                 style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w500),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
               subtitle: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -568,54 +590,56 @@ class _WebTabPageState extends State<WebTabPage>
     final cs = Theme.of(context).colorScheme;
     final maxH = MediaQuery.sizeOf(context).height * maxSize;
 
-    return Container(
-      constraints: BoxConstraints(maxHeight: maxH),
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 40,
-              height: 4,
-              margin: const EdgeInsets.only(top: 10, bottom: 10),
-              decoration: BoxDecoration(
-                color: cs.outline.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            if (title != null) ...[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 8, 12),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                          color: cs.onSurface,
-                        ),
-                      ),
-                    ),
-                    if (trailing != null) trailing,
-                  ],
+    return Material(
+      color: cs.surface,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxH),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 40,
+                height: 4,
+                margin: const EdgeInsets.only(top: 10, bottom: 10),
+                decoration: BoxDecoration(
+                  color: cs.outline.withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              Divider(
+              if (title != null) ...[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 8, 12),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: cs.onSurface,
+                          ),
+                        ),
+                      ),
+                      if (trailing != null) trailing,
+                    ],
+                  ),
+                ),
+                Divider(
                   height: 0.5,
                   thickness: 0.5,
-                  color: cs.outline.withValues(alpha: 0.15)),
+                  color: cs.outline.withValues(alpha: 0.15),
+                ),
+              ],
+              Flexible(child: child),
             ],
-            Flexible(child: child),
-          ],
+          ),
         ),
       ),
     );
@@ -715,8 +739,10 @@ class _WebTabPageState extends State<WebTabPage>
               'iOS Safari': BrowserUa.mobSafari,
             }.entries)
               ListTile(
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 2,
+                ),
                 title: Text(entry.key, style: const TextStyle(fontSize: 14)),
                 subtitle: Text(
                   entry.value,
@@ -902,8 +928,7 @@ class _WebTabPageState extends State<WebTabPage>
       }
 
       final sources = all
-          .where((e) =>
-              e.type == ManualSourceType.html && !e.disabled)
+          .where((e) => e.type == ManualSourceType.html && !e.disabled)
           .toList();
 
       if (sources.isEmpty) return _buildEmptyState();
@@ -935,8 +960,9 @@ class _WebTabPageState extends State<WebTabPage>
         final bottomAvoid = _getBottomAvoidHeight(context);
 
         return Scaffold(
-          // backgroundColor: Colors.transparent,
-          backgroundColor: Theme.of(context).colorScheme.surface,
+          backgroundColor: SettingPref.bgActive
+              ? Colors.transparent
+              : Theme.of(context).colorScheme.surface,
           resizeToAvoidBottomInset: false,
           body: Stack(
             children: [
@@ -969,7 +995,7 @@ class _WebTabPageState extends State<WebTabPage>
 
   Widget _buildNormalBar(ManualSourceItem cur, List<ManualSourceItem> all) {
     return WebTabTopBar(
-      sourceName: cur.name,
+      sourceName: cur.displayName,
       pageTitle: _pageTitle.value,
       pageUrl: _pageUrl.value,
       isLoading: _isLoading.value,
@@ -988,6 +1014,7 @@ class _WebTabPageState extends State<WebTabPage>
       onReload: () => _web?.reload(),
       onFullscreen: () => _isFullscreen.value = true,
       onMenu: _showMenu,
+      glassEnabled: SettingPref.bgActive,
     );
   }
 
@@ -999,25 +1026,31 @@ class _WebTabPageState extends State<WebTabPage>
     final buttons = <Widget>[];
 
     if (hasSniffed) {
-      buttons.add(_fabButton(
-        icon: Icons.play_circle_fill_rounded,
-        tooltip: '嗅探到 ${_sniffedVideos.length} 个视频',
-        onTap: _showSniffedVideosSheet,
-      ));
+      buttons.add(
+        _fabButton(
+          icon: Icons.play_circle_fill_rounded,
+          tooltip: '嗅探到 ${_sniffedVideos.length} 个视频',
+          onTap: _showSniffedVideosSheet,
+        ),
+      );
     }
     if (hasCloud) {
-      buttons.add(_fabButton(
-        icon: Icons.cloud_outlined,
-        tooltip: '网盘链接（${_cloudLinks.length}）',
-        onTap: _showCloudLinksSheet,
-      ));
+      buttons.add(
+        _fabButton(
+          icon: Icons.cloud_outlined,
+          tooltip: '网盘链接（${_cloudLinks.length}）',
+          onTap: _showCloudLinksSheet,
+        ),
+      );
     }
     if (full) {
-      buttons.add(_fabButton(
-        icon: Icons.fullscreen_exit_rounded,
-        tooltip: '退出全屏',
-        onTap: () => _isFullscreen.value = false,
-      ));
+      buttons.add(
+        _fabButton(
+          icon: Icons.fullscreen_exit_rounded,
+          tooltip: '退出全屏',
+          onTap: () => _isFullscreen.value = false,
+        ),
+      );
     }
 
     if (buttons.isEmpty) return const SizedBox.shrink();
@@ -1086,7 +1119,11 @@ class _WebTabPageState extends State<WebTabPage>
         ),
         onWebViewCreated: (c) async {
           _web = c;
-          _handlers = DsHandlers(c, isFullscreen: _isFullscreen);
+          _handlers = DsHandlers(
+            c,
+            isFullscreen: _isFullscreen,
+            webSource: cur,
+          );
 
           _handlers!.setSniffedVideoCallback(_onSniffedVideo);
           _handlers!.setCloudLinksCallback(_onCloudLinks);

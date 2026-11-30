@@ -27,13 +27,17 @@ class _WebSourceSwitchDialogState extends State<WebSourceSwitchDialog> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final list = widget.items
-        .where((e) => _query.isEmpty || e.name.contains(_query))
+        .where(
+          (e) =>
+              _query.isEmpty ||
+              e.displayName.toLowerCase().contains(_query.toLowerCase()) ||
+              e.path.toLowerCase().contains(_query.toLowerCase()),
+        )
         .toList();
 
     // 与首页 _showSourceSwitchDialog 保持一致的宽度策略
     final double screenWidth = MediaQuery.of(context).size.width;
-    final double dialogWidth =
-        screenWidth > 600 ? 400.0 : screenWidth * 0.85;
+    final double dialogWidth = screenWidth > 600 ? 400.0 : screenWidth * 0.85;
 
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -74,8 +78,10 @@ class _WebSourceSwitchDialogState extends State<WebSourceSwitchDialog> {
                 ),
               ),
               Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
                 child: TextField(
                   onChanged: (v) => setState(() => _query = v.trim()),
                   decoration: InputDecoration(
@@ -100,11 +106,13 @@ class _WebSourceSwitchDialogState extends State<WebSourceSwitchDialog> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.folder_open,
-                                size: 40, color: cs.outline),
+                            Icon(
+                              Icons.folder_open,
+                              size: 40,
+                              color: cs.outline,
+                            ),
                             const SizedBox(height: 8),
-                            Text('无匹配源',
-                                style: TextStyle(color: cs.outline)),
+                            Text('无匹配源', style: TextStyle(color: cs.outline)),
                           ],
                         ),
                       )
@@ -115,10 +123,12 @@ class _WebSourceSwitchDialogState extends State<WebSourceSwitchDialog> {
                           final src = list[i];
                           final isCur = src.id == widget.currentId;
                           return ListTile(
-                            leading: Icon(Icons.web,
-                                color: isCur ? cs.primary : cs.outline),
+                            leading: Icon(
+                              Icons.web,
+                              color: isCur ? cs.primary : cs.outline,
+                            ),
                             title: Text(
-                              src.name,
+                              src.displayName,
                               style: TextStyle(
                                 fontWeight: isCur
                                     ? FontWeight.w600
@@ -132,8 +142,11 @@ class _WebSourceSwitchDialogState extends State<WebSourceSwitchDialog> {
                               style: const TextStyle(fontSize: 11),
                             ),
                             trailing: isCur
-                                ? Icon(Icons.check_circle,
-                                    color: cs.primary, size: 20)
+                                ? Icon(
+                                    Icons.check_circle,
+                                    color: cs.primary,
+                                    size: 20,
+                                  )
                                 : null,
                             onTap: () {
                               Navigator.pop(context);
