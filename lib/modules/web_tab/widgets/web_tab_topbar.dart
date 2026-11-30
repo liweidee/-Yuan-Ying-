@@ -1,7 +1,9 @@
 // lib/modules/web_tab/widgets/web_tab_topbar.dart
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:yuanying/common/widgets/marquee.dart';
 
 class WebTabTopBar extends StatelessWidget {
   final String sourceName;
@@ -36,8 +38,13 @@ class WebTabTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final mediaTop = MediaQuery.viewPaddingOf(context).top;
+    final rawTop = MediaQueryData.fromView(
+      View.of(context),
+    ).viewPadding.top;
+    final topInset = math.max(mediaTop, rawTop);
     final padding = EdgeInsets.only(
-      top: wallpaperActive ? MediaQuery.viewPaddingOf(context).top + 4 : 4,
+      top: wallpaperActive ? topInset + 4 : 4,
       left: 8,
       right: 4,
       bottom: 6,
@@ -85,27 +92,19 @@ class WebTabTopBar extends StatelessWidget {
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    sourceName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                      color: cs.onSurface,
-                                    ),
-                                  ),
+                            SizedBox(
+                              height: 18,
+                              child: MarqueeText(
+                                key: ValueKey(sourceName),
+                                sourceName,
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: cs.onSurface,
                                 ),
-                                Icon(
-                                  Icons.arrow_drop_down,
-                                  size: 18,
-                                  color: cs.onSurface.withValues(alpha: 0.6),
-                                ),
-                              ],
+                                velocity: 20,
+                                spacing: 28,
+                              ),
                             ),
                             const SizedBox(height: 1),
                             Text(
