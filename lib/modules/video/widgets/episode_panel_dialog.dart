@@ -25,10 +25,11 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
   late final DetailController _detailController;
   late final IntroController _introController;
   late final TabController _sourceTabController;
+  TabController? _groupTabController;
+  final List<TabController> _retiredGroupControllers = [];
   late final RxInt _currentTabIndex;
   late final RxInt _currentItemIndex;
   late final List<ScrollController> _itemScrollControllers;
-  late final List<bool> _isReversed;
   late final int _initialTabIndex;
 
   final RxInt _groupCount = 1.obs;
@@ -36,6 +37,12 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
   List<Episode> _getCurrEpisodes(int tabIndex) {
     final source = _introController.getSource(tabIndex);
     return source?.episodes ?? [];
+  }
+
+  List<Episode> _getDisplayEpisodes(int tabIndex) {
+    final episodes = _getCurrEpisodes(tabIndex);
+    if (!_introController.episodeOrderReversed.value) return episodes;
+    return List<Episode>.unmodifiable(episodes.reversed);
   }
 
   int _findCurrentItemIndexInSource(int sourceIndex) {
@@ -48,7 +55,7 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
   }
 
   List<Episode> _getGroupedEpisodes(int tabIndex, int groupIndex) {
-    final all = _getCurrEpisodes(tabIndex);
+    final all = _getDisplayEpisodes(tabIndex);
     final total = all.length;
     if (total <= 50) return all;
     final start = groupIndex * 50;
@@ -59,8 +66,18 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
   void _updateGroupCount(int tabIndex) {
     final total = _getCurrEpisodes(tabIndex).length;
     final newCount = (total + 49) ~/ 50;
-    if (_groupCount.value != newCount) {
-      _groupCount.value = newCount > 0 ? newCount : 1;
+    final normalizedCount = newCount > 0 ? newCount : 1;
+    if (_groupTabController == null ||
+        _groupTabController!.length != normalizedCount) {
+      final previous = _groupTabController;
+      _groupTabController = TabController(
+        length: normalizedCount,
+        vsync: this,
+      );
+      if (previous != null) _retiredGroupControllers.add(previous);
+    }
+    if (_groupCount.value != normalizedCount) {
+      _groupCount.value = normalizedCount;
     }
   }
 
@@ -101,14 +118,17 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
       (i) => ScrollController(initialScrollOffset: 0),
       growable: false,
     );
-    _isReversed = List.filled(sourceCount, false);
-
+    _groupTabController = TabController(length: 1, vsync: this);
     _updateGroupCount(_initialTabIndex);
   }
 
   @override
   void dispose() {
     _sourceTabController.dispose();
+    _groupTabController?.dispose();
+    for (final controller in _retiredGroupControllers) {
+      controller.dispose();
+    }
     for (final e in _itemScrollControllers) {
       e.dispose();
     }
@@ -124,7 +144,7 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
     final crossAxisCount = widget.isWide ? 4 : 3;
     final rowCount = (episodes.length / crossAxisCount).ceil();
     final maxOffset = (rowCount * 52 + 7).toDouble();
-    final target = top ^ _isReversed[tabIndex] ? 0.0 : maxOffset;
+    final target = top ? 0.0 : maxOffset;
     _itemScrollControllers[tabIndex].animateTo(
       target,
       duration: const Duration(milliseconds: 200),
@@ -133,11 +153,7 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
   }
 
   int _getCurrentGroupIndex() {
-    final defaultController = DefaultTabController.maybeOf(context);
-    if (defaultController != null && defaultController.length > 1) {
-      return defaultController.index;
-    }
-    return 0;
+    return _groupTabController?.index ?? 0;
   }
 
   void _jumpToCurrent() {
@@ -147,14 +163,17 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
       (e) => e.name == _introController.currentPlayEpisode?.name,
     );
     if (currentIndex == -1) return;
-    final groupIndex = currentIndex ~/ 50;
-    final localIndex = currentIndex % 50;
+    final displayIndex = _introController.episodeOrderReversed.value
+        ? all.length - 1 - currentIndex
+        : currentIndex;
+    final groupIndex = displayIndex ~/ 50;
+    final localIndex = displayIndex % 50;
 
     final total = all.length;
     if (total > 50) {
-      final defaultController = DefaultTabController.maybeOf(context);
-      if (defaultController != null && defaultController.length > groupIndex) {
-        defaultController.animateTo(groupIndex);
+      final groupController = _groupTabController;
+      if (groupController != null && groupController.length > groupIndex) {
+        groupController.animateTo(groupIndex);
       }
     }
 
@@ -240,14 +259,16 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
           Obx(() {
             final tabIndex = _currentTabIndex.value;
             final allEpisodes = _getCurrEpisodes(tabIndex);
+            final displayEpisodes = _getDisplayEpisodes(tabIndex);
             final total = allEpisodes.length;
             final showGroupTabs = total > 50;
             final itemIndex = _currentItemIndex.value;
             final groupCount = _groupCount.value;
+            final isReversed = _introController.episodeOrderReversed.value;
 
             Widget buildDirectContent() {
               return _buildEpisodeGrid(
-                episodes: allEpisodes,
+                episodes: displayEpisodes,
                 allEpisodes: allEpisodes,
                 tabIndex: tabIndex,
                 itemIndex: itemIndex,
@@ -258,85 +279,89 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
             }
 
             Widget buildGroupedContent() {
-              return DefaultTabController(
-                key: ValueKey('group_${tabIndex}_$groupCount'),
-                length: groupCount,
-                initialIndex: 0,
-                child: Column(
-                  mainAxisSize: MainAxisSize.max,
-                  children: [
-                    Container(
-                      // 分组栏同样需要独立占满宽度，不能依赖 TabBar 自身宽度。
-                      width: double.infinity,
-                      height: 34,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Align(
-                        alignment: Alignment.centerLeft,
-                        child: TabBar(
-                          tabAlignment: TabAlignment.start,
-                          isScrollable: true,
-                          padding: EdgeInsets.zero,
-                          labelPadding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 2,
-                          ),
-                          labelStyle: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          unselectedLabelStyle: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.normal,
-                          ),
-                          labelColor: colorScheme.primary,
-                          unselectedLabelColor: colorScheme.onSurfaceVariant,
-                          indicatorSize: TabBarIndicatorSize.label,
-                          indicatorWeight: 1.5,
-                          dividerColor: Colors.transparent,
-                          dividerHeight: 0,
-                          tabs: List.generate(groupCount, (index) {
-                            final start = index * 50 + 1;
-                            final end = (start + 49).clamp(0, total);
-                            return Tab(
-                              child: Text(
-                                '$start-$end',
-                                textAlign: TextAlign.center,
-                                softWrap: false,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            );
-                          }),
-                          onTap: (index) {
-                            _itemScrollControllers[tabIndex].animateTo(
-                              0,
-                              duration: const Duration(milliseconds: 200),
-                              curve: Curves.easeInOut,
-                            );
-                          },
+              final groupController = _groupTabController!;
+              return Column(
+                mainAxisSize: MainAxisSize.max,
+                children: [
+                  Container(
+                    // 分组栏同样需要独立占满宽度，不能依赖 TabBar 自身宽度。
+                    width: double.infinity,
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TabBar(
+                        controller: groupController,
+                        tabAlignment: TabAlignment.start,
+                        isScrollable: true,
+                        padding: EdgeInsets.zero,
+                        labelPadding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 2,
                         ),
-                      ),
-                    ),
-                    Expanded(
-                      child: TabBarView(
-                        children: List.generate(groupCount, (groupIdx) {
-                          final groupEpisodes = _getGroupedEpisodes(
-                            tabIndex,
-                            groupIdx,
-                          );
-                          return _buildEpisodeGrid(
-                            episodes: groupEpisodes,
-                            allEpisodes: allEpisodes,
-                            tabIndex: tabIndex,
-                            itemIndex: itemIndex,
-                            isWide: isWide,
-                            theme: theme,
-                            colorScheme: colorScheme,
+                        labelStyle: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                        ),
+                        unselectedLabelStyle: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.normal,
+                        ),
+                        labelColor: colorScheme.primary,
+                        unselectedLabelColor: colorScheme.onSurfaceVariant,
+                        indicatorSize: TabBarIndicatorSize.label,
+                        indicatorWeight: 1.5,
+                        dividerColor: Colors.transparent,
+                        dividerHeight: 0,
+                        tabs: List.generate(groupCount, (index) {
+                          final groupStart = index * 50;
+                          final groupEnd = (groupStart + 50).clamp(0, total);
+                          final first = isReversed
+                              ? total - groupStart
+                              : groupStart + 1;
+                          final last = isReversed
+                              ? total - groupEnd + 1
+                              : groupEnd;
+                          return Tab(
+                            child: Text(
+                              '$first-$last',
+                              textAlign: TextAlign.center,
+                              softWrap: false,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           );
                         }),
+                        onTap: (index) {
+                          _itemScrollControllers[tabIndex].animateTo(
+                            0,
+                            duration: const Duration(milliseconds: 200),
+                            curve: Curves.easeInOut,
+                          );
+                        },
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                  Expanded(
+                    child: TabBarView(
+                      controller: groupController,
+                      children: List.generate(groupCount, (groupIdx) {
+                        final groupEpisodes = _getGroupedEpisodes(
+                          tabIndex,
+                          groupIdx,
+                        );
+                        return _buildEpisodeGrid(
+                          episodes: groupEpisodes,
+                          allEpisodes: allEpisodes,
+                          tabIndex: tabIndex,
+                          itemIndex: itemIndex,
+                          isWide: isWide,
+                          theme: theme,
+                          colorScheme: colorScheme,
+                        );
+                      }),
+                    ),
+                  ),
+                ],
               );
             }
 
@@ -403,17 +428,24 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
           ),
           Obx(() {
             final tabIndex = _currentTabIndex.value;
+            final isReversed = _introController.episodeOrderReversed.value;
             return iconButton(
               iconSize: 18,
-              tooltip: _isReversed[tabIndex] ? '顺序' : '倒序',
+              tooltip: isReversed ? '顺序' : '倒序',
               icon: Icon(
-                _isReversed[tabIndex]
+                isReversed
                     ? Icons.format_list_numbered_rtl
                     : Icons.format_list_numbered,
               ),
-              onPressed: () => setState(() {
-                _isReversed[tabIndex] = !_isReversed[tabIndex];
-              }),
+              onPressed: () {
+                _introController.toggleEpisodeOrder();
+                _groupTabController?.index = 0;
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  try {
+                    _itemScrollControllers[tabIndex].jumpTo(0);
+                  } catch (_) {}
+                });
+              },
             );
           }),
           const SizedBox(width: 4),
@@ -442,7 +474,6 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
       return ScrollConfiguration(
         behavior: const NoScrollbarBehavior(),
         child: CustomScrollView(
-          reverse: _isReversed[tabIndex],
           controller: _itemScrollControllers[tabIndex],
           slivers: [
             SliverPadding(
@@ -477,7 +508,6 @@ class _EpisodePanelDialogState extends State<EpisodePanelDialog>
     } else {
       // 移动端改为3列网格垂直滚动
       return GridView.builder(
-        reverse: _isReversed[tabIndex],
         controller: _itemScrollControllers[tabIndex],
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(

@@ -54,23 +54,42 @@ class IntroView extends StatelessWidget {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: _buildContent(context, detail, detailController, introController),
+                child: _buildContent(
+                  context,
+                  detail,
+                  detailController,
+                  introController,
+                ),
               ),
             ),
             SliverToBoxAdapter(
-              child: _buildPlaySourceSection(context, detailController, introController),
+              child: _buildPlaySourceSection(
+                context,
+                detailController,
+                introController,
+              ),
             ),
             SliverToBoxAdapter(
               child: _buildQualitySection(context, detailController),
             ),
             SliverToBoxAdapter(
-              child: _buildCollectionSection(context, detailController, introController),
+              child: _buildCollectionSection(
+                context,
+                detailController,
+                introController,
+              ),
             ),
             SliverToBoxAdapter(
-              child: _buildEpisodeList(context, detailController, introController),
+              child: _buildEpisodeList(
+                context,
+                detailController,
+                introController,
+              ),
             ),
             SliverToBoxAdapter(
-              child: SizedBox(height: MediaQuery.viewPaddingOf(context).bottom + 100),
+              child: SizedBox(
+                height: MediaQuery.viewPaddingOf(context).bottom + 100,
+              ),
             ),
           ],
         ),
@@ -106,10 +125,12 @@ class IntroView extends StatelessWidget {
   }
 
   void _enterShortDramaMode(DetailController dc) {
-    Get.to(() => ShortDramaPlayerPage(
-          detailController: dc,
-          controllerTag: controllerTag,
-        ));
+    Get.to(
+      () => ShortDramaPlayerPage(
+        detailController: dc,
+        controllerTag: controllerTag,
+      ),
+    );
   }
 
   // ========== 封面 + 内容区 ==========
@@ -375,10 +396,8 @@ class IntroView extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 12,
-                color:
-                    isSelected ? colorScheme.primary : colorScheme.onSurface,
-                fontWeight:
-                    isSelected ? FontWeight.w500 : FontWeight.normal,
+                color: isSelected ? colorScheme.primary : colorScheme.onSurface,
+                fontWeight: isSelected ? FontWeight.w500 : FontWeight.normal,
               ),
             ),
           ),
@@ -464,10 +483,8 @@ class IntroView extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 12,
-                color:
-                    isSelected ? colorScheme.primary : colorScheme.onSurface,
-                fontWeight:
-                    isSelected ? FontWeight.w500 : FontWeight.normal,
+                color: isSelected ? colorScheme.primary : colorScheme.onSurface,
+                fontWeight: isSelected ? FontWeight.w500 : FontWeight.normal,
               ),
             ),
           ),
@@ -574,7 +591,10 @@ class IntroView extends StatelessWidget {
                 detailController.pushToDetail();
               },
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
                 decoration: BoxDecoration(
                   color: isDark
                       ? colorScheme.surfaceContainerHighest
@@ -644,6 +664,7 @@ class IntroView extends StatelessWidget {
   ) {
     final episodes = introController.displayEpisodes;
     if (episodes.isEmpty) return const SizedBox.shrink();
+    final displayIndices = introController.orderedDisplayEpisodeIndices;
 
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
@@ -654,15 +675,16 @@ class IntroView extends StatelessWidget {
     final isWide = MediaQuery.sizeOf(context).width > 800;
 
     // ---- 按钮构建函数 ----
-    Widget buildEpisodeButton(int index) {
-      final episode = episodes[index];
-      final isActive = isPlayingLine && index == episodeIndex;
+    Widget buildEpisodeButton(int displayIndex) {
+      final originalIndex = displayIndices[displayIndex];
+      final episode = episodes[originalIndex];
+      final isActive = isPlayingLine && originalIndex == episodeIndex;
       final padding = isWide
           ? const EdgeInsets.symmetric(horizontal: 10, vertical: 10)
           : const EdgeInsets.symmetric(horizontal: 10, vertical: 10);
 
       return GestureDetector(
-        onTap: () => detailController.switchEpisode(index),
+        onTap: () => detailController.switchEpisode(originalIndex),
         child: Container(
           padding: padding,
           constraints: const BoxConstraints(
@@ -703,7 +725,7 @@ class IntroView extends StatelessWidget {
                       TextSpan(text: episode.name),
                     ],
                   ),
-                  maxLines: 2,              // 固定两行
+                  maxLines: 2, // 固定两行
                   overflow: TextOverflow.ellipsis,
                   textAlign: TextAlign.left, // 左对齐
                   style: TextStyle(
@@ -735,7 +757,7 @@ class IntroView extends StatelessWidget {
                   alignment: WrapAlignment.start,
                   spacing: 6,
                   runSpacing: 8,
-                  children: episodes.asMap().entries.map((entry) {
+                  children: displayIndices.asMap().entries.map((entry) {
                     return buildEpisodeButton(entry.key);
                   }).toList(),
                 ),
@@ -753,7 +775,7 @@ class IntroView extends StatelessWidget {
         height: 52,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
-          itemCount: episodes.length,
+          itemCount: displayIndices.length,
           separatorBuilder: (_, __) => const SizedBox(width: 8),
           itemBuilder: (context, index) {
             return buildEpisodeButton(index);

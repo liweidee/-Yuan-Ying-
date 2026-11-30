@@ -13,6 +13,7 @@ class IntroController extends GetxController {
   final RxInt currentEpisodeIndex = 0.obs;
   final RxBool isExpanded = false.obs;
   final RxBool isFavorite = false.obs;
+  final RxBool episodeOrderReversed = false.obs;
   final RxString sourceName = ''.obs;
 
   // 路由传入的原始 vodId（完整 URL）
@@ -63,12 +64,15 @@ class IntroController extends GetxController {
     }
     try {
       final favorites = GStorage.getFavorites();
-      final api = currentApiUrl ??
+      final api =
+          currentApiUrl ??
           Get.find<SourceManager>().currentSite.value?['api']?.toString() ??
           '';
-      isFavorite.value = favorites.any((item) =>
-          item['vod_id'] == vodId &&
-          (item['api_url']?.toString() ?? '') == api);
+      isFavorite.value = favorites.any(
+        (item) =>
+            item['vod_id'] == vodId &&
+            (item['api_url']?.toString() ?? '') == api,
+      );
     } catch (e) {
       isFavorite.value = false;
     }
@@ -102,7 +106,7 @@ class IntroController extends GetxController {
       final typeName = typeLabel.isEmpty
           ? sourceName
           : '$sourceName ($typeLabel)';
-          
+
       final item = {
         'vod_id': originalVodId!,
         'vod_name': detail.vodName,
@@ -158,9 +162,23 @@ class IntroController extends GetxController {
     isExpanded.value = !isExpanded.value;
   }
 
+  void toggleEpisodeOrder() {
+    episodeOrderReversed.value = !episodeOrderReversed.value;
+  }
+
   List<Episode> get displayEpisodes {
     final source = getDisplaySource();
     return source?.episodes ?? [];
+  }
+
+  /// 仅供剧集区域渲染使用；播放索引始终使用原始 [displayEpisodes] 下标。
+  List<int> get orderedDisplayEpisodeIndices {
+    final length = displayEpisodes.length;
+    return List<int>.generate(
+      length,
+      (index) => episodeOrderReversed.value ? length - 1 - index : index,
+      growable: false,
+    );
   }
 
   List<Episode> get playEpisodes {
