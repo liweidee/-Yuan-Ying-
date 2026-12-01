@@ -29,7 +29,7 @@ class SettingPage extends StatelessWidget {
         toolbarHeight: 0,
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
