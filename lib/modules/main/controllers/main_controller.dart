@@ -43,10 +43,12 @@ class MainController extends GetxController {
 
   bool get needsCorrection => hideTopBar.value;
 
-  /// 首页内容需要避让的移动端底栏高度。
+  /// 主 Tab 内容需要避让的移动端底栏高度。
   ///
-  /// 桌面端导航在左侧；全屏、自动隐藏或悬浮底栏不需要压缩首页内容区。
-  double get homeBottomContentInset {
+  /// 桌面端导航在左侧；全屏、自动隐藏或悬浮底栏不需要增加内容尾部间距。
+  double get bottomContentInset {
+    // 让读取该值的 Obx 同时跟随底栏样式变化。
+    final _ = navStyleVersion.value;
     if (!useBottomNav.value ||
         isWebFullscreen.value ||
         hideBottomBar.value ||
@@ -55,6 +57,8 @@ class MainController extends GetxController {
     }
     return bottomBarHeight.value;
   }
+
+  double get homeBottomContentInset => bottomContentInset;
 
   // ============================================================
   // Web Tab 全屏状态（供 MainPage 隐藏/恢复导航栏）

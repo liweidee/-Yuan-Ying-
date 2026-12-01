@@ -52,6 +52,10 @@ class _WebTabPageState extends State<WebTabPage>
   String? _pendingInjectJs;
   bool _injected = false;
 
+  double? _desiredWebContentBottomInset;
+  double? _appliedWebContentBottomInset;
+  bool _webInsetUpdateScheduled = false;
+
   final _pageTitle = ''.obs;
   final _pageUrl = ''.obs;
   final _progress = 0.0.obs;
@@ -151,6 +155,8 @@ class _WebTabPageState extends State<WebTabPage>
     _entryForId = null;
     _pendingInjectJs = null;
     _injected = false;
+    _desiredWebContentBottomInset = null;
+    _appliedWebContentBottomInset = null;
     _isFullscreen.value = false;
     _cloudLinks.clear();
     _sniffedVideos.clear();
@@ -911,6 +917,76 @@ class _WebTabPageState extends State<WebTabPage>
     return MediaQuery.viewPaddingOf(context).bottom;
   }
 
+  void _syncWebContentBottomInset(double inset) {
+    _desiredWebContentBottomInset = inset;
+    if (_web == null ||
+        _appliedWebContentBottomInset == inset ||
+        _webInsetUpdateScheduled) {
+      return;
+    }
+
+    _webInsetUpdateScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      _webInsetUpdateScheduled = false;
+      if (!mounted) return;
+      await _applyWebContentBottomInset(_desiredWebContentBottomInset ?? 0);
+    });
+  }
+
+  Future<void> _applyWebContentBottomInset(double inset) async {
+    final web = _web;
+    if (web == null) return;
+
+    // WebView 始终保持全高，仅向网页内容末尾追加透明占位，
+    // 让页面继续从底栏后方滚动经过。
+    final value = inset.clamp(0.0, double.infinity).toStringAsFixed(2);
+    try {
+      await web.evaluateJavascript(
+        source:
+            '''
+(() => {
+  const id = '__yuanying_bottom_bar_scroll_inset__';
+  const inset = $value;
+  let spacer = document.getElementById(id);
+
+  if (inset <= 0) {
+    if (spacer) spacer.remove();
+    document.documentElement.style.removeProperty('--yuanying-bottom-bar-inset');
+    return;
+  }
+
+  if (!spacer) {
+    spacer = document.createElement('div');
+    spacer.id = id;
+    spacer.setAttribute('aria-hidden', 'true');
+    spacer.style.cssText = [
+      'display: block !important',
+      'width: 100% !important',
+      'margin: 0 !important',
+      'padding: 0 !important',
+      'border: 0 !important',
+      'background: transparent !important',
+      'pointer-events: none !important',
+      'flex: 0 0 auto !important',
+    ].join(';');
+  }
+
+  spacer.style.setProperty('height', inset + 'px', 'important');
+  const parent = document.body || document.documentElement;
+  if (spacer.parentElement !== parent) parent.appendChild(spacer);
+  document.documentElement.style.setProperty(
+    '--yuanying-bottom-bar-inset',
+    inset + 'px',
+  );
+})();
+''',
+      );
+      _appliedWebContentBottomInset = inset;
+    } catch (e) {
+      debugPrint('[WebTab] 更新底栏安全距离失败: $e');
+    }
+  }
+
   // ================== build ==================
   @override
   Widget build(BuildContext context) {
@@ -958,6 +1034,13 @@ class _WebTabPageState extends State<WebTabPage>
         final showFab = full || hasCloud || hasSniffed;
 
         final bottomAvoid = _getBottomAvoidHeight(context);
+        final mainController = Get.isRegistered<MainController>()
+            ? Get.find<MainController>()
+            : null;
+        final webContentBottomInset = full
+            ? 0.0
+            : (mainController?.bottomContentInset ?? 0.0);
+        _syncWebContentBottomInset(webContentBottomInset);
 
         return Scaffold(
           backgroundColor: SettingPref.bgActive
@@ -1158,6 +1241,7 @@ class _WebTabPageState extends State<WebTabPage>
           );
         },
         onLoadStart: (c, url) {
+          _appliedWebContentBottomInset = null;
           _isLoading.value = true;
           _progress.value = 0;
           _pageUrl.value = url?.toString() ?? '';
@@ -1180,11 +1264,15 @@ class _WebTabPageState extends State<WebTabPage>
               debugPrint('[WebTab] 注入 js 失败: $e');
             }
           }
+          await _applyWebContentBottomInset(_desiredWebContentBottomInset ?? 0);
         },
         onProgressChanged: (c, p) => _progress.value = p / 100,
         onTitleChanged: (c, t) => _pageTitle.value = t ?? '',
         onUpdateVisitedHistory: (c, url, _) {
           _pageUrl.value = url?.toString() ?? '';
+          // SPA 站内跳转可能重建 DOM，确保尾部占位仍然存在。
+          _appliedWebContentBottomInset = null;
+          _syncWebContentBottomInset(_desiredWebContentBottomInset ?? 0);
         },
 
         // 核心：四层回调，任何一层能触发就捕获

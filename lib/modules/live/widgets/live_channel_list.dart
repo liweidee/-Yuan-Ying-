@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/modules/live/controllers/live_controller.dart';
 import 'package:yuanying/modules/live/models/live_channel.dart';
+import 'package:yuanying/modules/main/controllers/main_controller.dart';
 
 class LiveChannelList extends StatelessWidget {
   const LiveChannelList({super.key});
@@ -13,6 +14,10 @@ class LiveChannelList extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Obx(() {
+      final mainController = Get.isRegistered<MainController>()
+          ? Get.find<MainController>()
+          : null;
+      final bottomContentInset = mainController?.bottomContentInset ?? 0.0;
       final channels = controller.currentGroupChannels;
       if (channels.isEmpty) {
         return Center(
@@ -23,7 +28,10 @@ class LiveChannelList extends StatelessWidget {
         );
       }
       return ListView.builder(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: EdgeInsets.only(
+          top: 4,
+          bottom: 4 + bottomContentInset,
+        ),
         itemCount: channels.length,
         itemBuilder: (context, index) {
           final channel = channels[index];

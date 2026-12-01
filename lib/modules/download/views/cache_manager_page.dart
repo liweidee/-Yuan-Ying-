@@ -12,6 +12,7 @@ import 'package:yuanying/modules/download/services/cache_service.dart';
 import 'package:yuanying/modules/download/widgets/cache_item.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
+import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/services/magnet/magnet_cache_manager.dart';
 import 'package:yuanying/services/magnet/magnet_models.dart';
 import 'package:yuanying/services/magnet/magnet_plugin_service.dart';
@@ -92,6 +93,16 @@ class _CacheManagerPageState extends State<CacheManagerPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Obx(() {
+      final isMainTab = ModalRoute.of(context)?.settings.name == AppPages.initial;
+      final mainController = Get.isRegistered<MainController>()
+          ? Get.find<MainController>()
+          : null;
+      final bottomContentInset = isMainTab
+          ? (mainController?.bottomContentInset ?? 0.0)
+          : 0.0;
+      final contentBottomPadding = bottomContentInset > 0
+          ? 16 + bottomContentInset
+          : 100.0;
       final all = _service.entries;
       final migrating = _service.isMigrating.value;
       final downloading = _filter(
@@ -201,7 +212,9 @@ class _CacheManagerPageState extends State<CacheManagerPage> {
                   child: _buildEmptyState(theme),
                 ),
 
-              const SliverToBoxAdapter(child: SizedBox(height: 100)),
+              SliverToBoxAdapter(
+                child: SizedBox(height: contentBottomPadding),
+              ),
             ],
           ),
         ),

@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/modules/live/controllers/live_controller.dart';
+import 'package:yuanying/modules/main/controllers/main_controller.dart';
 
 class LiveGroupList extends StatelessWidget {
   final double width;
@@ -24,6 +25,10 @@ class LiveGroupList extends StatelessWidget {
           : colorScheme.surfaceContainerHighest.withOpacity(0.3),
       child: Obx(() {
         final controller = Get.find<LiveController>(tag: 'live');
+        final mainController = Get.isRegistered<MainController>()
+            ? Get.find<MainController>()
+            : null;
+        final bottomContentInset = mainController?.bottomContentInset ?? 0.0;
         if (controller.groups.isEmpty) {
           return Center(
             child: Text(
@@ -33,7 +38,10 @@ class LiveGroupList extends StatelessWidget {
           );
         }
         return ListView.builder(
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          padding: EdgeInsets.only(
+            top: 6,
+            bottom: 6 + bottomContentInset,
+          ),
           itemCount: controller.groups.length,
           itemBuilder: (context, index) {
             final group = controller.groups[index];

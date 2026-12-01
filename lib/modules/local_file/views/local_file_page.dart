@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/common/widgets/flutter/refresh_indicator.dart' as custom;
+import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/modules/local_file/controllers/local_file_controller.dart';
 import 'package:yuanying/modules/local_file/models/file_sort_type.dart';
 import 'package:yuanying/modules/local_file/models/video_file.dart';
@@ -182,6 +183,13 @@ class _LocalFilePageState extends State<LocalFilePage>
     final colorScheme = theme.colorScheme;
 
     return Obx(() {
+      final mainController = Get.isRegistered<MainController>()
+          ? Get.find<MainController>()
+          : null;
+      final bottomContentInset = mainController?.bottomContentInset ?? 0.0;
+      final contentBottomPadding = bottomContentInset > 0
+          ? 16 + bottomContentInset
+          : 100.0;
       // 顶部强制读取所有响应式变量
       // 避免条件分支导致 Obx 依赖丢失，从而视图切换失效
       final isFolderMode = controller.isFolderMode.value;
@@ -213,11 +221,11 @@ class _LocalFilePageState extends State<LocalFilePage>
 
         if (viewMode == ViewMode.list) {
           return ListView.builder(
-            padding: const EdgeInsets.only(
+            padding: EdgeInsets.only(
               left: 12,
               right: 12,
               top: 8,
-              bottom: 100,
+              bottom: contentBottomPadding,
             ),
             itemCount: mixedList.length,
             itemBuilder: (context, index) {
@@ -243,11 +251,11 @@ class _LocalFilePageState extends State<LocalFilePage>
           );
         } else {
           return GridView.builder(
-            padding: const EdgeInsets.only(
+            padding: EdgeInsets.only(
               left: 12,
               right: 12,
               top: 8,
-              bottom: 100,
+              bottom: contentBottomPadding,
             ),
             gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: crossAxisCount,
@@ -301,11 +309,11 @@ class _LocalFilePageState extends State<LocalFilePage>
 
       if (viewMode == ViewMode.list) {
         return ListView.builder(
-          padding: const EdgeInsets.only(
+          padding: EdgeInsets.only(
             left: 16,
             right: 16,
             top: 8,
-            bottom: 100,
+            bottom: contentBottomPadding,
           ),
           itemCount: files.length,
           itemBuilder: (context, index) {
@@ -322,11 +330,11 @@ class _LocalFilePageState extends State<LocalFilePage>
       }
 
       return GridView.builder(
-        padding: const EdgeInsets.only(
+        padding: EdgeInsets.only(
           left: 16,
           right: 16,
           top: 8,
-          bottom: 100,
+          bottom: contentBottomPadding,
         ),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: crossAxisCount,
