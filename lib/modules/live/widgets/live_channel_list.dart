@@ -1,10 +1,9 @@
 // lib/modules/live/widgets/live_channel_list.dart
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:yuanying/core/theme/style.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/modules/live/controllers/live_controller.dart';
 import 'package:yuanying/modules/live/models/live_channel.dart';
-import 'package:yuanying/modules/main/controllers/main_controller.dart';
 
 class LiveChannelList extends StatelessWidget {
   const LiveChannelList({super.key});
@@ -15,13 +14,7 @@ class LiveChannelList extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Obx(() {
-      final mainController = Get.isRegistered<MainController>()
-          ? Get.find<MainController>()
-          : null;
-      final bottomContentInset = mainController?.bottomContentInset ?? 0.0;
-      final occupiedBottomInset = bottomContentInset > 0
-          ? bottomContentInset
-          : MediaQuery.paddingOf(context).bottom;
+      final bottomPadding = MainBottomBarInsets.contentPadding(context);
       final channels = controller.currentGroupChannels;
       if (channels.isEmpty) {
         return Center(
@@ -34,7 +27,7 @@ class LiveChannelList extends StatelessWidget {
       return ListView.builder(
         padding: EdgeInsets.only(
           top: 4,
-          bottom: occupiedBottomInset + Style.bottomContentSpacing,
+          bottom: bottomPadding,
         ),
         itemCount: channels.length,
         itemBuilder: (context, index) {
@@ -64,7 +57,8 @@ class _ChannelItemState extends State<_ChannelItem> {
     final colorScheme = Theme.of(context).colorScheme;
 
     return Obx(() {
-      final isCurrent = controller.currentChannel.value?.url == widget.channel.url;
+      final isCurrent =
+          controller.currentChannel.value?.url == widget.channel.url;
 
       Color? getBgColor() {
         if (isCurrent) return colorScheme.primaryContainer.withOpacity(0.25);
@@ -81,7 +75,10 @@ class _ChannelItemState extends State<_ChannelItem> {
             borderRadius: BorderRadius.circular(4),
             onTap: () => controller.playChannel(widget.channel),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12), // 只改这里：7→12
+              padding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 12,
+              ), // 只改这里：7→12
               decoration: BoxDecoration(
                 color: getBgColor(),
                 borderRadius: BorderRadius.circular(4),
@@ -109,8 +106,12 @@ class _ChannelItemState extends State<_ChannelItem> {
                       widget.channel.name,
                       style: TextStyle(
                         fontSize: 13,
-                        fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w400,
-                        color: isCurrent ? colorScheme.primary : colorScheme.onSurface,
+                        fontWeight: isCurrent
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: isCurrent
+                            ? colorScheme.primary
+                            : colorScheme.onSurface,
                       ),
                       overflow: TextOverflow.ellipsis,
                       maxLines: 1,

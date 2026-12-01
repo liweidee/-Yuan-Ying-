@@ -2,9 +2,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
-import 'package:yuanying/common/widgets/flutter/refresh_indicator.dart' as custom;
-import 'package:yuanying/core/theme/style.dart';
-import 'package:yuanying/modules/main/controllers/main_controller.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
+import 'package:yuanying/common/widgets/flutter/refresh_indicator.dart'
+    as custom;
 import 'package:yuanying/modules/local_file/controllers/local_file_controller.dart';
 import 'package:yuanying/modules/local_file/models/file_sort_type.dart';
 import 'package:yuanying/modules/local_file/models/video_file.dart';
@@ -70,7 +70,8 @@ class _LocalFilePageState extends State<LocalFilePage>
         }
 
         // 空状态：iOS 显示引导，其他平台显示添加路径
-        final noContent = controller.videoFiles.isEmpty &&
+        final noContent =
+            controller.videoFiles.isEmpty &&
             (Platform.isIOS || controller.scanPaths.isEmpty);
         if (noContent && !controller.isFolderMode.value) {
           if (Platform.isIOS) {
@@ -105,8 +106,7 @@ class _LocalFilePageState extends State<LocalFilePage>
                 lastScanTime: controller.getLastScanTime(),
               ),
               // 面包屑：iOS 和其他平台统一显示
-              if (controller.isFolderMode.value &&
-                  !controller.isAtRootPath)
+              if (controller.isFolderMode.value && !controller.isAtRootPath)
                 BreadcrumbBar(controller: controller),
               FileSearchBar(controller: controller),
               Expanded(
@@ -125,32 +125,34 @@ class _LocalFilePageState extends State<LocalFilePage>
       title: const Text('本地文件'),
       actions: [
         // 刷新按钮
-        Obx(() => IconButton(
-          icon: controller.isScanning.value
-              ? const SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.refresh, size: 20),
-          onPressed: controller.isScanning.value
-              ? null
-              : () async {
-                  if (Platform.isIOS) {
-                    await controller.refreshImportedFolder();
-                    return;
-                  }
-                  if (controller.scanPaths.isNotEmpty) {
-                    final first = controller.scanPaths.firstWhere(
-                      (p) => p.enabled,
-                      orElse: () => controller.scanPaths.first,
-                    );
-                    controller.currentFolderPath.value = first.path;
-                    await controller.scanDirectory(first.path);
-                  }
-                },
-          splashRadius: 20,
-        )),
+        Obx(
+          () => IconButton(
+            icon: controller.isScanning.value
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh, size: 20),
+            onPressed: controller.isScanning.value
+                ? null
+                : () async {
+                    if (Platform.isIOS) {
+                      await controller.refreshImportedFolder();
+                      return;
+                    }
+                    if (controller.scanPaths.isNotEmpty) {
+                      final first = controller.scanPaths.firstWhere(
+                        (p) => p.enabled,
+                        orElse: () => controller.scanPaths.first,
+                      );
+                      controller.currentFolderPath.value = first.path;
+                      await controller.scanDirectory(first.path);
+                    }
+                  },
+            splashRadius: 20,
+          ),
+        ),
 
         // ===== 新增：Android 手动授权文件访问权限 =====
         if (Platform.isAndroid) const StoragePermissionButton(),
@@ -165,14 +167,16 @@ class _LocalFilePageState extends State<LocalFilePage>
 
         // iOS：批量清空
         if (Platform.isIOS)
-          Obx(() => IconButton(
-            icon: const Icon(Icons.delete_sweep_outlined, size: 20),
-            tooltip: '清空已导入',
-            onPressed: controller.videoFiles.isEmpty
-                ? null
-                : () => _confirmClearAll(context),
-            splashRadius: 20,
-          )),
+          Obx(
+            () => IconButton(
+              icon: const Icon(Icons.delete_sweep_outlined, size: 20),
+              tooltip: '清空已导入',
+              onPressed: controller.videoFiles.isEmpty
+                  ? null
+                  : () => _confirmClearAll(context),
+              splashRadius: 20,
+            ),
+          ),
 
         const SizedBox(width: 8),
       ],
@@ -184,21 +188,13 @@ class _LocalFilePageState extends State<LocalFilePage>
     final colorScheme = theme.colorScheme;
 
     return Obx(() {
-      final mainController = Get.isRegistered<MainController>()
-          ? Get.find<MainController>()
-          : null;
-      final bottomContentInset = mainController?.bottomContentInset ?? 0.0;
-      final occupiedBottomInset = bottomContentInset > 0
-          ? bottomContentInset
-          : MediaQuery.paddingOf(context).bottom;
-      final contentBottomPadding =
-          occupiedBottomInset + Style.bottomContentSpacing;
+      final contentBottomPadding = MainBottomBarInsets.contentPadding(context);
       // 顶部强制读取所有响应式变量
       // 避免条件分支导致 Obx 依赖丢失，从而视图切换失效
       final isFolderMode = controller.isFolderMode.value;
       final viewMode = controller.viewMode.value;
       final isAtRoot = controller.isAtRootPath;
-      final mixedList = controller.mixedListRx;   // 用 Rx 版本保留响应式
+      final mixedList = controller.mixedListRx; // 用 Rx 版本保留响应式
       final files = controller.filteredFiles;
 
       if (isFolderMode) {
@@ -512,7 +508,7 @@ class _LocalFilePageState extends State<LocalFilePage>
   }
 
   void _showPathManagementDialog(BuildContext context) {
-    if (Platform.isIOS) return;   // iOS 不支持路径管理
+    if (Platform.isIOS) return; // iOS 不支持路径管理
     showDialog(context: context, builder: (_) => const PathManagementDialog());
   }
 }

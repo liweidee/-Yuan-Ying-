@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'dart:io' show Platform;
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 
@@ -12,9 +13,6 @@ class LabPage extends StatelessWidget {
     final theme = Theme.of(context);
     // 顶部状态栏安全区（去掉 AppBar 后需要自己补）
     final topInset = MediaQuery.of(context).padding.top;
-    // 底部安全区：系统手势条 / 导航栏 + 额外呼吸间距
-    final bottomInset = MediaQuery.of(context).padding.bottom;
-
     return Scaffold(
       backgroundColor: Colors.transparent,
       // 去掉 appBar，让内容从顶部开始
@@ -25,7 +23,7 @@ class LabPage extends StatelessWidget {
           topInset + Style.safeSpace,
           Style.safeSpace,
           // 底部叠加安全区高度 + 呼吸间距
-          bottomInset + Style.bottomContentSpacing,
+          MainBottomBarInsets.contentPadding(context),
         ),
         children: [
           // ===== 媒体服务器 =====
@@ -94,7 +92,8 @@ class LabPage extends StatelessWidget {
               theme,
               icon: Icons.terminal,
               title: 'Linux 沙盒',
-              subtitle: '免 root 在手机上装一套完整 Linux（PRoot），'
+              subtitle:
+                  '免 root 在手机上装一套完整 Linux（PRoot），'
                   '自由安装 node/python/ffmpeg 等并注册为常驻服务',
               route: AppPages.sandbox,
             ),

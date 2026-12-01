@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/core/theme/style.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/modules/setting/views/site_config_page.dart';
 import 'package:yuanying/modules/setting/views/style_setting.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -20,209 +21,209 @@ class SettingPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
-
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
         title: const SizedBox.shrink(),
         toolbarHeight: 0,
       ),
-      body: ListView(
-        padding: EdgeInsets.fromLTRB(
-          Style.safeSpace,
-          Style.safeSpace,
-          Style.safeSpace,
-          bottomInset + Style.bottomContentSpacing,
+      body: Obx(
+        () => ListView(
+          padding: EdgeInsets.fromLTRB(
+            Style.safeSpace,
+            Style.safeSpace,
+            Style.safeSpace,
+            MainBottomBarInsets.contentPadding(context),
+          ),
+          children: [
+            _buildSettingItem(
+              context: context,
+              icon: Icons.api,
+              title: '接口配置',
+              subtitle: '管理视频源接口',
+              onTap: () => Get.to(() => const SiteConfigPage()),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.folder_open,
+              title: '手动源管理',
+              subtitle: 't4 / py / dr2 / dr3 / cat / xbpq / xyq / html 本地源',
+              onTap: () => Get.toNamed(AppPages.manualSource),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.live_tv,
+              title: '直播配置',
+              subtitle: '管理直播源配置（TVBox格式）',
+              onTap: () => Get.to(() => const LiveConfigPage()),
+            ),
+            const SizedBox(height: 8),
+            if (Platform.isWindows || Platform.isAndroid) ...[
+              _buildSettingItem(
+                context: context,
+                icon: Icons.extension_outlined,
+                title: '插件中心',
+                subtitle: '市场 / 插件 / 服务管理',
+                onTap: () => Get.toNamed(AppPages.pluginCenter),
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (Platform.isWindows || Platform.isAndroid) ...[
+              _buildSettingItem(
+                context: context,
+                icon: Icons.code,
+                title: 'Python 爬虫源',
+                subtitle: '管理本地 py 源文件',
+                onTap: () => Get.toNamed(AppPages.pySource),
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (Platform.isWindows || Platform.isAndroid) ...[
+              _buildSettingItem(
+                context: context,
+                icon: Icons.terminal,
+                title: 'PHP-T4 本地服务',
+                subtitle: '管理 PHP-T4 源文件并启动本地服务',
+                onTap: () => Get.toNamed(AppPages.phpT4),
+              ),
+              const SizedBox(height: 8),
+            ],
+            _buildSettingItem(
+              context: context,
+              icon: Icons.video_settings_outlined,
+              title: '播放设置',
+              subtitle: '播放请求头策略、播放器行为',
+              onTap: () => Get.to(() => const PlaySettingPage()),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.tune_outlined,
+              title: '音视频设置',
+              subtitle: '硬解、缓冲大小/时长、自动同步',
+              onTap: () => Get.to(() => const AvSettingPage()),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.palette_outlined,
+              title: '外观设置',
+              subtitle: '主题模式、应用主题',
+              onTap: () => Get.to(() => const StyleSetting()),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.closed_caption_outlined,
+              title: '弹幕API配置',
+              subtitle: '管理LogVar弹幕服务器地址，自动匹配弹幕',
+              // onTap: () => Get.toNamed(AppPages.danmakuConfig),
+              onTap: () => Get.to(() => const DanmakuConfigPage()),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.color_lens_outlined,
+              title: '弹幕颜色设置',
+              subtitle: '管理随机彩色 / 渐变基色的取色盘',
+              onTap: () => Get.toNamed(AppPages.danmakuColor),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.subtitles_outlined,
+              title: '字幕网站',
+              subtitle: '配置 SubHD、射手网、OpenSubtitles 字幕源',
+              onTap: () => Get.toNamed(AppPages.subtitleSite),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.movie_creation_outlined,
+              title: 'TMDB 配置',
+              subtitle: '配置 TMDB API 访问与代理',
+              onTap: () => Get.to(() => const TmdbConfigPage()),
+            ),
+            const SizedBox(height: 8),
+            if (Platform.isAndroid) ...[
+              _buildSettingItem(
+                context: context,
+                icon: Icons.smart_toy_outlined,
+                title: 'AI 助手',
+                subtitle: '配置模型接口，打开 AI 对话界面',
+                onTap: () => Get.toNamed(AppPages.aiConfig),
+              ),
+              const SizedBox(height: 8),
+            ],
+            _buildSettingItem(
+              context: context,
+              icon: Icons.more_horiz,
+              title: '其它设置',
+              subtitle: '高级功能与调试选项',
+              onTap: () => Get.to(() => const ExtraSettingPage()),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.cloud_sync_outlined,
+              title: 'WebDAV 设置',
+              subtitle: '备份/恢复设置到 WebDAV 服务器',
+              onTap: () => Get.toNamed(AppPages.webdav),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.folder_special_outlined,
+              title: '缓存管理',
+              subtitle: '查看和管理已缓存的视频',
+              onTap: () => Get.toNamed(AppPages.cacheManager),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.storage_rounded,
+              title: '存储空间与下载目录',
+              subtitle: '查看离线缓存占用并迁移下载保存位置',
+              onTap: () => Get.toNamed(AppPages.storageManagement),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.wifi,
+              title: 'WiFi 互传',
+              subtitle: '通过 WiFi 传输文件到本机',
+              onTap: () => Get.toNamed('/transfer'),
+            ),
+            const SizedBox(height: 8),
+            // _buildSettingItem(
+            //   context: context,
+            //   icon: Icons.delete_outline,
+            //   title: '清除缓存',
+            //   subtitle: '清理本地临时文件',
+            //   onTap: () {
+            //     SmartDialog.showToast('缓存已清除');
+            //   },
+            // ),
+            // const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.description_outlined,
+              title: '免责声明',
+              subtitle: '使用前请阅读完整条款',
+              onTap: () => Get.toNamed(AppPages.disclaimer),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.info_outline,
+              title: '关于',
+              subtitle: '应用版本信息与调试日志',
+              onTap: () => Get.toNamed(AppPages.about), // 跳转到关于页面
+            ),
+          ],
         ),
-        children: [
-          _buildSettingItem(
-            context: context,
-            icon: Icons.api,
-            title: '接口配置',
-            subtitle: '管理视频源接口',
-            onTap: () => Get.to(() => const SiteConfigPage()),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.folder_open,
-            title: '手动源管理',
-            subtitle: 't4 / py / dr2 / dr3 / cat / xbpq / xyq / html 本地源',
-            onTap: () => Get.toNamed(AppPages.manualSource),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.live_tv,
-            title: '直播配置',
-            subtitle: '管理直播源配置（TVBox格式）',
-            onTap: () => Get.to(() => const LiveConfigPage()),
-          ),
-          const SizedBox(height: 8),
-          if (Platform.isWindows || Platform.isAndroid) ...[
-            _buildSettingItem(
-              context: context,
-              icon: Icons.extension_outlined,
-              title: '插件中心',
-              subtitle: '市场 / 插件 / 服务管理',
-              onTap: () => Get.toNamed(AppPages.pluginCenter),
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (Platform.isWindows || Platform.isAndroid) ...[
-            _buildSettingItem(
-              context: context,
-              icon: Icons.code,
-              title: 'Python 爬虫源',
-              subtitle: '管理本地 py 源文件',
-              onTap: () => Get.toNamed(AppPages.pySource),
-            ),
-            const SizedBox(height: 8),
-          ],
-          if (Platform.isWindows || Platform.isAndroid) ...[
-            _buildSettingItem(
-              context: context,
-              icon: Icons.terminal,
-              title: 'PHP-T4 本地服务',
-              subtitle: '管理 PHP-T4 源文件并启动本地服务',
-              onTap: () => Get.toNamed(AppPages.phpT4),
-            ),
-            const SizedBox(height: 8),
-          ],
-          _buildSettingItem(
-            context: context,
-            icon: Icons.video_settings_outlined,
-            title: '播放设置',
-            subtitle: '播放请求头策略、播放器行为',
-            onTap: () => Get.to(() => const PlaySettingPage()),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.tune_outlined,
-            title: '音视频设置',
-            subtitle: '硬解、缓冲大小/时长、自动同步',
-            onTap: () => Get.to(() => const AvSettingPage()),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.palette_outlined,
-            title: '外观设置',
-            subtitle: '主题模式、应用主题',
-            onTap: () => Get.to(() => const StyleSetting()),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.closed_caption_outlined,
-            title: '弹幕API配置',
-            subtitle: '管理LogVar弹幕服务器地址，自动匹配弹幕',
-            // onTap: () => Get.toNamed(AppPages.danmakuConfig),
-            onTap: () => Get.to(() => const DanmakuConfigPage()),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.color_lens_outlined,
-            title: '弹幕颜色设置',
-            subtitle: '管理随机彩色 / 渐变基色的取色盘',
-            onTap: () => Get.toNamed(AppPages.danmakuColor),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.subtitles_outlined,
-            title: '字幕网站',
-            subtitle: '配置 SubHD、射手网、OpenSubtitles 字幕源',
-            onTap: () => Get.toNamed(AppPages.subtitleSite),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.movie_creation_outlined,
-            title: 'TMDB 配置',
-            subtitle: '配置 TMDB API 访问与代理',
-            onTap: () => Get.to(() => const TmdbConfigPage()),
-          ),
-          const SizedBox(height: 8),
-          if (Platform.isAndroid) ...[
-            _buildSettingItem(
-              context: context,
-              icon: Icons.smart_toy_outlined,
-              title: 'AI 助手',
-              subtitle: '配置模型接口，打开 AI 对话界面',
-              onTap: () => Get.toNamed(AppPages.aiConfig),
-            ),
-            const SizedBox(height: 8),
-          ],
-          _buildSettingItem(
-            context: context,
-            icon: Icons.more_horiz,
-            title: '其它设置',
-            subtitle: '高级功能与调试选项',
-            onTap: () => Get.to(() => const ExtraSettingPage()),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.cloud_sync_outlined,
-            title: 'WebDAV 设置',
-            subtitle: '备份/恢复设置到 WebDAV 服务器',
-            onTap: () => Get.toNamed(AppPages.webdav),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.folder_special_outlined,
-            title: '缓存管理',
-            subtitle: '查看和管理已缓存的视频',
-            onTap: () => Get.toNamed(AppPages.cacheManager),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.storage_rounded,
-            title: '存储空间与下载目录',
-            subtitle: '查看离线缓存占用并迁移下载保存位置',
-            onTap: () => Get.toNamed(AppPages.storageManagement),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.wifi,
-            title: 'WiFi 互传',
-            subtitle: '通过 WiFi 传输文件到本机',
-            onTap: () => Get.toNamed('/transfer'),
-          ),
-          const SizedBox(height: 8),
-          // _buildSettingItem(
-          //   context: context,
-          //   icon: Icons.delete_outline,
-          //   title: '清除缓存',
-          //   subtitle: '清理本地临时文件',
-          //   onTap: () {
-          //     SmartDialog.showToast('缓存已清除');
-          //   },
-          // ),
-          // const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.description_outlined,
-            title: '免责声明',
-            subtitle: '使用前请阅读完整条款',
-            onTap: () => Get.toNamed(AppPages.disclaimer),
-          ),
-          const SizedBox(height: 8),
-          _buildSettingItem(
-            context: context,
-            icon: Icons.info_outline,
-            title: '关于',
-            subtitle: '应用版本信息与调试日志',
-            onTap: () => Get.toNamed(AppPages.about), // 跳转到关于页面
-          ),
-        ],
       ),
     );
   }

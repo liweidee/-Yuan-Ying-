@@ -1,9 +1,8 @@
 // lib/modules/live/widgets/live_group_list.dart
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:yuanying/core/theme/style.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/modules/live/controllers/live_controller.dart';
-import 'package:yuanying/modules/main/controllers/main_controller.dart';
 
 class LiveGroupList extends StatelessWidget {
   final double width;
@@ -26,13 +25,7 @@ class LiveGroupList extends StatelessWidget {
           : colorScheme.surfaceContainerHighest.withOpacity(0.3),
       child: Obx(() {
         final controller = Get.find<LiveController>(tag: 'live');
-        final mainController = Get.isRegistered<MainController>()
-            ? Get.find<MainController>()
-            : null;
-        final bottomContentInset = mainController?.bottomContentInset ?? 0.0;
-        final occupiedBottomInset = bottomContentInset > 0
-            ? bottomContentInset
-            : MediaQuery.paddingOf(context).bottom;
+        final bottomPadding = MainBottomBarInsets.contentPadding(context);
         if (controller.groups.isEmpty) {
           return Center(
             child: Text(
@@ -44,7 +37,7 @@ class LiveGroupList extends StatelessWidget {
         return ListView.builder(
           padding: EdgeInsets.only(
             top: 6,
-            bottom: occupiedBottomInset + Style.bottomContentSpacing,
+            bottom: bottomPadding,
           ),
           itemCount: controller.groups.length,
           itemBuilder: (context, index) {
@@ -108,8 +101,9 @@ class _GroupItem extends StatelessWidget {
                     group,
                     style: TextStyle(
                       fontSize: isDesktop ? 13 : 12,
-                      fontWeight:
-                          isSelected ? FontWeight.w600 : FontWeight.w400,
+                      fontWeight: isSelected
+                          ? FontWeight.w600
+                          : FontWeight.w400,
                       color: isSelected
                           ? colorScheme.primary
                           : colorScheme.onSurface,

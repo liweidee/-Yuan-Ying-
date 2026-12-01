@@ -6,14 +6,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
-import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/download/models/cache_entry.dart';
 import 'package:yuanying/modules/download/services/cache_service.dart';
 import 'package:yuanying/modules/download/widgets/cache_item.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
-import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/services/magnet/magnet_cache_manager.dart';
 import 'package:yuanying/services/magnet/magnet_models.dart';
 import 'package:yuanying/services/magnet/magnet_plugin_service.dart';
@@ -48,10 +47,12 @@ class _CacheManagerPageState extends State<CacheManagerPage> {
     if (_keyword.isEmpty) return src;
     final k = _keyword.toLowerCase();
     return src
-        .where((e) =>
-            e.vodName.toLowerCase().contains(k) ||
-            e.episodeName.toLowerCase().contains(k) ||
-            e.displayTitle.toLowerCase().contains(k))
+        .where(
+          (e) =>
+              e.vodName.toLowerCase().contains(k) ||
+              e.episodeName.toLowerCase().contains(k) ||
+              e.displayTitle.toLowerCase().contains(k),
+        )
         .toList();
   }
 
@@ -94,18 +95,7 @@ class _CacheManagerPageState extends State<CacheManagerPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Obx(() {
-      final isMainTab = ModalRoute.of(context)?.settings.name == AppPages.initial;
-      final mainController = Get.isRegistered<MainController>()
-          ? Get.find<MainController>()
-          : null;
-      final bottomContentInset = isMainTab
-          ? (mainController?.bottomContentInset ?? 0.0)
-          : 0.0;
-      final occupiedBottomInset = bottomContentInset > 0
-          ? bottomContentInset
-          : MediaQuery.paddingOf(context).bottom;
-      final contentBottomPadding =
-          occupiedBottomInset + Style.bottomContentSpacing;
+      final contentBottomPadding = MainBottomBarInsets.contentPadding(context);
       final all = _service.entries;
       final migrating = _service.isMigrating.value;
       final downloading = _filter(
@@ -127,7 +117,9 @@ class _CacheManagerPageState extends State<CacheManagerPage> {
           }
         },
         child: Scaffold(
-          backgroundColor: SettingPref.bgActive ? Colors.transparent : theme.colorScheme.surface,
+          backgroundColor: SettingPref.bgActive
+              ? Colors.transparent
+              : theme.colorScheme.surface,
           appBar: _buildAppBar(downloading, completed),
           body: CustomScrollView(
             slivers: [
@@ -312,8 +304,7 @@ class _CacheManagerPageState extends State<CacheManagerPage> {
         IconButton(
           tooltip: '清空普通下载缓存',
           icon: const Icon(Icons.delete_sweep_outlined),
-          onPressed:
-              _service.entries.isEmpty || _service.isMigrating.value
+          onPressed: _service.entries.isEmpty || _service.isMigrating.value
               ? null
               : _clearAll,
         ),

@@ -201,6 +201,29 @@ class _AlistMainShellState extends State<AlistMainShell> {
           }).toList(),
         );
 
+        final minimalNavigationBar = NavigationBar(
+          height: 48,
+          elevation: 0,
+          selectedIndex: _selectedIndex.value,
+          onDestinationSelected: (index) => _selectedIndex.value = index,
+          indicatorColor:
+              colorScheme.primaryContainer.withValues(alpha: 0.5),
+          labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
+          overlayColor: WidgetStateProperty.all(Colors.transparent),
+          destinations: alistNavigationBars.map((item) {
+            return NavigationDestination(
+              tooltip: item.label,
+              icon: Icon(item.icon, size: 24, color: colorScheme.outline),
+              selectedIcon: Icon(
+                item.selectedIcon,
+                size: 24,
+                color: colorScheme.primary,
+              ),
+              label: item.label,
+            );
+          }).toList(),
+        );
+
         // 4. 根据样式选择
         Widget bottomBar;
         switch (style) {
@@ -230,8 +253,10 @@ class _AlistMainShellState extends State<AlistMainShell> {
             );
             break;
           case NavigationBarStyle.capsule:
-          default:
             bottomBar = capsuleNavigationBar;
+            break;
+          case NavigationBarStyle.minimal:
+            bottomBar = minimalNavigationBar;
             break;
         }
 

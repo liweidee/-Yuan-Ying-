@@ -8,8 +8,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
-import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/http/browser_ua.dart';
 import 'package:yuanying/main.dart' show webViewEnvironment;
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
@@ -1035,19 +1035,10 @@ class _WebTabPageState extends State<WebTabPage>
         final showFab = full || hasCloud || hasSniffed;
 
         final bottomAvoid = _getBottomAvoidHeight(context);
-        final mainController = Get.isRegistered<MainController>()
-            ? Get.find<MainController>()
-            : null;
         final webContentBottomInset = full
             ? 0.0
-            : (mainController?.bottomContentInset ?? 0.0);
-        final occupiedBottomInset = webContentBottomInset > 0
-            ? webContentBottomInset
-            : MediaQuery.paddingOf(context).bottom;
-        final webContentBottomPadding = full
-            ? 0.0
-            : occupiedBottomInset + Style.bottomContentSpacing;
-        _syncWebContentBottomInset(webContentBottomPadding);
+            : MainBottomBarInsets.of(context);
+        _syncWebContentBottomInset(webContentBottomInset);
 
         return Scaffold(
           backgroundColor: SettingPref.bgActive
