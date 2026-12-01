@@ -10,8 +10,8 @@ abstract final class MainBottomBarInsets {
 
   /// 内容需要避开的底部区域高度。
   ///
-  /// 悬浮底栏按覆盖式设计不占用内容高度；桌面端和独立路由只避让
-  /// 系统底部安全区。
+  /// 二级路由的 Scaffold 已经扣除系统底部安全区，因此这里返回 0；
+  /// 主 Tab 在 extendBody 下才需要读取实际底栏高度。
   static double of(BuildContext context) {
     final mainController = Get.isRegistered<MainController>()
         ? Get.find<MainController>()
@@ -21,7 +21,7 @@ abstract final class MainBottomBarInsets {
     if (mainController == null ||
         !isMainRoute ||
         !mainController.useBottomNav.value) {
-      return MediaQuery.paddingOf(context).bottom;
+      return 0.0;
     }
 
     final _ = mainController.navStyleVersion.value;
@@ -33,9 +33,20 @@ abstract final class MainBottomBarInsets {
 
   /// 原生滚动内容的标准化尾部 padding。
   ///
-  /// 悬浮底栏不占用内容高度，但原生页面仍保留统一呼吸空间；Web 页面
-  /// 不使用该方法，只预留 [of] 返回的实际遮挡高度。
+  /// 二级/三级路由的 Scaffold 已处理系统安全区和固定底栏，因此不再增加
+  /// 页面级底部留白。只有主 Tab 才增加统一呼吸空间；Web 页面不使用该
+  /// 方法，只预留 [of] 返回的实际遮挡高度。
   static double contentPadding(BuildContext context) {
+    final mainController = Get.isRegistered<MainController>()
+        ? Get.find<MainController>()
+        : null;
+    final isMainRoute = ModalRoute.of(context)?.settings.name == _mainRouteName;
+    if (mainController == null ||
+        !isMainRoute ||
+        !mainController.useBottomNav.value) {
+      return 0.0;
+    }
+
     return of(context) + Style.bottomContentSpacing;
   }
 }
