@@ -66,7 +66,9 @@ dependencies:
       path: packages/chat_bottom_container
       ref: dev
   collection: ^1.19.1
-  connectivity_plus: ^7.1.2
+  # 7.1.0+ 依赖 NWPath.isUltraConstrained，当前 macOS CI SDK 不提供该成员；
+  # 项目只需要 Wi-Fi 连通性检测，固定 7.0.0 保持兼容。
+  connectivity_plus: 7.0.0
   cookie_jar: ^4.0.8
   crypto: ^3.0.6
   desktop_webview_window:

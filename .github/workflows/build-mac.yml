@@ -12,9 +12,17 @@ jobs:
         include:
           - arch: x64
             runner: macos-15-intel
+            xcode_arch: x86_64
+            xcode_excluded_arch: arm64
           - arch: arm64
             runner: macos-26
+            xcode_arch: arm64
+            xcode_excluded_arch: x86_64
     runs-on: ${{ matrix.runner }}
+    env:
+      FLUTTER_XCODE_ARCHS: ${{ matrix.xcode_arch }}
+      FLUTTER_XCODE_EXCLUDED_ARCHS: ${{ matrix.xcode_excluded_arch }}
+      FLUTTER_XCODE_ONLY_ACTIVE_ARCH: "YES"
 
     steps:
       - name: Checkout code
