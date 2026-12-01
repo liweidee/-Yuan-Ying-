@@ -33,9 +33,9 @@ abstract final class MainBottomBarInsets {
 
   /// 原生滚动内容的标准化尾部 padding。
   ///
-  /// 二级/三级路由的 Scaffold 已处理系统安全区和固定底栏，因此不再增加
-  /// 页面级底部留白。只有主 Tab 才增加统一呼吸空间；Web 页面不使用该
-  /// 方法，只预留 [of] 返回的实际遮挡高度。
+  /// 二级/三级路由使用与播放设置一致的 [Style.safeSpace] 底部间距；
+  /// 主 Tab 在此基础上再避让实际底栏高度。Web 页面不使用该方法，只预留
+  /// [of] 返回的实际遮挡高度。
   static double contentPadding(BuildContext context) {
     final mainController = Get.isRegistered<MainController>()
         ? Get.find<MainController>()
@@ -44,7 +44,7 @@ abstract final class MainBottomBarInsets {
     if (mainController == null ||
         !isMainRoute ||
         !mainController.useBottomNav.value) {
-      return 0.0;
+      return Style.safeSpace;
     }
 
     return of(context) + Style.bottomContentSpacing;

@@ -13,6 +13,7 @@ import 'package:yuanying/modules/plugin_center/controllers/plugin_center_control
 import 'package:yuanying/modules/plugin_center/models/installed_plugin.dart';
 import 'package:yuanying/modules/plugin_center/models/service_config.dart';
 import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
+import 'package:yuanying/modules/plugin_center/services/plugin_platform.dart';
 import 'package:yuanying/modules/plugin_center/services/service_manager.dart';
 import 'package:yuanying/modules/plugin_center/widgets/service_log_sheet.dart';
 import 'package:yuanying/modules/webview/views/webview_page.dart';
@@ -898,7 +899,7 @@ Future<void> stopBinaryService(
 
 /// 解析可执行文件
 ///
-/// 优先读 plugin.json.binaries.{android|win32}（唯一权威来源）；
+/// 优先读 plugin.json.binaries.{当前平台}（唯一权威来源）；
 /// 缺失或声明的文件不存在时，按 plugin.id 常见命名兜底。
 String? _findBinary(InstalledPlugin plugin) {
   final pluginJson = File(p.join(plugin.installPath, 'plugin.json'));
@@ -906,7 +907,7 @@ String? _findBinary(InstalledPlugin plugin) {
     try {
       final j = jsonDecode(pluginJson.readAsStringSync()) as Map;
       final binaries = j['binaries'];
-      final key = Platform.isWindows ? 'win32' : 'android';
+      final key = PluginPlatform.key;
       if (binaries is Map && binaries[key] is String) {
         final rel = binaries[key] as String;
         final candidates = [

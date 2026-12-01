@@ -25,6 +25,7 @@ import 'package:yuanying/modules/plugin_center/models/service_config.dart';
 import 'package:yuanying/modules/plugin_center/services/live_source_manager.dart';
 import 'package:yuanying/modules/plugin_center/services/market_manager.dart';
 import 'package:yuanying/modules/plugin_center/services/plugin_paths.dart';
+import 'package:yuanying/modules/plugin_center/services/plugin_platform.dart';
 import 'package:yuanying/modules/plugin_center/services/resource_install_transaction.dart';
 import 'package:yuanying/modules/plugin_center/services/server_package_resolver.dart';
 import 'package:yuanying/modules/plugin_center/services/service_manager.dart';
@@ -300,7 +301,7 @@ class InstallManager {
         debugPrint('[InstallManager] shutdown py worker failed: $e');
       }
     }
-    if (runtimeId == 'nodejs-win' || runtimeId == 'nodejs') {
+    if (PluginPlatform.isNodeRuntime(runtimeId)) {
       try {
         await NodeJSService.instance.stopForPluginDisabled();
       } catch (e) {
@@ -992,7 +993,7 @@ class InstallManager {
               changelog: entry.changelog,
               icon: _resolvedIcon(entry),
               extras: {
-                'platform': Platform.isWindows ? 'win32' : 'android',
+                'platform': PluginPlatform.key,
                 'installMode': 'import',
                 if (kind.isNotEmpty) 'kind': kind,
               },
@@ -1027,7 +1028,7 @@ class InstallManager {
       changelog: entry.changelog,
       icon: _resolvedIcon(entry),
       extras: {
-        'platform': Platform.isWindows ? 'win32' : 'android',
+        'platform': PluginPlatform.key,
       },
     );
     try {
@@ -1051,7 +1052,7 @@ class InstallManager {
     emit(InstallStage.done);
   }
 
-  /// 按入口文件推断运行时（Windows / Android 分别映射到带/不带 `-win` 后缀的 id）。
+  /// 按入口文件推断运行时（Windows 使用 `-win`，其他平台使用当前平台插件）。
   /// 供 `_createServiceFromManifest` 与 `ImportPackageDialog` 共用，
   /// 消除两处硬编码不一致（原来 Android 上手动导入 server 包会错误指向 `*-win`）。
   static String resolveRuntimeForEntryFile(
@@ -1059,7 +1060,7 @@ class InstallManager {
     required bool isWindows,
   }) {
     if (entryFile.endsWith('.js')) {
-      return isWindows ? 'nodejs-win' : 'nodejs';
+      return isWindows ? 'nodejs-win' : PluginPlatform.nodeRuntimePluginId;
     }
     if (entryFile.endsWith('.php')) {
       return isWindows ? 'php-win' : 'php';
@@ -1067,7 +1068,7 @@ class InstallManager {
     if (entryFile.endsWith('.py')) {
       return isWindows ? 'python-win' : 'python';
     }
-    return isWindows ? 'nodejs-win' : 'nodejs';
+    return isWindows ? 'nodejs-win' : PluginPlatform.nodeRuntimePluginId;
   }
 
   /// type=apk：下载 APK → 读 assets/plugin.json 分流
@@ -1462,13 +1463,9 @@ class InstallManager {
     required InstallCancelToken cancelToken,
     required void Function() onRegistering,
   }) async {
-    final platformKey = Platform.isWindows
-        ? 'win32'
-        : Platform.isAndroid
-        ? 'android'
-        : '';
+    final platformKey = PluginPlatform.key;
     if (platformKey.isEmpty) {
-      throw Exception('format:2 仅支持 Android / Windows');
+      throw Exception('format:2 不支持当前平台');
     }
 
     final platforms = _format2StringList(manifest['platforms']);
@@ -1920,7 +1917,7 @@ class InstallManager {
 
     // Node.js 运行时卸载：先杀掉 NodeJSService 的猫影视外部进程。
     // Windows 下可释放 node.exe 文件占用；Android 同时解除前台保活。
-    if (plugin.id == 'nodejs-win' || plugin.id == 'nodejs') {
+    if (PluginPlatform.isNodeRuntime(plugin.id)) {
       try {
         await NodeJSService.instance.stopForPluginDisabled();
         await Future.delayed(const Duration(milliseconds: 500));

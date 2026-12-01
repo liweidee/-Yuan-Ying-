@@ -35,7 +35,7 @@ class TmdbConfigPage extends StatelessWidget {
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          0,
+          Style.safeSpace,
         ),
         children: [
           _buildGlobalSwitch(context, theme, controller),

@@ -10,6 +10,7 @@ import 'package:yuanying/modules/plugin_center/models/market_entry.dart';
 import 'package:yuanying/modules/plugin_center/models/market_source.dart';
 import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
 import 'package:yuanying/modules/plugin_center/services/market_manager.dart';
+import 'package:yuanying/modules/plugin_center/services/plugin_platform.dart';
 import 'package:yuanying/modules/plugin_center/services/runtime_plugin_release.dart';
 import 'package:yuanying/modules/plugin_center/models/service_config.dart';
 import 'package:yuanying/modules/plugin_center/services/service_manager.dart';
@@ -222,7 +223,7 @@ class PluginCenterController extends GetxController {
       }
       final plat = p.extras['platform'];
       if (plat is String && plat.isNotEmpty) {
-        final current = Platform.isWindows ? 'win32' : 'android';
+        final current = PluginPlatform.key;
         if (plat != current) return false;
       }
       if (query.isNotEmpty) {
@@ -240,7 +241,7 @@ class PluginCenterController extends GetxController {
       // ===== 禁用 Node.js 运行时插件时主动停 Node 进程 =====
       // 猫影视的 Node 进程由 NodeJSService 自己 spawn，不在 ServiceManager
       // 管理下，必须单独处理（Windows 与 Android 插件模式均适用）。
-      if (id == 'nodejs-win' || id == 'nodejs') {
+      if (PluginPlatform.isNodeRuntime(id)) {
         try {
           await NodeJSService.instance.stopForPluginDisabled();
         } catch (e) {

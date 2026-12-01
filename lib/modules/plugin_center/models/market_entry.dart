@@ -2,6 +2,8 @@
 import 'dart:ffi' show Abi;
 import 'dart:io' show Platform;
 
+import 'package:yuanying/modules/plugin_center/services/plugin_platform.dart';
+
 /// 市场索引条目
 /// 对应 dsplayer-plugin 仓库 market.json 的 plugins[] 每一项
 class MarketEntry {
@@ -40,7 +42,7 @@ class MarketEntry {
   /// type=apk 专属：应用包名
   final String? pkg;
 
-  /// 平台词表：android / win32
+  /// 平台词表：android / win32 / macos-arm64 / macos-x64
   final List<String> platforms;
 
   /// CPU 架构；缺省 = ["arm64-v8a"]
@@ -140,12 +142,8 @@ class MarketEntry {
   /// 是否支持 Windows 端
   bool get supportsWindows => platforms.contains('win32');
 
-  /// 是否支持当前平台（Windows / Android）
-  bool get supportsCurrentPlatform {
-    if (Platform.isWindows) return platforms.contains('win32');
-    if (Platform.isAndroid) return platforms.contains('android');
-    return false;
-  }
+  /// 是否支持当前平台和架构。
+  bool get supportsCurrentPlatform => PluginPlatform.supports(platforms);
 
   /// 当前宿主进程 ABI 是否匹配
   ///

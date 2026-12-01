@@ -14,6 +14,8 @@ abstract final class RuntimePluginRelease {
   static const Set<String> _runtimeIds = {
     'nodejs',
     'nodejs-win',
+    'nodejs-macos-arm64',
+    'nodejs-macos-x64',
     'python',
     'python-win',
     'qjs',

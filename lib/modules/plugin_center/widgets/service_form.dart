@@ -49,6 +49,8 @@ Future<void> showServiceForm(
 const _knownRuntimes = <String>[
   'nodejs',
   'nodejs-win',
+  'nodejs-macos-arm64',
+  'nodejs-macos-x64',
   'php',
   'php-win',
   'python',
@@ -60,6 +62,8 @@ const _customRuntimeKey = 'custom';
 const _runtimeArgTemplates = <String, String>{
   'nodejs': 'index.js',
   'nodejs-win': 'index.js',
+  'nodejs-macos-arm64': 'index.js',
+  'nodejs-macos-x64': 'index.js',
   'php': '-S 0.0.0.0:{port} -t {cwd}',
   'php-win': '-S 0.0.0.0:{port} -t {cwd}',
   'python': 'app.py',
@@ -71,6 +75,8 @@ const _runtimeArgTemplates = <String, String>{
 const _runtimeHints = <String, String>{
   'nodejs': 'Node.js 模板：index.js，或 --port <端口> index.js',
   'nodejs-win': 'Node.js 模板：index.js，或 --port <端口> index.js',
+  'nodejs-macos-arm64': 'Node.js 模板：index.js，或 --port <端口> index.js',
+  'nodejs-macos-x64': 'Node.js 模板：index.js，或 --port <端口> index.js',
   'php': 'PHP 模板：-S 0.0.0.0:<端口> -t <工作目录>',
   'php-win': 'PHP 模板：-S 0.0.0.0:<端口> -t <工作目录>',
   'python': 'Python 模板：app.py，或 -m flask run --port <端口>',
@@ -86,6 +92,10 @@ String _runtimeLabel(String id) {
       return 'Node.js 运行时';
     case 'nodejs-win':
       return 'Node.js 运行时（Windows）';
+    case 'nodejs-macos-arm64':
+      return 'Node.js 运行时（macOS ARM64）';
+    case 'nodejs-macos-x64':
+      return 'Node.js 运行时（macOS Intel）';
     case 'php':
       return 'PHP 运行时';
     case 'php-win':
@@ -500,6 +510,8 @@ class _ServiceFormDialogState extends State<_ServiceFormDialog> {
     '__sdcard__',
     '__pkg__',
     '__plugin:nodejs-win__',
+    '__plugin:nodejs-macos-arm64__',
+    '__plugin:nodejs-macos-x64__',
     '__plugin:php-win__',
     '__plugin:python-win__',
     '__plugin:mediaProxy-win__',

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
 
@@ -56,7 +57,12 @@ class _SubtitleSitePageState extends State<SubtitleSitePage> {
       // backgroundColor: Colors.transparent,
       appBar: AppBar(title: const Text('字幕网站')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 100),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          MainBottomBarInsets.contentPadding(context),
+        ),
         children: [
           Padding(
             padding: const EdgeInsets.only(left: 4, bottom: 12),

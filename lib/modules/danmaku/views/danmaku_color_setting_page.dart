@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/danmaku/models/danmaku_color_palette.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
@@ -273,7 +274,12 @@ class _DanmakuColorSettingPageState extends State<DanmakuColorSettingPage> {
                 );
               }
               return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 100),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  4,
+                  16,
+                  MainBottomBarInsets.contentPadding(context),
+                ),
                 itemCount: _current.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 2),
                 itemBuilder: (context, index) =>

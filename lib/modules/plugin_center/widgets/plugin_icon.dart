@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/plugin_center/services/plugin_paths.dart';
+import 'package:yuanying/modules/plugin_center/services/plugin_platform.dart';
 
 class PluginIcon extends StatelessWidget {
   final String id;
@@ -77,9 +78,10 @@ class PluginIcon extends StatelessWidget {
   }
 
   IconData _iconForPlugin(String id) {
+    if (PluginPlatform.isNodeRuntime(id)) {
+      return Icons.javascript;
+    }
     switch (id) {
-      case 'nodejs-win':
-        return Icons.javascript;
       case 'php-win':
         return Icons.code;
       case 'python-win':

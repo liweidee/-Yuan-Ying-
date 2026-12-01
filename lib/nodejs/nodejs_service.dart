@@ -12,6 +12,8 @@ import 'package:yuanying/services/catvod_log_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
 import 'package:yuanying/modules/plugin_center/services/plugin_paths.dart';
+import 'package:yuanying/modules/plugin_center/services/plugin_platform.dart';
+import 'package:yuanying/modules/plugin_center/services/runtime_executable_resolver.dart';
 import 'package:yuanying/modules/sandbox/services/service_host_bridge.dart';
 import 'package:yuanying/utils/business_exception.dart';
 
@@ -77,11 +79,11 @@ srv.start(cfg.default || cfg).catch((e) => {
   Process? _nodeProcess;
   HttpServer? _localNotifyServer;
 
-  /// Windows 和 Android 使用插件中心的 Node CLI；iOS 仍走原生桥接。
-  bool get _usesExternalNodeRuntime => Platform.isWindows || Platform.isAndroid;
+  /// Windows、Android、macOS 使用插件中心的 Node CLI；iOS 仍走原生桥接。
+  bool get _usesExternalNodeRuntime =>
+      Platform.isWindows || Platform.isAndroid || Platform.isMacOS;
 
-  String get _nodeRuntimePluginId =>
-      Platform.isWindows ? 'nodejs-win' : 'nodejs';
+  String get _nodeRuntimePluginId => PluginPlatform.nodeRuntimePluginId;
 
   /// 检查当前平台 Node.js 运行时插件是否可用。
   ///
@@ -174,9 +176,43 @@ srv.start(cfg.default || cfg).catch((e) => {
     return null;
   }
 
+  Future<String?> _resolveMacNodeExecutable() async {
+    final reg = InstallManager.instance.findInstalled(_nodeRuntimePluginId);
+    if (reg == null || !reg.enabled) return null;
+
+    final pluginJson = File(p.join(reg.installPath, 'plugin.json'));
+    if (pluginJson.existsSync()) {
+      try {
+        final json = jsonDecode(await pluginJson.readAsString());
+        if (json is Map) {
+          final binaries = json['binaries'];
+          if (binaries is Map) {
+            final rel = binaries[PluginPlatform.key]?.toString();
+            if (rel != null && rel.isNotEmpty) {
+              final executable = RuntimeExecutableResolver.find(
+                installPath: reg.installPath,
+                declaredPath: rel,
+              );
+              if (executable != null) {
+                await PluginPaths.preparePosixExecutable(executable);
+                final npm = File(p.join(p.dirname(executable), 'npm'));
+                if (npm.existsSync()) {
+                  await PluginPaths.preparePosixExecutable(npm.path);
+                }
+                return executable;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    return null;
+  }
+
   Future<String?> _resolveNodeExecutable() async {
     if (Platform.isWindows) return _resolveNodeExePath();
     if (Platform.isAndroid) return _resolveAndroidNodeExecutable();
+    if (Platform.isMacOS) return _resolveMacNodeExecutable();
     return null;
   }
 
@@ -1084,6 +1120,12 @@ srv.start(cfg.default || cfg).catch((e) => {
       'PORT': '$spiderPort',
       'DEV_HTTP_PORT': '$spiderPort',
     };
+    final inheritedPath = environment['PATH'];
+    final pathSeparator = Platform.isWindows ? ';' : ':';
+    environment['PATH'] = [
+      p.dirname(nodeExePath),
+      if (inheritedPath != null && inheritedPath.isNotEmpty) inheritedPath,
+    ].join(pathSeparator);
     if (Platform.isAndroid) {
       final plugin = InstallManager.instance.findInstalled('nodejs');
       final supportDir = await getApplicationSupportDirectory();

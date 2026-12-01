@@ -19,6 +19,7 @@ import 'package:yuanying/modules/plugin_center/models/service_config.dart';
 import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
 import 'package:yuanying/modules/plugin_center/services/live_source_manager.dart';
 import 'package:yuanying/modules/plugin_center/services/plugin_paths.dart';
+import 'package:yuanying/modules/plugin_center/services/plugin_platform.dart';
 import 'package:yuanying/modules/plugin_center/services/resource_install_transaction.dart';
 import 'package:yuanying/modules/plugin_center/services/runtime_plugin_release.dart';
 import 'package:yuanying/modules/plugin_center/services/server_package_resolver.dart';
@@ -505,8 +506,8 @@ class _ImportPackageDialogState extends State<_ImportPackageDialog> {
     PluginPaths.ensureSafePathSegment(version, '组件包版本');
     final binaries = j['binaries'];
     final runtime = j['runtime']?.toString() ?? '';
-    final binariesKey = Platform.isWindows ? 'win32' : 'android';
-    final platformLabel = Platform.isWindows ? 'Windows' : 'Android';
+    final binariesKey = PluginPlatform.key;
+    final platformLabel = PluginPlatform.label;
 
     if (binaries is! Map || !(binaries[binariesKey] is String)) {
       SmartDialog.showToast('该包不支持 $platformLabel 平台');
@@ -535,7 +536,7 @@ class _ImportPackageDialogState extends State<_ImportPackageDialog> {
       }
     }
     if (!found) {
-      final label = Platform.isWindows ? 'Windows' : 'Android';
+      final label = PluginPlatform.label;
       SmartDialog.showToast('该包缺少 $label 二进制文件：$rel');
       return;
     }

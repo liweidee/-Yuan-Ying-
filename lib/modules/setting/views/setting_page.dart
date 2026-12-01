@@ -60,7 +60,9 @@ class SettingPage extends StatelessWidget {
               onTap: () => Get.to(() => const LiveConfigPage()),
             ),
             const SizedBox(height: 8),
-            if (Platform.isWindows || Platform.isAndroid) ...[
+            if (Platform.isWindows ||
+                Platform.isAndroid ||
+                Platform.isMacOS) ...[
               _buildSettingItem(
                 context: context,
                 icon: Icons.extension_outlined,

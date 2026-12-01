@@ -6,7 +6,15 @@ on:
 
 jobs:
   build:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: macos-15-intel
+          - arch: arm64
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
 
     steps:
       - name: Checkout code
@@ -48,20 +56,35 @@ jobs:
           fi
           echo "✅ Found app: $APP_PATH"
 
-          # 2. 获取 .app 大小（单位 MB），并设定 DMG 大小（+100MB 余量）
+          # 2. 验证产物架构，防止在对应 runner 上误生成另一种架构
+          APP_EXE_NAME=$(/usr/libexec/PlistBuddy \
+            -c 'Print :CFBundleExecutable' \
+            "$APP_PATH/Contents/Info.plist")
+          APP_ARCHS=$(lipo -archs "$APP_PATH/Contents/MacOS/$APP_EXE_NAME")
+          case "${{ matrix.arch }}" in
+            x64) EXPECTED_ARCH="x86_64" ;;
+            arm64) EXPECTED_ARCH="arm64" ;;
+          esac
+          echo "App architectures: $APP_ARCHS"
+          if [ "$APP_ARCHS" != "$EXPECTED_ARCH" ]; then
+            echo "❌ Expected $EXPECTED_ARCH, got $APP_ARCHS"
+            exit 1
+          fi
+
+          # 3. 获取 .app 大小（单位 MB），并设定 DMG 大小（+100MB 余量）
           APP_SIZE=$(du -sm "$APP_PATH" | cut -f1)
           DMG_SIZE=$((APP_SIZE + 100))
           echo "App size: ${APP_SIZE}MB, DMG size: ${DMG_SIZE}MB"
 
-          # 3. 创建临时目录（纯英文路径）
+          # 4. 创建临时目录（纯英文路径）
           TEMP_DIR=$(mktemp -d)
           DMG_NAME="Yuanying.dmg"
           DMG_PATH="$TEMP_DIR/$DMG_NAME"
 
-          # 4. 创建空 DMG 文件（HFS+ 格式，卷标为英文）
+          # 5. 创建空 DMG 文件（HFS+ 格式，卷标为英文）
           hdiutil create -size "${DMG_SIZE}m" -fs HFS+ -volname "Yuanying" "$DMG_PATH"
 
-          # 5. 挂载 DMG（读写模式）
+          # 6. 挂载 DMG（读写模式）
           MOUNT_OUTPUT=$(hdiutil attach "$DMG_PATH" -readwrite)
           MOUNT_DIR=$(echo "$MOUNT_OUTPUT" | grep -E '/Volumes/' | tail -1 | awk '{print $NF}')
           if [ -z "$MOUNT_DIR" ]; then
@@ -70,17 +93,18 @@ jobs:
           fi
           echo "✅ Mounted at: $MOUNT_DIR"
 
-          # 6. 复制 .app 到挂载卷（保留原中文名）
+          # 7. 复制 .app 到挂载卷（保留原中文名）
           cp -R "$APP_PATH" "$MOUNT_DIR/"
 
-          # 7. 创建 Applications 快捷方式（方便拖拽安装）
+          # 8. 创建 Applications 快捷方式（方便拖拽安装）
           ln -s /Applications "$MOUNT_DIR/Applications"
 
-          # 8. 卸载 DMG
+          # 9. 卸载 DMG
           hdiutil detach "$MOUNT_DIR" -force
 
-          # 9. 将生成的 DMG 移动到当前工作目录，并重命名为带版本号的英文名
-          DMG_FILE="yuanying-macos-v${{ steps.version.outputs.display_version }}-r${{ steps.version.outputs.run_number }}.dmg"
+          # 10. 将生成的 DMG 移动到当前工作目录，并重命名为带版本号的英文名
+          mkdir -p artifacts/macos
+          DMG_FILE="artifacts/macos/yuanying-macos-${{ matrix.arch }}-v${{ steps.version.outputs.display_version }}-r${{ steps.version.outputs.run_number }}.dmg"
           mv "$DMG_PATH" "$DMG_FILE"
           echo "✅ DMG created: $DMG_FILE"
 
@@ -90,7 +114,33 @@ jobs:
       - name: Upload DMG
         uses: actions/upload-artifact@v4
         with:
-          archive: false
-          name: macos-dmg
-          path: yuanying-macos-*.dmg
+          name: macos-${{ matrix.arch }}-release
+          path: |
+            artifacts/macos/*.dmg
+          if-no-files-found: error
+          retention-days: 30
+
+  node-plugins:
+    name: macOS Node.js Plugins
+    runs-on: macos-26
+    env:
+      NODE_VERSION: "24.23.0"
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Package ARM64 and Intel Node.js plugins
+        run: |
+          bash .github/scripts/package_macos_node_plugins.sh "${NODE_VERSION}"
+
+      - name: Upload Node.js plugins
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-node-plugins
+          path: |
+            artifacts/macos-plugins/*.zip
+            artifacts/macos-plugins/*.md5
+            artifacts/macos-plugins/SHA256SUMS.txt
+            artifacts/macos-plugins/macos-node-plugins-market-fragment.json
+          if-no-files-found: error
           retention-days: 30

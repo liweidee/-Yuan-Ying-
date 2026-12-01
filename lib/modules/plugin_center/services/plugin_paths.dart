@@ -161,6 +161,23 @@ abstract final class PluginPaths {
     }
   }
 
+  /// macOS/Linux：ZIP 解压后显式恢复可执行权限。
+  static Future<String> preparePosixExecutable(String srcPath) async {
+    if (Platform.isWindows || Platform.isAndroid) return srcPath;
+    try {
+      final result = await Process.run('/bin/chmod', ['755', srcPath]);
+      if (result.exitCode != 0) {
+        debugPrint(
+          '[PluginPaths] preparePosixExecutable failed: '
+          '${result.stderr.toString().trim()}',
+        );
+      }
+    } catch (e) {
+      debugPrint('[PluginPaths] preparePosixExecutable failed: $e');
+    }
+    return srcPath;
+  }
+
   /// 将已准备好的 staging 目录替换到正式目录。
   ///
   /// 旧目录先改名为 backup，staging 成功就位后由调用方完成登记，

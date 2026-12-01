@@ -14,6 +14,7 @@ import 'package:yuanying/core/constants/plugin_storage_keys.dart';
 import 'package:yuanying/modules/plugin_center/models/service_config.dart';
 import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
 import 'package:yuanying/modules/plugin_center/services/plugin_paths.dart';
+import 'package:yuanying/modules/plugin_center/services/plugin_platform.dart';
 import 'package:yuanying/modules/plugin_center/services/runtime_executable_resolver.dart';
 import 'package:yuanying/modules/plugin_center/services/service_package_cleanup.dart';
 import 'package:yuanying/modules/plugin_center/services/port_cleaner.dart';
@@ -1218,6 +1219,9 @@ class ServiceManager {
     if (Platform.isAndroid) {
       return PluginPaths.prepareAndroidExecutable(raw);
     }
+    if (Platform.isMacOS || Platform.isLinux) {
+      return PluginPaths.preparePosixExecutable(raw);
+    }
     return raw;
   }
 
@@ -1283,7 +1287,7 @@ class ServiceManager {
         }
 
         final binaries = j['binaries'];
-        final binariesKey = Platform.isWindows ? 'win32' : 'android';
+        final binariesKey = PluginPlatform.key;
         if (binaries is Map && binaries[binariesKey] is String) {
           final rel = binaries[binariesKey] as String;
           return RuntimeExecutableResolver.find(

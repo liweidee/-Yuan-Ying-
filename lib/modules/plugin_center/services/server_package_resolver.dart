@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:yuanying/modules/plugin_center/models/market_entry.dart';
 import 'package:yuanying/modules/plugin_center/services/plugin_paths.dart';
+import 'package:yuanying/modules/plugin_center/services/plugin_platform.dart';
 
 class ServerPackagePlan {
   final String pluginId;
@@ -192,11 +193,11 @@ abstract final class ServerPackageResolver {
       return isWindows ? 'python-win' : 'python';
     }
     if (value == 'node' || value == 'nodejs' || value == 'nodejs-win') {
-      return isWindows ? 'nodejs-win' : 'nodejs';
+      return PluginPlatform.nodeRuntimePluginId;
     }
     if (entry.endsWith('.php')) return isWindows ? 'php-win' : 'php';
     if (entry.endsWith('.py')) return isWindows ? 'python-win' : 'python';
-    return isWindows ? 'nodejs-win' : 'nodejs';
+    return PluginPlatform.nodeRuntimePluginId;
   }
 
   static String? _normalizeCandidate(dynamic value) {

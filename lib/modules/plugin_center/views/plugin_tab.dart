@@ -14,6 +14,7 @@ import 'package:yuanying/modules/plugin_center/models/installed_plugin.dart';
 import 'package:yuanying/modules/plugin_center/models/market_entry.dart';
 import 'package:yuanying/modules/plugin_center/models/service_config.dart';
 import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
+import 'package:yuanying/modules/plugin_center/services/plugin_platform.dart';
 import 'package:yuanying/modules/plugin_center/services/service_manager.dart';
 import 'package:yuanying/modules/plugin_center/widgets/plugin_icon.dart';
 import 'package:yuanying/modules/plugin_center/widgets/python_deps_sheet.dart';
@@ -795,8 +796,7 @@ class _InstalledPluginCardState extends State<_InstalledPluginCard> {
         .where((s) => s.id != 'svc-local-php-t4')
         .toList();
     final specialDependencyNotices = <String>[
-      if (plugin.id == 'nodejs' || plugin.id == 'nodejs-win')
-        '猫影视配置使用的 Node 服务（若正在运行）',
+      if (PluginPlatform.isNodeRuntime(plugin.id)) '猫影视配置使用的 Node 服务（若正在运行）',
       if (plugin.id == 'php' || plugin.id == 'php-win') 'PHP-T4 本地服务（若正在运行）',
     ];
     final hasStoppedServices =
@@ -973,9 +973,20 @@ class _InstalledPluginCardState extends State<_InstalledPluginCard> {
       ),
     ];
 
+    if (PluginPlatform.isNodeRuntime(plugin.id)) {
+      actions.add(
+        _ActionBtn(
+          icon: Icons.dns_outlined,
+          label: '查看服务',
+          onTap: () => controller.jumpToServiceTabFiltered(
+            plugin.id,
+            _titleForPlugin(plugin.id),
+          ),
+        ),
+      );
+    }
+
     switch (plugin.id) {
-      case 'nodejs':
-      case 'nodejs-win':
       case 'php':
       case 'php-win':
         actions.add(
@@ -1416,6 +1427,12 @@ class _InstalledPluginCardState extends State<_InstalledPluginCard> {
   }
 
   String _titleForPlugin(String id) {
+    if (id == 'nodejs-macos-arm64') {
+      return 'Node.js 运行时（macOS ARM64）';
+    }
+    if (id == 'nodejs-macos-x64') {
+      return 'Node.js 运行时（macOS Intel）';
+    }
     switch (id) {
       case 'nodejs':
         return 'Node.js 运行时';

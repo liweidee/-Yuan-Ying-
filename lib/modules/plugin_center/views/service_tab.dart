@@ -15,6 +15,7 @@ import 'package:yuanying/modules/plugin_center/controllers/plugin_center_control
 import 'package:yuanying/modules/plugin_center/models/service_config.dart';
 import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
 import 'package:yuanying/modules/plugin_center/services/plugin_paths.dart';
+import 'package:yuanying/modules/plugin_center/services/plugin_platform.dart';
 import 'package:yuanying/modules/plugin_center/services/service_manager.dart';
 import 'package:yuanying/modules/plugin_center/widgets/service_form.dart';
 import 'package:yuanying/modules/plugin_center/widgets/service_import_export.dart';
@@ -288,7 +289,7 @@ class _ServiceTabState extends State<ServiceTab> {
               Navigator.pop(ctx);
               _createSample(
                 'drpys',
-                'nodejs-win',
+                PluginPlatform.nodeRuntimePluginId,
                 5757,
                 '--port 5757 index.js',
                 'drpys',
@@ -443,8 +444,7 @@ class _ServiceCard extends StatelessWidget {
                               final usesMediaProxyBackend =
                                   (config.runtime == 'mediaProxy' ||
                                       config.runtime == 'mediaProxy-win') &&
-                                  config.id ==
-                                      'svc-binary-${config.runtime}' &&
+                                  config.id == 'svc-binary-${config.runtime}' &&
                                   runtimePlugin?.enabled == true;
                               if (usesMediaProxyBackend) {
                                 await controller.restartMediaProxyIfNeeded(
@@ -673,11 +673,14 @@ class _ServiceCard extends StatelessWidget {
   }
 
   String _runtimeLabel(String runtime) {
+    if (PluginPlatform.isNodeRuntime(runtime)) {
+      return runtime == 'nodejs-win'
+          ? 'Node.js（Windows）'
+          : runtime.startsWith('nodejs-macos-')
+          ? 'Node.js（macOS）'
+          : 'Node.js';
+    }
     switch (runtime) {
-      case 'nodejs':
-        return 'Node.js';
-      case 'nodejs-win':
-        return 'Node.js（Windows）';
       case 'php':
         return 'PHP';
       case 'php-win':
