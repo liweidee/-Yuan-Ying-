@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/models/common/nav_bar_config.dart';
 
 /// 为自定义底栏页面提供内容安全区。
@@ -31,8 +32,10 @@ class BottomBarContentInsets extends StatelessWidget {
     EdgeInsets padding,
   ) {
     final bottomInset = of(context);
-    if (bottomInset <= 0) return padding;
-    return padding.copyWith(bottom: padding.bottom + bottomInset);
+    final contentSpacing = padding.bottom > Style.bottomContentSpacing
+        ? padding.bottom
+        : Style.bottomContentSpacing;
+    return padding.copyWith(bottom: contentSpacing + bottomInset);
   }
 
   @override

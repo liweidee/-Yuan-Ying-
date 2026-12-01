@@ -1,6 +1,7 @@
 // lib/modules/live/widgets/live_channel_list.dart
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/live/controllers/live_controller.dart';
 import 'package:yuanying/modules/live/models/live_channel.dart';
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
@@ -18,6 +19,9 @@ class LiveChannelList extends StatelessWidget {
           ? Get.find<MainController>()
           : null;
       final bottomContentInset = mainController?.bottomContentInset ?? 0.0;
+      final occupiedBottomInset = bottomContentInset > 0
+          ? bottomContentInset
+          : MediaQuery.paddingOf(context).bottom;
       final channels = controller.currentGroupChannels;
       if (channels.isEmpty) {
         return Center(
@@ -30,7 +34,7 @@ class LiveChannelList extends StatelessWidget {
       return ListView.builder(
         padding: EdgeInsets.only(
           top: 4,
-          bottom: 4 + bottomContentInset,
+          bottom: occupiedBottomInset + Style.bottomContentSpacing,
         ),
         itemCount: channels.length,
         itemBuilder: (context, index) {

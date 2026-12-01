@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/common/widgets/flutter/refresh_indicator.dart' as custom;
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/modules/local_file/controllers/local_file_controller.dart';
 import 'package:yuanying/modules/local_file/models/file_sort_type.dart';
@@ -187,9 +188,11 @@ class _LocalFilePageState extends State<LocalFilePage>
           ? Get.find<MainController>()
           : null;
       final bottomContentInset = mainController?.bottomContentInset ?? 0.0;
-      final contentBottomPadding = bottomContentInset > 0
-          ? 16 + bottomContentInset
-          : 100.0;
+      final occupiedBottomInset = bottomContentInset > 0
+          ? bottomContentInset
+          : MediaQuery.paddingOf(context).bottom;
+      final contentBottomPadding =
+          occupiedBottomInset + Style.bottomContentSpacing;
       // 顶部强制读取所有响应式变量
       // 避免条件分支导致 Obx 依赖丢失，从而视图切换失效
       final isFolderMode = controller.isFolderMode.value;

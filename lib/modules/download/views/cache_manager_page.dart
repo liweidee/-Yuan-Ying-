@@ -7,6 +7,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
 import 'package:yuanying/core/routes/app_pages.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/download/models/cache_entry.dart';
 import 'package:yuanying/modules/download/services/cache_service.dart';
 import 'package:yuanying/modules/download/widgets/cache_item.dart';
@@ -100,9 +101,11 @@ class _CacheManagerPageState extends State<CacheManagerPage> {
       final bottomContentInset = isMainTab
           ? (mainController?.bottomContentInset ?? 0.0)
           : 0.0;
-      final contentBottomPadding = bottomContentInset > 0
-          ? 16 + bottomContentInset
-          : 100.0;
+      final occupiedBottomInset = bottomContentInset > 0
+          ? bottomContentInset
+          : MediaQuery.paddingOf(context).bottom;
+      final contentBottomPadding =
+          occupiedBottomInset + Style.bottomContentSpacing;
       final all = _service.entries;
       final migrating = _service.isMigrating.value;
       final downloading = _filter(

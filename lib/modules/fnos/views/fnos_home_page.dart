@@ -348,7 +348,8 @@ class FnosHomePage extends StatelessWidget {
 
             SliverToBoxAdapter(
               child: SizedBox(
-                height: 20 + BottomBarContentInsets.of(context),
+                height: Style.bottomContentSpacing +
+                    BottomBarContentInsets.of(context),
               ),
             ),
           ],

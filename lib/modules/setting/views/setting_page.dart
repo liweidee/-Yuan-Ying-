@@ -20,6 +20,8 @@ class SettingPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.paddingOf(context).bottom;
+
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: AppBar(
@@ -31,7 +33,7 @@ class SettingPage extends StatelessWidget {
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          100,
+          bottomInset + Style.bottomContentSpacing,
         ),
         children: [
           _buildSettingItem(

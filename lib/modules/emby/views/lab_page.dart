@@ -25,7 +25,7 @@ class LabPage extends StatelessWidget {
           topInset + Style.safeSpace,
           Style.safeSpace,
           // 底部叠加安全区高度 + 呼吸间距
-          Style.safeSpace + bottomInset + 12,
+          bottomInset + Style.bottomContentSpacing,
         ),
         children: [
           // ===== 媒体服务器 =====

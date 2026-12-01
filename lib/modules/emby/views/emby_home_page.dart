@@ -542,7 +542,8 @@ class EmbyHomePage extends StatelessWidget {
           }).toList(),
           SliverToBoxAdapter(
             child: SizedBox(
-              height: 20 + BottomBarContentInsets.of(context),
+              height: Style.bottomContentSpacing +
+                  BottomBarContentInsets.of(context),
             ),
           ),
         ],
