@@ -43,11 +43,23 @@ class MainController extends GetxController {
 
   bool get needsCorrection => hideTopBar.value;
 
-  /// 主 Tab 内容需要避让的移动端底栏高度。
+  /// 非首页主 Tab 内容需要避让的移动端底栏高度。
   ///
-  /// 桌面端导航在左侧；全屏、自动隐藏或悬浮底栏不需要增加内容尾部间距。
+  /// 非首页底栏不参与滚动收齐，因此该值不能受 hideBottomBar 开关影响。
+  /// 桌面端导航在左侧；全屏或悬浮底栏不需要增加内容尾部间距。
   double get bottomContentInset {
     // 让读取该值的 Obx 同时跟随底栏样式变化。
+    final _ = navStyleVersion.value;
+    if (!useBottomNav.value ||
+        isWebFullscreen.value ||
+        currentNavBarStyle == NavigationBarStyle.floating) {
+      return 0.0;
+    }
+    return bottomBarHeight.value;
+  }
+
+  /// 首页底栏会随首页滚动收齐，继续沿用首页原有的开关判断。
+  double get homeBottomContentInset {
     final _ = navStyleVersion.value;
     if (!useBottomNav.value ||
         isWebFullscreen.value ||
@@ -57,8 +69,6 @@ class MainController extends GetxController {
     }
     return bottomBarHeight.value;
   }
-
-  double get homeBottomContentInset => bottomContentInset;
 
   // ============================================================
   // Web Tab 全屏状态（供 MainPage 隐藏/恢复导航栏）
@@ -203,6 +213,10 @@ class MainController extends GetxController {
     }
 
     selectedIndex.value = index;
+    // 收齐状态属于当前页面，切换 Tab 时恢复可见，避免首页状态带到
+    // 不参与滚动收齐的直播、Web、下载、文件等页面。
+    barOffset.value = 0.0;
+    showBottomBar.value = true;
 
     // 切换 Tab 时退出 Web 全屏
     //   放在 selectedIndex 之后，避免 WebTabPage 可见时顶栏闪烁。
@@ -223,10 +237,13 @@ class MainController extends GetxController {
   }
 
   void refreshHideBottomBar() {
-    hideBottomBar.value = SettingPref.hideBottomBar;
-    if (!hideBottomBar.value) {
-      barOffset.value = 0.0;
-    }
+    final next = SettingPref.hideBottomBar;
+    if (hideBottomBar.value == next) return;
+
+    hideBottomBar.value = next;
+    // 开启或关闭收齐都从可见状态开始，避免复用上一次的隐藏偏移。
+    barOffset.value = 0.0;
+    showBottomBar.value = true;
   }
 
   void refreshHideTopBar() {
