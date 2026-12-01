@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 
 import 'package:yuanying/common/assets.dart';
 import 'package:yuanying/core/theme/style.dart';
@@ -60,7 +61,10 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
             : rawType;
 
         return ListView(
-          padding: const EdgeInsets.only(top: 8, bottom: 80),
+          padding: EdgeInsets.only(
+            top: 8,
+            bottom: MainBottomBarInsets.contentPadding(context),
+          ),
           children: [
             // ==========================================
             // 1. 全局开关（唯一控制壁纸显隐的地方）

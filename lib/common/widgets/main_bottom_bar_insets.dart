@@ -32,18 +32,10 @@ abstract final class MainBottomBarInsets {
   }
 
   /// 原生滚动内容的标准化尾部 padding。
+  ///
+  /// 悬浮底栏不占用内容高度，但原生页面仍保留统一呼吸空间；Web 页面
+  /// 不使用该方法，只预留 [of] 返回的实际遮挡高度。
   static double contentPadding(BuildContext context) {
-    final mainController = Get.isRegistered<MainController>()
-        ? Get.find<MainController>()
-        : null;
-    final _ = mainController?.navStyleVersion.value;
-    final isFloatingMainBar =
-        mainController != null &&
-        ModalRoute.of(context)?.settings.name == _mainRouteName &&
-        mainController.useBottomNav.value &&
-        mainController.currentNavBarStyle == NavigationBarStyle.floating;
-    if (isFloatingMainBar) return 0.0;
-
     return of(context) + Style.bottomContentSpacing;
   }
 }

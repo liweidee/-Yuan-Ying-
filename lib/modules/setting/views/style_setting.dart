@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
@@ -77,7 +78,12 @@ class _StyleSettingState extends State<StyleSetting> {
         title: const Text('外观设置'),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(Style.safeSpace),
+        padding: EdgeInsets.fromLTRB(
+          Style.safeSpace,
+          Style.safeSpace,
+          Style.safeSpace,
+          MainBottomBarInsets.contentPadding(context),
+        ),
         children: [
           // ===== 原有功能：主题模式 =====
           _buildSettingItem(
@@ -293,9 +299,6 @@ class _StyleSettingState extends State<StyleSetting> {
             onChanged: _onDirectExitOnBackChanged,
           ),
           const SizedBox(height: 8),
-
-          // 底部留白
-          SizedBox(height: MediaQuery.viewPaddingOf(context).bottom + 80),
         ],
       ),
     );

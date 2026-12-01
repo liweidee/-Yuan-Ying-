@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/models/common/enum_with_label.dart';
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
@@ -29,10 +30,12 @@ class _BarSetPageState extends State<BarSetPage> {
     final List? cache = StorageManager.getSetting<List>(key);
     defaultBars = args['defaultBars'] as List;
     list = defaultBars
-        .map((e) => (
-              item: e as EnumWithLabel,
-              enabled: cache?.contains((e as Enum).index) ?? true,
-            ))
+        .map(
+          (e) => (
+            item: e as EnumWithLabel,
+            enabled: cache?.contains((e as Enum).index) ?? true,
+          ),
+        )
         .toList();
     if (cache != null && cache.isNotEmpty) {
       final cacheIndex = {for (final (k, v) in cache.indexed) v: k};
@@ -61,7 +64,7 @@ class _BarSetPageState extends State<BarSetPage> {
     if (Get.isRegistered<MainController>()) {
       final c = Get.find<MainController>();
       c.setNavBarConfig();
-      c.navStyleVersion.value++;   // 强制 UI 重绘
+      c.navStyleVersion.value++; // 强制 UI 重绘
     }
     SmartDialog.showToast('保存成功');
   }
@@ -77,7 +80,7 @@ class _BarSetPageState extends State<BarSetPage> {
     if (Get.isRegistered<MainController>()) {
       final c = Get.find<MainController>();
       c.setNavBarConfig();
-      c.navStyleVersion.value++;   // 强制 UI 重绘
+      c.navStyleVersion.value++; // 强制 UI 重绘
     }
     SmartDialog.showToast('重置成功');
   }
@@ -102,7 +105,10 @@ class _BarSetPageState extends State<BarSetPage> {
           list.insert(newIndex, item);
           setState(() {});
         },
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: EdgeInsets.only(
+          top: 8,
+          bottom: MainBottomBarInsets.contentPadding(context),
+        ),
         footer: Padding(
           padding: const EdgeInsets.only(right: 34, top: 10),
           child: Align(

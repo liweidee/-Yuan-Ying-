@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/models/danmaku/danmaku_api.dart';
 import 'package:yuanying/modules/setting/controllers/danmaku_config_controller.dart';
@@ -37,11 +38,11 @@ class DanmakuConfigPage extends StatelessWidget {
                 return _buildEmptyState(context, theme, controller);
               }
               return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(
+                padding: EdgeInsets.fromLTRB(
                   Style.safeSpace,
                   0,
                   Style.safeSpace,
-                  Style.safeSpace,
+                  MainBottomBarInsets.contentPadding(context),
                 ),
                 itemCount: controller.apis.length,
                 separatorBuilder: (_, __) =>

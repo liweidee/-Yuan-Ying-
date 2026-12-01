@@ -1,6 +1,7 @@
 // lib/modules/setting/views/tmdb_cache_page.dart
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/services/tmdb_match_cache_service.dart';
@@ -173,8 +174,11 @@ class _TmdbCachePageState extends State<TmdbCachePage> {
             child: _filteredEntries.isEmpty
                 ? _buildEmpty(colorScheme)
                 : ListView.separated(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Style.safeSpace,
+                    padding: EdgeInsets.fromLTRB(
+                      Style.safeSpace,
+                      0,
+                      Style.safeSpace,
+                      MainBottomBarInsets.contentPadding(context),
                     ),
                     itemCount: _filteredEntries.length,
                     separatorBuilder: (_, __) =>

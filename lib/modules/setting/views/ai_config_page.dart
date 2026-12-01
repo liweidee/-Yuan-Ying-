@@ -210,7 +210,7 @@ class _AiConfigPageState extends State<AiConfigPage> {
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          100,
+          Style.bottomContentSpacing,
         ),
         children: [
           // ===== 顶部：打开 AI 助手 =====

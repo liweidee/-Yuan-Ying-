@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
@@ -136,7 +137,12 @@ class SiteConfigPage extends StatelessWidget {
           return _buildEmptyState(context, theme, controller);
         }
         return ListView.separated(
-          padding: const EdgeInsets.all(Style.safeSpace),
+          padding: EdgeInsets.fromLTRB(
+            Style.safeSpace,
+            Style.safeSpace,
+            Style.safeSpace,
+            MainBottomBarInsets.contentPadding(context),
+          ),
           itemCount: controller.sites.length,
           separatorBuilder: (context, index) =>
               const SizedBox(height: Style.cardSpace),

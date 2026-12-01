@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -176,7 +177,12 @@ class _PlaySpeedSetPageState extends State<PlaySpeedSetPage> {
         ],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(Style.safeSpace),
+        padding: EdgeInsets.fromLTRB(
+          Style.safeSpace,
+          Style.safeSpace,
+          Style.safeSpace,
+          MainBottomBarInsets.contentPadding(context),
+        ),
         children: [
           // 1. 默认倍速（仅显示）
           _buildDisplayItem(

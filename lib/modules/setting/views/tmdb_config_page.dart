@@ -30,35 +30,26 @@ class TmdbConfigPage extends StatelessWidget {
           onPressed: () => Get.back(),
         ),
       ),
-      body: Stack(
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(
+          Style.safeSpace,
+          Style.safeSpace,
+          Style.safeSpace,
+          Style.bottomContentSpacing,
+        ),
         children: [
-          ListView(
-            padding: const EdgeInsets.fromLTRB(
-              Style.safeSpace,
-              Style.safeSpace,
-              Style.safeSpace,
-              120,
-            ),
-            children: [
-              _buildGlobalSwitch(context, theme, controller),
-              const SizedBox(height: Style.cardSpace),
-              _buildSourceMatchCard(context, theme, controller),
-              const SizedBox(height: Style.cardSpace),
-              _buildCacheManageCard(context, theme, controller),
-              const SizedBox(height: Style.cardSpace),
-              _buildAccessTokenCard(context, theme, controller),
-              const SizedBox(height: Style.cardSpace),
-              _buildProxyCard(context, theme, controller),
-            ],
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            child: _buildBottomActions(context, theme, controller),
-          ),
+          _buildGlobalSwitch(context, theme, controller),
+          const SizedBox(height: Style.cardSpace),
+          _buildSourceMatchCard(context, theme, controller),
+          const SizedBox(height: Style.cardSpace),
+          _buildCacheManageCard(context, theme, controller),
+          const SizedBox(height: Style.cardSpace),
+          _buildAccessTokenCard(context, theme, controller),
+          const SizedBox(height: Style.cardSpace),
+          _buildProxyCard(context, theme, controller),
         ],
       ),
+      bottomNavigationBar: _buildBottomActions(context, theme, controller),
     );
   }
 

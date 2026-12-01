@@ -1,6 +1,7 @@
 // lib/modules/setting/views/tmdb_match_page.dart
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/setting/controllers/tmdb_config_controller.dart';
 import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
@@ -107,7 +108,12 @@ class _TmdbMatchPageState extends State<TmdbMatchPage> {
           ),
           Expanded(
             child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: Style.safeSpace),
+              padding: EdgeInsets.fromLTRB(
+                Style.safeSpace,
+                0,
+                Style.safeSpace,
+                MainBottomBarInsets.contentPadding(context),
+              ),
               itemCount: _filteredSites.length,
               separatorBuilder: (_, __) =>
                   const SizedBox(height: Style.cardSpace),

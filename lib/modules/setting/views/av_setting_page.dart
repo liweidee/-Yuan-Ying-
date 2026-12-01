@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/plugin/pl_player/models/hwdec_type.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
@@ -44,7 +45,7 @@ class _AvSettingPageState extends State<AvSettingPage> {
         padding: EdgeInsets.only(
           left: Style.safeSpace,
           right: Style.safeSpace,
-          bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
+          bottom: MainBottomBarInsets.contentPadding(context),
         ),
         children: [
           // ===== 顶部内核横幅 =====

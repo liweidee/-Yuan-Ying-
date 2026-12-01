@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:hive_ce/hive.dart';
 
 import 'package:yuanying/common/assets.dart';
@@ -250,7 +251,7 @@ class _AboutPageState extends State<AboutPage> {
         padding: EdgeInsets.only(
           left: showAppBar ? padding.left : 0,
           right: showAppBar ? padding.right : 0,
-          bottom: padding.bottom + 100,
+          bottom: MainBottomBarInsets.contentPadding(context),
         ),
         children: [
           // ===== Logo（隐藏调试入口）=====

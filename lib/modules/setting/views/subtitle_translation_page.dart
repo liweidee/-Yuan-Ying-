@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 
 import 'package:yuanying/common/widgets/dialog/select_dialog.dart';
 import 'package:yuanying/core/theme/style.dart';
@@ -110,7 +111,12 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
         title: const Text('字幕翻译'),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(Style.safeSpace),
+        padding: EdgeInsets.fromLTRB(
+          Style.safeSpace,
+          Style.safeSpace,
+          Style.safeSpace,
+          MainBottomBarInsets.contentPadding(context),
+        ),
         children: [
           // ============================================================
           // 分组 1：功能开关

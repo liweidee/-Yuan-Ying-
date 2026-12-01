@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
@@ -37,7 +38,7 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
         padding: EdgeInsets.only(
           left: Style.safeSpace,
           right: Style.safeSpace,
-          bottom: MediaQuery.viewPaddingOf(context).bottom + 100,
+          bottom: MainBottomBarInsets.contentPadding(context),
         ),
         children: [
           const SizedBox(height: 8),

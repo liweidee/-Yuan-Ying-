@@ -1,6 +1,7 @@
 import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/common/widgets/custom_icon.dart';
 import 'package:yuanying/common/widgets/dialog/header_strategy_dialog.dart';
 import 'package:yuanying/common/widgets/dialog/player_engine_dialog.dart';
@@ -52,7 +53,12 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
         title: const Text('播放设置'),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(Style.safeSpace),
+        padding: EdgeInsets.fromLTRB(
+          Style.safeSpace,
+          Style.safeSpace,
+          Style.safeSpace,
+          MainBottomBarInsets.contentPadding(context),
+        ),
         children: [
           // ===== 播放器切换 =====
           _buildSettingItem(
