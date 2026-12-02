@@ -1651,7 +1651,7 @@ packages:
       resolved-ref: "0eac497f947d2791d207e4b93b6a8b1e78e195c5"
       url: "https://github.com/hjdhnx/qjs_ultra"
     source: git
-    version: "0.1.0"
+    version: "0.0.0"
   qr:
     dependency: transitive
     description:
