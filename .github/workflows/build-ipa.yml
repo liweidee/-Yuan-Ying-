@@ -17,10 +17,6 @@ jobs:
         run: |
           set -euo pipefail
           XCODE_APP="/Applications/Xcode_26.1.app"
-          if [ ! -d "${XCODE_APP}" ]; then
-            XCODE_APP="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort | tail -n 1)"
-          fi
-          test -n "${XCODE_APP}"
           sudo xcode-select --switch "${XCODE_APP}/Contents/Developer"
           xcodebuild -version
 
