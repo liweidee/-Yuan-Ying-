@@ -77,6 +77,7 @@ class ShellSession {
       env.prootExec,
       ProotLauncher.buildArgs(env, ['/bin/sh', '-l']),
       environment: ProotLauncher.buildEnv(env),
+      includeParentEnvironment: false,
     );
 
     return ShellSession._(process, onOutput, onExit);

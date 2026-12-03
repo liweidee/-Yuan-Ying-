@@ -261,6 +261,7 @@ abstract final class ProotLauncher {
         env.prootExec,
         buildArgs(env, ['/bin/busybox', '--list']),
         environment: buildEnv(env),
+        includeParentEnvironment: false,
         stdoutEncoding: const Utf8Codec(allowMalformed: true),
         stderrEncoding: const Utf8Codec(allowMalformed: true),
       );
@@ -311,28 +312,29 @@ abstract final class ProotLauncher {
   }
 
   static Map<String, String> buildEnv(ProotEnv env) {
-    final base = Map<String, String>.from(Platform.environment);
-    final existingLd = base['LD_LIBRARY_PATH'] ?? '';
-    base['PROOT_TMP_DIR'] = env.tmpDir;
-    base['PROOT_LOADER'] = env.prootLoader;
-    base['LD_LIBRARY_PATH'] = existingLd.isEmpty
-        ? env.binDir
-        : '${env.binDir}:$existingLd';
-    base['PATH'] =
-        '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
-    base['HOME'] = '/root';
-    base['TERM'] = 'xterm-256color';
-    base['LANG'] = 'C.UTF-8';
-    return base;
+    return <String, String>{
+      'PROOT_TMP_DIR': env.tmpDir,
+      'PROOT_LOADER': env.prootLoader,
+      'LD_LIBRARY_PATH': env.binDir,
+      'PATH': '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin',
+      'HOME': '/root',
+      'TERM': 'xterm-256color',
+      'LANG': 'C.UTF-8',
+    };
   }
 
-  static List<String> buildArgs(ProotEnv env, List<String> innerCommand) {
+  static List<String> buildArgs(
+    ProotEnv env,
+    List<String> innerCommand, {
+    String workDir = '/',
+  }) {
     return [
       '--rootfs=${env.rootfsDir}',
       '-0',
+      '--link2symlink',
       '--kill-on-exit',
       '-w',
-      '/',
+      workDir,
       '--bind=/dev',
       '--bind=/proc',
       '--bind=/sys',
@@ -356,6 +358,7 @@ abstract final class ProotLauncher {
       env.prootExec,
       buildArgs(env, command),
       environment: buildEnv(env),
+      includeParentEnvironment: false,
       stdoutEncoding: const Utf8Codec(allowMalformed: true),
       stderrEncoding: const Utf8Codec(allowMalformed: true),
     );
@@ -377,6 +380,7 @@ abstract final class ProotLauncher {
         env.prootExec,
         buildArgs(env, ['/bin/sh', '-c', 'echo PROOT_OK && uname -m']),
         environment: buildEnv(env),
+        includeParentEnvironment: false,
         stdoutEncoding: const Utf8Codec(allowMalformed: true),
         stderrEncoding: const Utf8Codec(allowMalformed: true),
       );

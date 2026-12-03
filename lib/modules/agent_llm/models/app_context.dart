@@ -38,8 +38,10 @@ class AppContext {
 
     if (playback != null) {
       final p = playback!;
-      sb.writeln('- 正在播放：${p.vodName} · ${p.episodeName}'
-          '（来源 ${p.siteName}）');
+      sb.writeln(
+        '- 正在播放：${p.vodName} · ${p.episodeName}'
+        '（来源 ${p.siteName}）',
+      );
     } else {
       sb.writeln('- 播放状态：未在播放');
     }

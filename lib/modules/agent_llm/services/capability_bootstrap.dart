@@ -4,7 +4,13 @@ import 'package:flutter/foundation.dart';
 
 import 'package:yuanying/modules/agent_llm/services/agent_tool_registry.dart';
 import 'package:yuanying/modules/agent_llm/services/capabilities/agent_capability.dart';
+import 'package:yuanying/modules/agent_llm/services/capabilities/app_control_capability.dart';
+import 'package:yuanying/modules/agent_llm/services/capabilities/danmaku_capability.dart';
+import 'package:yuanying/modules/agent_llm/services/capabilities/live_capability.dart';
 import 'package:yuanying/modules/agent_llm/services/capabilities/playback_capability.dart';
+import 'package:yuanying/modules/agent_llm/services/capabilities/sandbox_capability.dart';
+import 'package:yuanying/modules/agent_llm/services/capabilities/script_capability.dart';
+import 'package:yuanying/modules/agent_llm/services/capabilities/source_capability.dart';
 
 /// 能力编排入口。启动时注册所有能力下的工具。
 ///
@@ -24,11 +30,16 @@ abstract final class CapabilityBootstrap {
     if (_initialized) return;
     _initialized = true;
 
-    final registry = AgentToolRegistry.instance;
-    registry.clear();
+    final registry = AgentToolRegistry.instance..clear();
 
     final capabilities = <AgentCapability>[
       PlaybackCapability(),
+      AppControlCapability(),
+      ScriptCapability(),
+      SourceCapability(),
+      LiveCapability(),
+      DanmakuCapability(),
+      SandboxCapability(),
       // SourceCapability(),
       // SourceDevCapability(),
       // LiveCapability(),

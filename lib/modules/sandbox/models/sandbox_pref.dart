@@ -27,6 +27,16 @@ abstract final class SandboxPref {
   static Future<void> setSoftwareMirror(String v) =>
       _box.put('softwareMirror', v);
 
+  /// 是否允许 AI 执行沙盒命令、安装环境和管理作业。
+  ///
+  /// 默认关闭。沙盒页会提供显式开关，避免模型在用户不知情时获得完整
+  /// Linux Shell 能力。
+  static bool get aiControlEnabled =>
+      _box.get('aiControlEnabled', defaultValue: false) as bool;
+
+  static Future<void> setAiControlEnabled(bool v) =>
+      _box.put('aiControlEnabled', v);
+
   /// 按 distro 返回默认软件源（用户在安装时未显式选择时用）
   static String defaultSoftwareMirrorFor(String distroId) {
     switch (distroId) {

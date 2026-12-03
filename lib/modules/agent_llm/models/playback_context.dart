@@ -22,12 +22,12 @@ class PlaybackContext {
   });
 
   Map<String, dynamic> toJson() => {
-        'vodId': vodId,
-        'vodName': vodName,
-        'episodeName': episodeName,
-        'siteKey': siteKey,
-        'siteName': siteName,
-      };
+    'vodId': vodId,
+    'vodName': vodName,
+    'episodeName': episodeName,
+    'siteKey': siteKey,
+    'siteName': siteName,
+  };
 }
 
 class PlaybackContextRegistry {

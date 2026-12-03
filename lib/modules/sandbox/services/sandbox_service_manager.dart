@@ -10,6 +10,7 @@ import 'package:synchronized/synchronized.dart';
 import 'package:yuanying/modules/sandbox/models/sandbox_service.dart';
 import 'package:yuanying/modules/sandbox/models/sandbox_service_state.dart';
 import 'package:yuanying/modules/sandbox/services/proot_launcher.dart';
+import 'package:yuanying/modules/sandbox/services/sandbox_paths.dart';
 import 'package:yuanying/modules/sandbox/services/sandbox_service_store.dart';
 import 'package:yuanying/modules/sandbox/services/service_host_bridge.dart';
 
@@ -19,6 +20,7 @@ class SandboxServiceManager extends GetxService {
   static final SandboxServiceManager instance = SandboxServiceManager._();
 
   final Map<String, SandboxServiceState> _states = {};
+  final Map<String, SandboxService> _configs = {};
   final Map<String, Timer> _healthTimers = {};
   final Map<String, int> _restartCounts = {};
   final Map<String, Lock> _startLocks = {};
@@ -84,6 +86,8 @@ class SandboxServiceManager extends GetxService {
     int running = 0;
     for (final entry in _states.entries) {
       final st = entry.value;
+      final config = _configs[entry.key];
+      if (config?.keepAlive == false) continue;
       if (st.status == SandboxServiceStatus.running ||
           st.status == SandboxServiceStatus.starting) {
         if (st.pid != null) pids.add(st.pid!);
@@ -123,12 +127,32 @@ class SandboxServiceManager extends GetxService {
     required int maxRestart,
   }) async {
     final st = stateOf(service.id);
+    _configs[service.id] = service;
     if (st.status == SandboxServiceStatus.running ||
         st.status == SandboxServiceStatus.starting) {
       return;
     }
+    if (await _tryAdoptExisting(service)) {
+      return;
+    }
 
     if (service.port != null && service.port! > 0) {
+      if (service.port! < 1024) {
+        final msg = '端口 ${service.port} 低于 1024，Android 应用无法直接绑定';
+        st.status = SandboxServiceStatus.error;
+        st.lastError = msg;
+        st.appendLog('[error] $msg');
+        _notify();
+        throw Exception(msg);
+      }
+      if (!await _canBindPort(service.port!)) {
+        final msg = '端口 ${service.port} 已被其他进程占用';
+        st.status = SandboxServiceStatus.error;
+        st.lastError = msg;
+        st.appendLog('[error] $msg');
+        _notify();
+        throw Exception(msg);
+      }
       final claimed = await _claimPort(service.port!, service.id);
       if (!claimed) {
         final owner = getPortOwner(service.port!);
@@ -158,12 +182,14 @@ class SandboxServiceManager extends GetxService {
         env.prootExec,
         ProotLauncher.buildArgs(env, ['/bin/sh', '-c', service.command]),
         environment: ProotLauncher.buildEnv(env),
+        includeParentEnvironment: false,
       );
 
       st.process = process;
       st.pid = process.pid;
       st.startedAtMs = DateTime.now().millisecondsSinceEpoch;
       st.appendLog('[proc] pid=${process.pid}');
+      await _writePidFile(service.id, process.pid);
       _notify();
 
       const decoder = Utf8Decoder(allowMalformed: true);
@@ -189,6 +215,7 @@ class SandboxServiceManager extends GetxService {
         st.status = SandboxServiceStatus.stopped;
         _stopHealthCheck(service.id);
         _releasePort(service.id);
+        unawaited(_deletePidFile(service.id));
         _notify();
 
         if (_isShuttingDown) return;
@@ -234,8 +261,27 @@ class SandboxServiceManager extends GetxService {
       );
       _notify();
     } catch (e) {
+      final runningProcess = st.process;
+      final runningPid = st.pid;
+      st
+        ..process = null
+        ..pid = null;
+      if (runningProcess != null) {
+        await _terminateProcess(runningProcess);
+      }
+      if (runningPid != null && _pidAlive(runningPid)) {
+        for (var i = 0; i < 4 && _pidAlive(runningPid); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+      }
+      final stillAlive = runningPid != null && _pidAlive(runningPid);
+      if (!stillAlive) {
+        await _deletePidFile(service.id);
+      } else {
+        st.pid = runningPid;
+      }
       st.status = SandboxServiceStatus.error;
-      st.lastError = e.toString();
+      st.lastError = stillAlive ? '启动失败且进程 $runningPid 未退出：$e' : e.toString();
       st.appendLog('[error] $e');
       _releasePort(service.id);
       _notify();
@@ -294,7 +340,7 @@ class SandboxServiceManager extends GetxService {
         bool ok = false;
         switch (healthType) {
           case SandboxHealthType.process:
-            ok = st.process != null;
+            ok = st.process != null || (st.pid != null && _pidAlive(st.pid!));
             break;
           case SandboxHealthType.tcp:
             if (service.port != null) ok = await _probeTcp(service.port!);
@@ -307,9 +353,30 @@ class SandboxServiceManager extends GetxService {
         }
         if (!ok) {
           st.appendLog('[health] 探活失败');
-          st.status = SandboxServiceStatus.error;
-          st.lastError = '探活失败';
           t.cancel();
+          final process = st.process;
+          final pid = st.pid;
+          st
+            ..process = null
+            ..pid = null
+            ..status = SandboxServiceStatus.error
+            ..lastError = '探活失败';
+          await _releasePort(service.id);
+          if (process != null) {
+            await _terminateProcess(process);
+          }
+          if (pid != null && _pidAlive(pid)) {
+            for (var i = 0; i < 4 && _pidAlive(pid); i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 500));
+            }
+          }
+          if (pid != null && _pidAlive(pid)) {
+            st
+              ..pid = pid
+              ..lastError = '探活失败且进程 $pid 未退出';
+          } else {
+            await _deletePidFile(service.id);
+          }
           _notify();
         }
       },
@@ -327,6 +394,20 @@ class SandboxServiceManager extends GetxService {
         '127.0.0.1',
         port,
         timeout: const Duration(milliseconds: 800),
+      );
+      await socket.close();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<bool> _canBindPort(int port) async {
+    try {
+      final socket = await ServerSocket.bind(
+        InternetAddress.anyIPv4,
+        port,
+        shared: false,
       );
       await socket.close();
       return true;
@@ -356,32 +437,178 @@ class SandboxServiceManager extends GetxService {
     final st = _states[id];
     if (st == null) return;
     final proc = st.process;
+    final pid = st.pid;
+    if (proc == null && pid != null) {
+      if (!_isManagedProcess(pid)) {
+        st
+          ..pid = null
+          ..status = SandboxServiceStatus.stopped;
+        await _deletePidFile(id);
+        await _releasePort(id);
+        _notify();
+        return;
+      }
+      st.appendLog('[stop] kill pid=$pid');
+      try {
+        Process.killPid(pid, ProcessSignal.sigterm);
+      } catch (_) {}
+      for (var i = 0; i < 6 && _pidAlive(pid); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (_pidAlive(pid)) {
+        try {
+          Process.killPid(pid, ProcessSignal.sigkill);
+        } catch (_) {}
+        for (var i = 0; i < 4 && _pidAlive(pid); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 500));
+        }
+        if (_pidAlive(pid)) {
+          st
+            ..status = SandboxServiceStatus.error
+            ..lastError = '停止超时：进程 $pid 仍未退出';
+          st.appendLog('[error] ${st.lastError}');
+          _notify();
+          return;
+        }
+      }
+      st
+        ..pid = null
+        ..status = SandboxServiceStatus.stopped;
+      await _deletePidFile(id);
+      await _releasePort(id);
+      _notify();
+      return;
+    }
     if (proc == null) {
       st.status = SandboxServiceStatus.stopped;
-      _releasePort(id);
+      await _deletePidFile(id);
+      await _releasePort(id);
       _notify();
       return;
     }
     st.appendLog('[stop] sigterm pid=${st.pid}');
+    final trackedPid = st.pid;
+    await _terminateProcess(proc);
+    if (trackedPid != null) {
+      for (var i = 0; i < 4 && _pidAlive(trackedPid); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (_pidAlive(trackedPid)) {
+        st
+          ..status = SandboxServiceStatus.error
+          ..lastError = '停止超时：进程 $trackedPid 仍未退出';
+        st.appendLog('[error] ${st.lastError}');
+        _notify();
+        return;
+      }
+    }
+    st.process = null;
+    st.pid = null;
+    st.status = SandboxServiceStatus.stopped;
+    await _deletePidFile(id);
+    await _releasePort(id);
+    _notify();
+  }
+
+  Future<void> _terminateProcess(Process process) async {
     try {
-      proc.kill(ProcessSignal.sigterm);
+      process.kill(ProcessSignal.sigterm);
     } catch (_) {}
     try {
-      await proc.exitCode.timeout(
+      await process.exitCode.timeout(
         const Duration(seconds: 2),
         onTimeout: () {
           try {
-            proc.kill(ProcessSignal.sigkill);
+            process.kill(ProcessSignal.sigkill);
           } catch (_) {}
           return -1;
         },
       );
-    } catch (_) {}
-    st.process = null;
-    st.pid = null;
-    st.status = SandboxServiceStatus.stopped;
-    _releasePort(id);
+    } catch (_) {
+      try {
+        process.kill(ProcessSignal.sigkill);
+      } catch (_) {}
+    }
+  }
+
+  Future<bool> _tryAdoptExisting(SandboxService service) async {
+    final file = await SandboxPaths.servicePid(service.id);
+    if (!file.existsSync()) return false;
+    final pid = int.tryParse(file.readAsStringSync().trim());
+    if (pid == null || pid <= 0 || !_isManagedProcess(pid)) {
+      await _deletePidFile(service.id);
+      return false;
+    }
+    if (!service.keepAlive) {
+      try {
+        Process.killPid(pid, ProcessSignal.sigkill);
+      } catch (_) {}
+      for (var i = 0; i < 4 && _pidAlive(pid); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+      if (_pidAlive(pid)) {
+        throw StateError('旧进程 $pid 无法终止');
+      }
+      await _deletePidFile(service.id);
+      return false;
+    }
+    final st = stateOf(service.id);
+    if (service.port != null && service.port! > 0) {
+      final claimed = await _claimPort(service.port!, service.id);
+      if (!claimed) {
+        throw StateError('收养服务失败：端口 ${service.port} 已被其他服务占用');
+      }
+    }
+    st
+      ..process = null
+      ..pid = pid
+      ..status = SandboxServiceStatus.running
+      ..lastError = null;
+    st.appendLog('[adopt] pid=$pid 复验存活，收养旧进程');
+    _startHealthCheck(
+      service,
+      service.distroId ?? '',
+      healthType: service.port != null && service.port! > 0
+          ? SandboxHealthType.tcp
+          : SandboxHealthType.process,
+      healthPath: '/',
+    );
     _notify();
+    return true;
+  }
+
+  Future<void> _writePidFile(String serviceId, int pid) async {
+    try {
+      final file = await SandboxPaths.servicePid(serviceId);
+      await file.writeAsString('$pid', flush: true);
+    } catch (error) {
+      debugPrint('[SandboxServiceManager] write pid failed: $error');
+    }
+  }
+
+  Future<void> _deletePidFile(String serviceId) async {
+    try {
+      final file = await SandboxPaths.servicePid(serviceId);
+      if (file.existsSync()) await file.delete();
+    } catch (_) {}
+  }
+
+  bool _pidAlive(int pid) {
+    if (!Platform.isAndroid && !Platform.isLinux) return false;
+    return Directory('/proc/$pid').existsSync();
+  }
+
+  bool _isManagedProcess(int pid) {
+    if (!_pidAlive(pid)) return false;
+    try {
+      final commandLine = File(
+        '/proc/$pid/cmdline',
+      ).readAsStringSync().replaceAll('\u0000', ' ');
+      return commandLine.contains('libproot_exec.so') &&
+          commandLine.contains('com.example.yuanying');
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> stopAll() async {
@@ -394,8 +621,10 @@ class SandboxServiceManager extends GetxService {
   Future<void> remove(String id) async {
     await stop(id);
     _states.remove(id);
+    _configs.remove(id);
     _restartCounts.remove(id);
     _startLocks.remove(id);
+    await _deletePidFile(id);
     _notify();
   }
 
@@ -410,7 +639,7 @@ class SandboxServiceManager extends GetxService {
             : SandboxHealthType.process;
         await start(
           svc,
-          distroId: distroId,
+          distroId: svc.distroId ?? distroId,
           healthType: healthType,
           healthPath: '/',
           maxRestart: 1,
@@ -421,10 +650,13 @@ class SandboxServiceManager extends GetxService {
     }
   }
 
-  Future<void> shutdown() async {
+  Future<void> shutdown({bool includeKeepAlive = true}) async {
     _isShuttingDown = true;
     final ids = _states.keys.toList();
     for (final id in ids) {
+      if (!includeKeepAlive && _configs[id]?.keepAlive != false) {
+        continue;
+      }
       try {
         await stop(id);
       } catch (_) {}

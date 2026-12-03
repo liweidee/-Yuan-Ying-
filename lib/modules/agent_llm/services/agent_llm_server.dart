@@ -11,6 +11,8 @@ import 'package:http/http.dart' as http;
 import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as shelf_io;
 
+import 'package:yuanying/modules/agent_llm/services/agent_llm_client.dart';
+import 'package:yuanying/modules/agent_llm/services/agent_runtime.dart';
 import 'package:yuanying/modules/agent_llm/services/agent_tool_registry.dart';
 import 'package:yuanying/modules/agent_llm/services/app_context_provider.dart';
 import 'package:yuanying/modules/agent_llm/services/capability_bootstrap.dart';
@@ -43,7 +45,6 @@ class AgentLlmServer {
   static final AgentLlmServer instance = AgentLlmServer._();
 
   static const int _preferredPort = 9978;
-  static const int _maxToolRounds = 3;
 
   // CORS 头：所有响应都要带
   static const Map<String, String> _corsHeaders = {
@@ -190,20 +191,21 @@ class AgentLlmServer {
     }
     final upstream = _buildUpstreamUrl(cfg.apiBaseUrl, 'models');
     try {
-      final resp = await http.get(
-        Uri.parse(upstream),
-        headers: {
-          'Authorization': 'Bearer ${cfg.apiKey}',
-          'Content-Type': 'application/json',
-        },
-      ).timeout(const Duration(seconds: 15));
+      final resp = await http
+          .get(
+            Uri.parse(upstream),
+            headers: {
+              'Authorization': 'Bearer ${cfg.apiKey}',
+              'Content-Type': 'application/json',
+            },
+          )
+          .timeout(const Duration(seconds: 15));
       return shelf.Response(
         resp.statusCode,
         body: resp.bodyBytes,
         headers: {
           ..._corsHeaders,
-          'Content-Type':
-              resp.headers['content-type'] ?? 'application/json',
+          'Content-Type': resp.headers['content-type'] ?? 'application/json',
         },
       );
     } catch (e) {
@@ -234,9 +236,7 @@ class AgentLlmServer {
 
     final cfg = _readConfig();
     if (cfg.apiBaseUrl.isEmpty || cfg.apiKey.isEmpty) {
-      final err = {
-        'error': 'AI 配置未填写（请在设置 → AI 助手中配置）'
-      };
+      final err = {'error': 'AI 配置未填写（请在设置 → AI 助手中配置）'};
       if (clientWantsStream) {
         return _wrapAsSse(_buildErrorResponse(err['error']!), cfg.model);
       }
@@ -257,6 +257,13 @@ class AgentLlmServer {
       body['tool_choice'] = 'auto';
       _ensureSystemPrompt(body);
     }
+
+    if (clientWantsStream) {
+      return _streamChat(cfg, body);
+    }
+
+    // 非流式客户端继续使用兼容路径，保持旧调用方行为。
+    body['stream'] = false;
 
     // 主循环（内部对上游都是非流式）
     final finalResponse = await _runToolLoop(cfg, body);
@@ -281,13 +288,107 @@ class AgentLlmServer {
     );
   }
 
+  shelf.Response _streamChat(_AiCfg cfg, Map<String, dynamic> body) {
+    late final StreamController<List<int>> controller;
+    late final AgentRuntime runtime;
+    var started = false;
+    var terminalSent = false;
+
+    Future<void> startRuntime() async {
+      if (started) return;
+      started = true;
+      try {
+        await runtime
+            .run(
+              messages: _messagesOf(body),
+              emit: (wire) {
+                if (controller.isClosed || terminalSent) return;
+                if (wire == 'data: [DONE]\n\n') terminalSent = true;
+                controller.add(utf8.encode(wire));
+              },
+            )
+            .timeout(const Duration(minutes: 15));
+      } catch (error, stack) {
+        runtime.interrupt();
+        debugPrint('[AgentLlmServer] streaming runtime failed: $error\n$stack');
+        if (!controller.isClosed && !terminalSent) {
+          final payload = jsonEncode(<String, dynamic>{
+            'choices': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'index': 0,
+                'delta': <String, dynamic>{
+                  'content': 'AI 运行失败：$error',
+                },
+              },
+            ],
+          });
+          controller.add(utf8.encode('data: $payload\n\n'));
+          controller.add(utf8.encode('data: [DONE]\n\n'));
+          terminalSent = true;
+        }
+      } finally {
+        if (!controller.isClosed) {
+          await controller.close();
+        }
+      }
+    }
+
+    controller = StreamController<List<int>>(
+      onListen: () => unawaited(startRuntime()),
+      onCancel: () => runtime.interrupt(),
+    );
+    runtime = AgentRuntime(
+      clientFactory: () => AgentLlmClient(
+        baseUrl: cfg.apiBaseUrl,
+        apiKey: cfg.apiKey,
+        model: cfg.model,
+      ),
+      tools: AgentToolRegistry.instance.toolDefinitions,
+      extra: <String, dynamic>{
+        for (final entry in body.entries)
+          if (entry.key != 'messages' &&
+              entry.key != 'tools' &&
+              entry.key != 'tool_choice' &&
+              entry.key != 'stream' &&
+              entry.key != 'model')
+            entry.key: entry.value,
+      },
+      maxLoops: cfg.maxToolCalls.clamp(1, 10),
+    );
+
+    return shelf.Response.ok(
+      controller.stream,
+      headers: _sseHeaders,
+    );
+  }
+
   /// 工具调用主循环
   Future<Map<String, dynamic>?> _runToolLoop(
     _AiCfg cfg,
     Map<String, dynamic> body,
   ) async {
+    final maxToolRounds = cfg.maxToolCalls.clamp(1, 10);
     var round = 0;
-    while (round <= _maxToolRounds) {
+    while (round <= maxToolRounds) {
+      final finalReport = round == maxToolRounds;
+      if (finalReport) {
+        body
+          ..remove('tools')
+          ..remove('tool_choice');
+        final messages = _messagesOf(body);
+        if (messages.isNotEmpty && messages.last['role'] == 'tool') {
+          messages.add({
+            'role': 'user',
+            'content':
+                '（内部提示：工具调用轮数已达上限 $maxToolRounds。本轮不再提供工具，'
+                '请基于已经获得的信息直接给出面向用户的最终回答；信息不足时如实说明。）',
+          });
+          body['messages'] = messages;
+        }
+        debugPrint(
+          '[AgentLlmServer] 进入最终汇报轮 ($round/$maxToolRounds)',
+        );
+      }
       var resp = await _forwardOnce(cfg, body);
       if (resp == null && body['tool_choice'] is Map) {
         debugPrint('[AgentLlmServer] 具体 tool_choice 被拒，降级为 auto');
@@ -307,9 +408,11 @@ class AgentLlmServer {
           final messages = _messagesOf(body);
           final matched = AgentToolRegistry.instance.matchFallback(messages);
           if (matched != null) {
-            debugPrint('[AgentLlmServer] 兜底触发: '
-                '${matched.tool.name} ${matched.args}');
-            return await _executeForcedTool(
+            debugPrint(
+              '[AgentLlmServer] 兜底触发: '
+              '${matched.tool.name} ${matched.args}',
+            );
+            return _executeForcedTool(
               cfg,
               messages,
               matched.tool.name,
@@ -320,25 +423,29 @@ class AgentLlmServer {
         return resp;
       }
 
-      // 达上限
-      if (round == _maxToolRounds) {
-        debugPrint('[AgentLlmServer] tool_calls 达上限，剥掉返回');
+      // 最终汇报轮仍返回工具调用时，剥掉后返回；理想路径是模型直接输出总结。
+      if (finalReport) {
+        debugPrint('[AgentLlmServer] 最终轮仍返回 tool_calls，剥掉返回');
         final cleanedMsg = msg is Map
             ? (Map<String, dynamic>.from(msg)..remove('tool_calls'))
             : msg;
+        if (cleanedMsg is Map &&
+            (cleanedMsg['content']?.toString().trim().isEmpty ?? true)) {
+          cleanedMsg['content'] = '已达到工具调用上限，但模型没有返回最终总结。请缩小任务后重试。';
+        }
         final newChoice = Map<String, dynamic>.from(choices[0] as Map)
           ..['message'] = cleanedMsg;
-        return Map<String, dynamic>.from(resp)
-          ..['choices'] = [newChoice];
+        return Map<String, dynamic>.from(resp)..['choices'] = [newChoice];
       }
 
       // 执行 tool_calls
       final messages = _messagesOf(body);
-      messages.add(Map<String, dynamic>.from(msg as Map));
+      body['messages'] = messages..add(Map<String, dynamic>.from(msg as Map));
       for (final tc in toolCalls) {
         if (tc is! Map) continue;
-        final result =
-            await ToolDispatcher.execute(Map<String, dynamic>.from(tc));
+        final result = await ToolDispatcher.execute(
+          Map<String, dynamic>.from(tc),
+        );
         messages.add({
           'role': 'tool',
           'tool_call_id': result['tool_call_id'],
@@ -369,10 +476,11 @@ class AgentLlmServer {
     final msg = (choices[0] as Map)['message'];
     final content = msg is Map ? (msg['content']?.toString() ?? '') : '';
 
-    final id = data['id']?.toString() ??
+    final id =
+        data['id']?.toString() ??
         'chatcmpl-sse-${DateTime.now().millisecondsSinceEpoch}';
-    final created = data['created'] ??
-        (DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    final created =
+        data['created'] ?? (DateTime.now().millisecondsSinceEpoch ~/ 1000);
     final actualModel = data['model']?.toString() ?? model;
 
     final sb = StringBuffer();
@@ -389,7 +497,7 @@ class AgentLlmServer {
             'index': 0,
             'delta': {'role': 'assistant', 'content': content},
             'finish_reason': null,
-          }
+          },
         ],
       };
       sb.write('data: ${jsonEncode(chunk)}\n\n');
@@ -406,7 +514,7 @@ class AgentLlmServer {
           'index': 0,
           'delta': {},
           'finish_reason': 'stop',
-        }
+        },
       ],
     };
     sb.write('data: ${jsonEncode(finalChunk)}\n\n');
@@ -422,7 +530,7 @@ class AgentLlmServer {
           'index': 0,
           'message': {'role': 'assistant', 'content': message},
           'finish_reason': 'stop',
-        }
+        },
       ],
     };
   }
@@ -469,6 +577,47 @@ $state
 【禁止行为】
 - 禁止"假装搜索"——不要用知识或联网能力代替工具调用
 - 禁止回答"我无法操作应用"——你有工具，可以操作
+
+【Linux 沙盒】
+- 用户需要在 Linux 环境安装软件、编译项目、运行命令时，优先使用 sandbox_exec
+- 沙盒环境未安装时先 sandbox_status，再按用户要求调用 sandbox_install
+- sandbox_install 会立即返回 jobId，必须使用 sandbox_job 查询进度
+- 长命令应设置合理 timeoutSec；用户要求停止时调用 sandbox_job(cancel)
+- 只有工具返回 exitCode=0 才能认定命令成功
+- 沙盒命令失败时根据 stdout/stderr 修正，不要假装已经完成
+- 宿主应用内可完成的状态查询不要绕到沙盒
+
+【脚本工具】
+- run_script(js) 只用于计算、JSON 转换和轻量数据处理
+- run_script(shell) 只用于单条只读宿主命令
+- 安装软件、编译、构建、多命令或长期进程必须使用 sandbox_exec
+- JS 没有 DOM、fetch 和 Node API，涉及这些能力时改用沙盒或其他工具
+
+【接口、手动源与直播】
+- 整份接口配置使用 site_config_* 工具
+- 单个手动爬虫源使用 manual_source_* 工具，列表可按 py/dr2/dr3/js/cat 等类型筛选
+- CAT 与 JS 是同一手动源类型：type 可写 js、cat 或 catvod，保存于 js/ 目录并使用 catvod_ key
+- 新建本地文本源使用 manual_source_create_local；在线源使用 manual_source_add
+- 修复已有本地源时先 manual_source_read 读取全文，再用 manual_source_write_local 覆盖修复
+- 不要使用 run_script 或沙盒命令直接写应用私有 spider 源目录；本地源工具会校验路径并刷新源列表
+- 新建或修复 DR3 源后可用 dr3_run 试跑 home/homeVod/category/search/detail/play/action
+- 新建或修复 DR2 源后可用 dr2_run 试跑 home/homeVod/category/search/detail/play
+- 新建或修复 CAT/JS 源后可用 cat_run 试跑 home/homeVod/category/search/detail/play
+- dr2_run/dr3_run/cat_run 都支持 sourceId 试跑已扫描本地源，或 content 试跑未保存代码；两者二选一
+- 源试跑使用独立运行时，不切换当前播放源；只有返回 ok=true 才能认定运行成功
+- 直播配置使用 live_config_* 工具
+- 弹幕 API 使用 danmaku_config_* 工具，自动匹配开关使用 danmaku_auto_match_set
+- 删除接口、手动源、直播或弹幕配置前必须确认用户明确同意，工具调用必须传 confirm=true
+- 修改前先获取列表，拿到稳定 key/sourceId 后再操作
+- 不要为了管理接口配置去模拟点击设置页面
+
+【输出格式】
+- 使用中文回答，沿用 Markdown 展示重点、列表和步骤
+- 代码块必须标注语言；配置、JSON 和命令保持可复制
+- 涉及工具结果时只给关键数据、结论和必要路径，不要整段转储
+- 工具失败时先根据 error_msg 修正和重试，不要直接把原始失败当最终答案
+- 任务完成或确认无法完成后，给出简洁的最终汇报，不再继续调用工具
+- 不要输出模拟的工具调用标签，也不要把 reasoning 内容当成用户答案重复一遍
 ''';
   }
 
@@ -484,8 +633,7 @@ $state
   ) async {
     final callId = 'call_forced_${DateTime.now().millisecondsSinceEpoch}';
 
-    final result =
-        await ToolDispatcher.executeByName(callId, toolName, args);
+    final result = await ToolDispatcher.executeByName(callId, toolName, args);
     debugPrint('[AgentLlmServer] 强制结果: ${result['content']}');
 
     final newMessages = <Map<String, dynamic>>[
@@ -556,7 +704,7 @@ $state
           'index': 0,
           'message': {'role': 'assistant', 'content': content},
           'finish_reason': 'stop',
-        }
+        },
       ],
     };
   }
@@ -572,14 +720,16 @@ $state
     final upstream = _buildUpstreamUrl(cfg.apiBaseUrl, 'chat/completions');
     try {
       debugPrint('[AgentLlmServer] → POST $upstream');
-      final resp = await http.post(
-        Uri.parse(upstream),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ${cfg.apiKey}',
-        },
-        body: jsonEncode(body),
-      ).timeout(const Duration(seconds: 60));
+      final resp = await http
+          .post(
+            Uri.parse(upstream),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${cfg.apiKey}',
+            },
+            body: jsonEncode(body),
+          )
+          .timeout(const Duration(seconds: 60));
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         debugPrint(
           '[AgentLlmServer] ← HTTP ${resp.statusCode}: ${resp.body}',
@@ -616,9 +766,15 @@ $state
         apiBaseUrl: c.apiBaseUrl.trim(),
         apiKey: c.apiKey.trim(),
         model: c.model.trim(),
+        maxToolCalls: c.maxToolCalls,
       );
     }
-    return const _AiCfg(apiBaseUrl: '', apiKey: '', model: '');
+    return const _AiCfg(
+      apiBaseUrl: '',
+      apiKey: '',
+      model: '',
+      maxToolCalls: 3,
+    );
   }
 
   String _generateToken() {
@@ -633,9 +789,11 @@ class _AiCfg {
   final String apiBaseUrl;
   final String apiKey;
   final String model;
+  final int maxToolCalls;
   const _AiCfg({
     required this.apiBaseUrl,
     required this.apiKey,
     required this.model,
+    required this.maxToolCalls,
   });
 }

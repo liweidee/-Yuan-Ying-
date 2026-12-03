@@ -22,8 +22,9 @@ abstract final class SandboxServiceStore {
     final raw = _box.get(listKey);
     if (raw is! List) return [];
     return raw
-        .map((e) =>
-            SandboxService.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => SandboxService.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
         .toList();
   }
 

@@ -639,7 +639,7 @@ class _StyleSettingState extends State<StyleSetting> {
       builder: (context) => SelectDialog<NavigationBarType>(
         title: '首页启动页',
         value: SettingPref.defaultHomePage,
-        values: NavigationBarType.values.map((e) => (e, e.label)).toList(),
+        values: navigationBarDisplayOrder.map((e) => (e, e.label)).toList(),
       ),
     );
     if (res != null) {
@@ -800,7 +800,7 @@ class _StyleSettingState extends State<StyleSetting> {
       AppPages.barSetting,
       arguments: {
         'key': SettingBoxKey.navBarSort,
-        'defaultBars': NavigationBarType.values,
+        'defaultBars': navigationBarDisplayOrder,
         'title': 'Navbar',
       },
     );

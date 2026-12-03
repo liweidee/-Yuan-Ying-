@@ -13,9 +13,10 @@ import 'package:flutter/foundation.dart';
 /// 【定位】这是"模型犯傻"时的保险，不是主路径。对齐 DsPlayer 的做法
 /// 是信任模型（好描述 + 好状态），matcher 只给最高频的 2-3 个工具用，
 /// 其他工具一律 null。
-typedef ToolFallbackMatcher = Map<String, dynamic>? Function(
-  List<Map<String, dynamic>> messages,
-);
+typedef ToolFallbackMatcher =
+    Map<String, dynamic>? Function(
+      List<Map<String, dynamic>> messages,
+    );
 
 class AgentTool {
   /// 工具唯一名（模型调用时用）
@@ -37,6 +38,9 @@ class AgentTool {
   /// 兜底意图匹配器。null 表示不支持兜底（纯靠模型主动调用）。
   final ToolFallbackMatcher? fallbackIntentMatcher;
 
+  /// 单次工具执行上限，避免异常工具永久挂住整个对话。
+  final Duration timeout;
+
   const AgentTool({
     required this.name,
     required this.description,
@@ -44,6 +48,7 @@ class AgentTool {
     required this.execute,
     this.usageGuide,
     this.fallbackIntentMatcher,
+    this.timeout = const Duration(seconds: 120),
   });
 
   /// 拼给模型看的完整 description
@@ -81,14 +86,16 @@ class AgentToolRegistry {
 
   /// 生成给上游的 toolDefinitions
   List<Map<String, dynamic>> get toolDefinitions => _ordered
-      .map((t) => {
-            'type': 'function',
-            'function': {
-              'name': t.name,
-              'description': t.fullDescription,
-              'parameters': t.parameters,
-            },
-          })
+      .map(
+        (t) => {
+          'type': 'function',
+          'function': {
+            'name': t.name,
+            'description': t.fullDescription,
+            'parameters': t.parameters,
+          },
+        },
+      )
       .toList();
 
   AgentTool? find(String name) => _tools[name];

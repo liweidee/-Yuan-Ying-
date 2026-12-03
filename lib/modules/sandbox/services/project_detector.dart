@@ -25,13 +25,13 @@ extension ProjectTypeLabel on ProjectType {
 /// 项目识别结果
 class ProjectInfo {
   final ProjectType type;
-  final String hostDir;          // 宿主绝对路径（如 /storage/emulated/0/myapp）
-  final String sandboxDir;       // 沙盒内路径（/mnt/sdcard/myapp）
-  final String? entryFile;       // 入口文件（如 app.js / main.py）
-  final int? port;               // 从项目里识别出的端口
-  final String? installCommand;  // 依赖安装命令（如 npm install）
-  final String startCommand;     // 启动命令（已含 cd）
-  final List<String> warnings;   // 识别过程的提示
+  final String hostDir; // 宿主绝对路径（如 /storage/emulated/0/myapp）
+  final String sandboxDir; // 沙盒内路径（/mnt/sdcard/myapp）
+  final String? entryFile; // 入口文件（如 app.js / main.py）
+  final int? port; // 从项目里识别出的端口
+  final String? installCommand; // 依赖安装命令（如 npm install）
+  final String startCommand; // 启动命令（已含 cd）
+  final List<String> warnings; // 识别过程的提示
 
   ProjectInfo({
     required this.type,
@@ -57,8 +57,10 @@ abstract final class ProjectDetector {
     if (!hostDir.startsWith('/storage/emulated/0')) {
       throw Exception('目录必须位于 /storage/emulated/0 下');
     }
-    final sandboxDir =
-        hostDir.replaceFirst('/storage/emulated/0', '/mnt/sdcard');
+    final sandboxDir = hostDir.replaceFirst(
+      '/storage/emulated/0',
+      '/mnt/sdcard',
+    );
 
     // 2. 尝试各类型识别
     final node = await _detectNode(hostDir, sandboxDir, warnings);
@@ -103,9 +105,9 @@ abstract final class ProjectDetector {
         final start = (scripts['start'] as String).trim();
         // scripts.start 可能是 "node app.js" 或 "nodemon server.js"
         // 提取出文件（去重运行时前缀）
-        final match =
-            RegExp(r'(?:node|nodemon|ts-node)\s+([\w\-./]+\.(?:js|ts))')
-                .firstMatch(start);
+        final match = RegExp(
+          r'(?:node|nodemon|ts-node)\s+([\w\-./]+\.(?:js|ts))',
+        ).firstMatch(start);
         entry = match?.group(1);
       }
       entry ??= json['main']?.toString();
@@ -116,8 +118,9 @@ abstract final class ProjectDetector {
         port = int.tryParse(config['port'].toString());
       }
       if (port == null && scripts is Map && scripts['start'] is String) {
-        final m = RegExp(r'--port[= ](\d+)')
-            .firstMatch(scripts['start'] as String);
+        final m = RegExp(
+          r'--port[= ](\d+)',
+        ).firstMatch(scripts['start'] as String);
         if (m != null) port = int.tryParse(m.group(1)!);
       }
     } catch (e) {
@@ -170,8 +173,7 @@ abstract final class ProjectDetector {
     List<String> warnings,
   ) async {
     final hasReq = File(p.join(hostDir, 'requirements.txt')).existsSync();
-    final hasPyproject =
-        File(p.join(hostDir, 'pyproject.toml')).existsSync();
+    final hasPyproject = File(p.join(hostDir, 'pyproject.toml')).existsSync();
     final hasSetup = File(p.join(hostDir, 'setup.py')).existsSync();
 
     // 入口文件兜底
@@ -194,7 +196,8 @@ abstract final class ProjectDetector {
     // 依赖安装命令
     String? installCommand;
     if (hasReq) {
-      installCommand = 'pip install -r requirements.txt '
+      installCommand =
+          'pip install -r requirements.txt '
           '-i https://pypi.tuna.tsinghua.edu.cn/simple';
     } else if (hasPyproject) {
       installCommand =
@@ -244,11 +247,11 @@ abstract final class ProjectDetector {
     String sandboxDir,
     List<String> warnings,
   ) async {
-    final hasComposer =
-        File(p.join(hostDir, 'composer.json')).existsSync();
+    final hasComposer = File(p.join(hostDir, 'composer.json')).existsSync();
     final hasIndex = File(p.join(hostDir, 'index.php')).existsSync();
-    final hasPublicIndex =
-        File(p.join(hostDir, 'public/index.php')).existsSync();
+    final hasPublicIndex = File(
+      p.join(hostDir, 'public/index.php'),
+    ).existsSync();
 
     if (!hasComposer && !hasIndex && !hasPublicIndex) return null;
 
@@ -259,9 +262,11 @@ abstract final class ProjectDetector {
     int? port;
     if (hasComposer) {
       try {
-        final json = jsonDecode(
-          await File(p.join(hostDir, 'composer.json')).readAsString(),
-        ) as Map;
+        final json =
+            jsonDecode(
+                  await File(p.join(hostDir, 'composer.json')).readAsString(),
+                )
+                as Map;
         final extra = json['extra'];
         if (extra is Map && extra['port'] != null) {
           port = int.tryParse(extra['port'].toString());
@@ -277,14 +282,14 @@ abstract final class ProjectDetector {
         sandboxDir: sandboxDir,
         port: 8080,
         installCommand: null,
-        startCommand:
-            'busybox httpd -f -p 8080 -h $sandboxDir',
+        startCommand: 'busybox httpd -f -p 8080 -h $sandboxDir',
         warnings: [...warnings, '未发现 PHP 入口，按静态站点处理'],
       );
     }
 
-    final installCommand =
-        hasComposer ? 'composer install --no-dev --no-interaction' : null;
+    final installCommand = hasComposer
+        ? 'composer install --no-dev --no-interaction'
+        : null;
 
     return ProjectInfo(
       type: ProjectType.php,
@@ -292,8 +297,7 @@ abstract final class ProjectDetector {
       sandboxDir: sandboxDir,
       port: port ?? 8000,
       installCommand: installCommand,
-      startCommand:
-          'php -S 0.0.0.0:${port ?? 8000} -t $docRoot',
+      startCommand: 'php -S 0.0.0.0:${port ?? 8000} -t $docRoot',
       warnings: warnings,
     );
   }

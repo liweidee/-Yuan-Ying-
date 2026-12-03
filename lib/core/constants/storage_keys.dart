@@ -83,7 +83,8 @@ abstract final class SettingBoxKey {
   static const String longPressSpeedDefault = 'longPressSpeedDefault';
   static const String showFSActionItem = 'showFSActionItem';
   static const String enableShrinkVideoSize = 'enableShrinkVideoSize';
-  static const String enableSlideVolumeBrightness = 'enableSlideVolumeBrightness';
+  static const String enableSlideVolumeBrightness =
+      'enableSlideVolumeBrightness';
   static const String enableSlideFS = 'enableSlideFS';
   static const String enableDragSubtitle = 'enableDragSubtitle';
   static const String showFsScreenshotBtn = 'showFsScreenshotBtn';
@@ -140,6 +141,21 @@ abstract final class SettingBoxKey {
   static const String hideTopBar = 'hideSearchBar';
   static const String hideBottomBar = 'hideTabBar';
   static const String navigationBarStyle = 'navigation_bar_style';
+
+  // ===== 内置浏览器 =====
+  static const String homeBrowserUrl = 'homeBrowserUrl';
+  static const String browserSearchEngine = 'browserSearchEngine';
+  static const String browserSearchTemplate = 'browserSearchTemplate';
+  static const String browserTabs = 'browserTabs';
+  static const String browserActiveTab = 'browserActiveTab';
+  static const String browserBookmarks = 'browserBookmarks';
+  static const String browserHistory = 'browserHistory';
+  static const String browserDesktopMode = 'browserDesktopMode';
+  static const String browserSiteUa = 'browserSiteUa';
+  static const String browserDownloadAsk = 'browserDownloadAsk';
+  static const String browserPosterMode = 'browserPosterMode';
+  static const String browserPosterHeightPercent = 'browserPosterHeightPercent';
+  static const String browserDownloads = 'browserDownloads';
 
   // ===== 其它设置 =====
   static const String refreshDragPercentage = 'refreshDragPercentage';
@@ -238,8 +254,8 @@ abstract final class SettingBoxKey {
   static const String subTransAutoApply = 'subtitleTranslationAutoApply';
 
   // ===== MDK 内核缓冲配置 =====
-  static const String mdkBufferMin = 'mdkBufferMin';  // 最小缓冲时长（毫秒）
-  static const String mdkBufferMax = 'mdkBufferMax';  // 最大缓冲时长（毫秒）
+  static const String mdkBufferMin = 'mdkBufferMin'; // 最小缓冲时长（毫秒）
+  static const String mdkBufferMax = 'mdkBufferMax'; // 最大缓冲时长（毫秒）
 
   // ===== 手动源配置 =====
   static const String manualConfigKey = 'manual_source';
@@ -251,14 +267,14 @@ abstract final class SettingBoxKey {
   static const String aiMaxToolCalls = 'ai_max_tool_calls';
 
   // ===== 背景壁纸 =====
-  static const String bgEnabled = 'bgEnabled';               // bool 总开关
-  static const String bgSourceType = 'bgSourceType';         // int BgSourceType.index
-  static const String bgGradientIndex = 'bgGradientIndex';   // int 0..6
-  static const String bgPresetIndex = 'bgPresetIndex';       // int 1..21
-  static const String bgCustomPath = 'bgCustomPath';         // String
-  static const String bgOpacity = 'bgOpacity';               // double 0..1
-  static const String bgBlur = 'bgBlur';                     // double 0..1
-  static const String bgTint = 'bgTint';                     // double 0..1
+  static const String bgEnabled = 'bgEnabled'; // bool 总开关
+  static const String bgSourceType = 'bgSourceType'; // int BgSourceType.index
+  static const String bgGradientIndex = 'bgGradientIndex'; // int 0..6
+  static const String bgPresetIndex = 'bgPresetIndex'; // int 1..21
+  static const String bgCustomPath = 'bgCustomPath'; // String
+  static const String bgOpacity = 'bgOpacity'; // double 0..1
+  static const String bgBlur = 'bgBlur'; // double 0..1
+  static const String bgTint = 'bgTint'; // double 0..1
 
   // ===== 全屏信息显示位置 =====
   // 位置值：0=关 / 1=左上 / 2=右上 / 3=左下 / 4=右下
@@ -287,7 +303,7 @@ abstract final class LocalCacheKey {
 }
 
 abstract final class EmbyStorageKeys {
-  static const String servers = 'emby_servers';            // List<Map>
+  static const String servers = 'emby_servers'; // List<Map>
   static const String currentServerId = 'emby_current_server_id';
   // Token 存储，key 为 'emby_token_${serverId}'
   static const String tokenPrefix = 'emby_token_';
@@ -303,10 +319,12 @@ abstract final class JellyfinStorageKeys {
 
 abstract final class AlistStorageKeys {
   // ===== 服务器配置 =====
-  /// 服务器列表存储键（List<Map<String, dynamic>>）
+  /// 服务器列表存储键（`List<Map<String, dynamic>>`）
   static const String servers = 'alist_servers';
+
   /// 当前选中的服务器 ID
   static const String currentServerId = 'alist_current_server_id';
+
   /// Token 前缀，实际存储键为 'alist_token_{serverId}'
   static const String tokenPrefix = 'alist_token_';
 
@@ -345,8 +363,10 @@ abstract final class SmbStorageKeys {
 abstract final class FnosStorageKeys {
   /// 服务器列表 List<Map>
   static const String servers = 'fnos_servers';
+
   /// 当前选中的服务器 ID
   static const String currentServerId = 'fnos_current_server_id';
+
   /// Token 前缀，实际存储键 = 'fnos_token_{serverId}'
   static const String tokenPrefix = 'fnos_token_';
 }

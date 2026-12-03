@@ -22,6 +22,7 @@ class MainActivity : AudioServiceActivity() {
 
     private var pyBridge: PythonPluginBridge? = null
     private var pipChannel: MethodChannel? = null
+    private var browserDownloadBridge: BrowserDownloadBridge? = null
     private var pendingStoragePermissionResult: Result? = null
 
     companion object {
@@ -45,6 +46,11 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
+        browserDownloadBridge = BrowserDownloadBridge.register(
+            this,
+            flutterEngine.dartExecutor.binaryMessenger,
+        )
 
         MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -406,6 +412,13 @@ class MainActivity : AudioServiceActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (browserDownloadBridge?.onRequestPermissionsResult(
+                requestCode,
+                grantResults,
+            ) == true
+        ) {
+            return
+        }
         if (requestCode != RECORDING_STORAGE_PERMISSION_REQUEST) return
         val granted = grantResults.isNotEmpty() &&
             grantResults[0] == PackageManager.PERMISSION_GRANTED

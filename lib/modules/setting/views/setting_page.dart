@@ -6,7 +6,6 @@ import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/modules/setting/views/site_config_page.dart';
 import 'package:yuanying/modules/setting/views/style_setting.dart';
-import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/modules/setting/views/play_setting_page.dart';
 import 'package:yuanying/modules/setting/views/extra_setting_page.dart';
 import 'package:yuanying/modules/setting/views/danmaku_config_page.dart';
@@ -50,6 +49,14 @@ class SettingPage extends StatelessWidget {
               title: '手动源管理',
               subtitle: 't4 / py / dr2 / dr3 / cat / xbpq / xyq / html 本地源',
               onTap: () => Get.toNamed(AppPages.manualSource),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.explore_outlined,
+              title: '浏览器设置',
+              subtitle: '搜索引擎、桌面版网站、起始页与浏览数据',
+              onTap: () => Get.toNamed(AppPages.browserSetting),
             ),
             const SizedBox(height: 8),
             _buildSettingItem(
@@ -254,7 +261,7 @@ class SettingPage extends StatelessWidget {
             borderRadius: Style.mdRadius,
             boxShadow: [
               BoxShadow(
-                color: theme.shadowColor.withOpacity(0.08),
+                color: theme.shadowColor.withValues(alpha: 0.08),
                 blurRadius: 8,
                 offset: const Offset(0, 2),
               ),
@@ -267,7 +274,9 @@ class SettingPage extends StatelessWidget {
                 width: 48,
                 height: 48,
                 decoration: BoxDecoration(
-                  color: theme.colorScheme.primaryContainer.withOpacity(0.2),
+                  color: theme.colorScheme.primaryContainer.withValues(
+                    alpha: 0.2,
+                  ),
                   borderRadius: Style.mdRadius,
                 ),
                 child: Icon(icon, color: theme.colorScheme.primary, size: 24),

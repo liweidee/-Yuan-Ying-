@@ -9,7 +9,11 @@ import 'package:shelf/shelf.dart' as shelf;
 import 'package:shelf/shelf_io.dart' as shelf_io;
 import 'package:shelf_static/shelf_static.dart';
 
+import 'package:yuanying/modules/agent_llm/services/agent_llm_server.dart';
+import 'package:yuanying/modules/agent_ui/services/agent_bootstrap_script.dart';
 import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
+import 'package:yuanying/modules/setting/controllers/ai_config_controller.dart';
+import 'package:get/get.dart';
 
 /// agent-ui 本地静态网关
 ///
@@ -74,12 +78,16 @@ class AgentUiGateway {
       // 所以必须用 Request 构造器重建一个 Request，
       // 且 url 必须是「相对路径」的 Uri（不能以 / 开头），
       // staticHandler 用它来定位文件。
-      shelf.Handler handler = (shelf.Request request) {
+      Future<shelf.Response> handler(shelf.Request request) async {
         final path = request.url.path;
         if (path == 'agent-ui' || path.startsWith('agent-ui/')) {
-          final stripped =
-              path == 'agent-ui' ? '' : path.substring('agent-ui/'.length);
+          final stripped = path == 'agent-ui'
+              ? ''
+              : path.substring('agent-ui/'.length);
           final newPath = stripped.isEmpty ? '' : stripped;
+          if (newPath.isEmpty || newPath == 'index.html') {
+            return _serveIndex(indexFile);
+          }
 
           final newRequest = shelf.Request(
             request.method,
@@ -93,7 +101,7 @@ class AgentUiGateway {
           return staticHandler(newRequest);
         }
         return shelf.Response.notFound('not found');
-      };
+      }
 
       final pipeline = const shelf.Pipeline()
           .addMiddleware(shelf.logRequests())
@@ -123,6 +131,33 @@ class AgentUiGateway {
     // agent-ui 的 index.html 里资源前缀是 /agent-ui/_next/...，
     // 与 assetPrefix: '/agent-ui' 对齐。
     return 'http://127.0.0.1:$port/agent-ui/index.html';
+  }
+
+  Future<shelf.Response> _serveIndex(File file) async {
+    var html = await file.readAsString();
+    final llmUrl = AgentLlmServer.instance.rootUrl;
+    final token = AgentLlmServer.instance.token;
+    final cfg = Get.isRegistered<AiConfigController>()
+        ? Get.find<AiConfigController>().config.value
+        : null;
+    if (llmUrl != null &&
+        token.isNotEmpty &&
+        cfg != null &&
+        cfg.model.trim().isNotEmpty) {
+      html = AgentBootstrapScript.inject(
+        html,
+        baseUrl: llmUrl,
+        token: token,
+        model: cfg.model.trim(),
+      );
+    }
+    return shelf.Response.ok(
+      html,
+      headers: const <String, String>{
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'no-cache',
+      },
+    );
   }
 
   Future<void> stop() async {

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
@@ -17,6 +18,7 @@ class DistroInfo {
   final String name;
   final String version;
   final int sizeBytes;
+  final String sha256;
   final List<({String label, String url})> mirrors;
 
   const DistroInfo({
@@ -24,6 +26,7 @@ class DistroInfo {
     required this.name,
     required this.version,
     required this.sizeBytes,
+    required this.sha256,
     required this.mirrors,
   });
 }
@@ -34,6 +37,7 @@ const kDistros = <DistroInfo>[
     name: 'Alpine',
     version: '3.22.7',
     sizeBytes: 3_500_000,
+    sha256: '7e9b34ff3304381909e566e2c93de450664ccc724191261423974fc121c11623',
     mirrors: [
       (
         label: '华为云',
@@ -57,6 +61,7 @@ const kDistros = <DistroInfo>[
     name: 'Ubuntu',
     version: '24.04.3',
     sizeBytes: 30_000_000,
+    sha256: '7b2dced6dd56ad5e4a813fa25c8de307b655fdabc6ea9213175a92c48dabb048',
     mirrors: [
       (
         label: '清华',
@@ -115,8 +120,31 @@ String softwareSourceLabel(String distroId, String id) {
 class RootfsManager {
   RootfsManager._();
   static final RootfsManager instance = RootfsManager._();
+  static bool _installBusy = false;
 
   Future<void> install(
+    DistroInfo distro, {
+    required void Function(RootfsProgress) onProgress,
+    CancelToken? cancelToken,
+    String? mirrorLabel,
+  }) async {
+    if (_installBusy) {
+      throw StateError('已有 rootfs 安装任务正在运行，请等待完成');
+    }
+    _installBusy = true;
+    try {
+      await _installInternal(
+        distro,
+        onProgress: onProgress,
+        cancelToken: cancelToken,
+        mirrorLabel: mirrorLabel,
+      );
+    } finally {
+      _installBusy = false;
+    }
+  }
+
+  Future<void> _installInternal(
     DistroInfo distro, {
     required void Function(RootfsProgress) onProgress,
     CancelToken? cancelToken,
@@ -141,7 +169,8 @@ class RootfsManager {
 
     final cachedOk =
         tgz.existsSync() &&
-        await tgz.length() >= (distro.sizeBytes * 0.8).round();
+        await tgz.length() >= (distro.sizeBytes * 0.8).round() &&
+        await _sha256OfFile(tgz) == distro.sha256;
 
     if (!cachedOk) {
       if (tgz.existsSync()) {
@@ -189,6 +218,12 @@ class RootfsManager {
               );
             },
           );
+          if (await _sha256OfFile(tgz) != distro.sha256) {
+            try {
+              await tgz.delete();
+            } catch (_) {}
+            throw Exception('镜像校验失败（SHA-256 不符）');
+          }
           downloaded = true;
           break;
         } on RootfsCancelledException {
@@ -206,6 +241,7 @@ class RootfsManager {
           lastDioError = e;
           debugPrint('[RootfsManager] mirror ${mirror.label} failed: $e');
         } catch (e) {
+          lastDioError = null;
           lastError = e is Exception ? e : Exception(e.toString());
           debugPrint('[RootfsManager] mirror ${mirror.label} failed: $e');
         }
@@ -219,47 +255,93 @@ class RootfsManager {
       }
     }
 
+    if (token.isCancelled) throw RootfsCancelledException();
     emit(RootfsStage.extracting);
     await Future.delayed(const Duration(milliseconds: 80));
 
     final rootfsDir = await SandboxPaths.rootfs(distro.id);
     final marker = await SandboxPaths.installedMarker(distro.id);
-    if (marker.existsSync()) {
-      try {
-        await marker.delete();
-      } catch (_) {}
+    final staging = await SandboxPaths.staging(distro.id);
+    final previous = Directory('${rootfsDir.path}.previous');
+    if (staging.existsSync()) {
+      await staging.delete(recursive: true);
     }
-
-    final entries = await rootfsDir.list().toList();
-    for (final e in entries) {
-      try {
-        await e.delete(recursive: true);
-      } catch (_) {}
-    }
-
+    await staging.create(recursive: true);
+    var switched = false;
     try {
-      await _extractTarGz(tgz, rootfsDir);
-    } catch (e) {
       try {
-        await tgz.delete();
-      } catch (_) {}
-      throw Exception('解压失败：$e');
+        await _extractTarGz(tgz, staging);
+      } catch (e) {
+        try {
+          await tgz.delete();
+        } catch (_) {}
+        throw Exception('解压失败：$e');
+      }
+      if (token.isCancelled) throw RootfsCancelledException();
+
+      final shellFile = File(p.join(staging.path, 'bin', 'sh'));
+      final shellLink = Link(p.join(staging.path, 'bin', 'sh'));
+      if (!shellFile.existsSync() && !shellLink.existsSync()) {
+        throw Exception('镜像内容异常：缺少 /bin/sh');
+      }
+
+      emit(RootfsStage.fixingPerms);
+      await _fixPermissions(staging);
+
+      emit(RootfsStage.configuring);
+      await _setupNetwork(distro, staging);
+      if (token.isCancelled) throw RootfsCancelledException();
+
+      if (previous.existsSync()) {
+        final currentEntries = rootfsDir.existsSync()
+            ? await rootfsDir.list().toList()
+            : const <FileSystemEntity>[];
+        if (currentEntries.isEmpty) {
+          if (rootfsDir.existsSync()) {
+            await rootfsDir.delete(recursive: true);
+          }
+          await previous.rename(rootfsDir.path);
+        } else {
+          await previous.delete(recursive: true);
+        }
+      }
+      if (rootfsDir.existsSync()) {
+        await rootfsDir.rename(previous.path);
+      }
+      try {
+        await staging.rename(rootfsDir.path);
+        switched = true;
+      } catch (e) {
+        if (!rootfsDir.existsSync() && previous.existsSync()) {
+          await previous.rename(rootfsDir.path);
+        }
+        throw Exception('切换 rootfs 失败：$e');
+      }
+
+      await marker.writeAsString(
+        jsonEncode({
+          'id': distro.id,
+          'name': distro.name,
+          'version': distro.version,
+          'sha256': distro.sha256,
+          'installedAt': DateTime.now().toIso8601String(),
+        }),
+      );
+      if (previous.existsSync()) {
+        await previous.delete(recursive: true);
+      }
+    } catch (e) {
+      if (!switched && !rootfsDir.existsSync() && previous.existsSync()) {
+        await previous.rename(rootfsDir.path);
+      }
+      rethrow;
+    } finally {
+      if (staging.existsSync()) {
+        try {
+          await staging.delete(recursive: true);
+        } catch (_) {}
+      }
     }
-
-    emit(RootfsStage.fixingPerms);
-    await _fixPermissions(rootfsDir);
-
-    emit(RootfsStage.configuring);
-    await _setupNetwork(distro, rootfsDir);
-
-    await marker.writeAsString(
-      jsonEncode({
-        'id': distro.id,
-        'name': distro.name,
-        'version': distro.version,
-        'installedAt': DateTime.now().toIso8601String(),
-      }),
-    );
 
     try {
       await tgz.delete();
@@ -306,7 +388,14 @@ class RootfsManager {
   }
 
   Future<bool> isInstalled(String distroId) async {
-    return (await SandboxPaths.installedMarker(distroId)).existsSync();
+    final marker = await SandboxPaths.installedMarker(distroId);
+    if (!marker.existsSync()) return false;
+    final rootfs = await SandboxPaths.rootfs(distroId);
+    return FileSystemEntity.typeSync(
+          p.join(rootfs.path, 'bin', 'sh'),
+          followLinks: false,
+        ) !=
+        FileSystemEntityType.notFound;
   }
 
   Future<Map<String, dynamic>?> readMarker(String distroId) async {
@@ -323,8 +412,8 @@ class RootfsManager {
     String? latestId;
     DateTime? latestTime;
     for (final d in kDistros) {
+      if (!await isInstalled(d.id)) continue;
       final marker = await SandboxPaths.installedMarker(d.id);
-      if (!marker.existsSync()) continue;
       try {
         final json = jsonDecode(await marker.readAsString()) as Map;
         final installedAt = json['installedAt']?.toString();
@@ -393,6 +482,10 @@ class RootfsManager {
     }
   }
 
+  Future<String> _sha256OfFile(File file) async {
+    return (await sha256.bind(file.openRead()).first).toString();
+  }
+
   Future<void> _setupNetwork(DistroInfo distro, Directory rootfs) async {
     final resolv = File(p.join(rootfs.path, 'etc/resolv.conf'));
     await resolv.parent.create(recursive: true);
@@ -405,6 +498,19 @@ class RootfsManager {
       'nameserver 223.5.5.5\n'
       'nameserver 119.29.29.29\n',
     );
+
+    // Android 的非 root 进程创建网络 socket 需要 inet GID 3003。
+    // PRoot 不会自动补齐，部分语言运行时和网络工具会因此失败。
+    final group = File(p.join(rootfs.path, 'etc/group'));
+    if (group.existsSync()) {
+      final text = await group.readAsString();
+      if (!text.contains('x:3003:')) {
+        final separator = text.isEmpty || text.endsWith('\n') ? '' : '\n';
+        await group.writeAsString(
+          '$text${separator}android_inet:x:3003:\n',
+        );
+      }
+    }
 
     String sourceId = SandboxPref.softwareMirror;
     if (sourceId.isEmpty) {
@@ -545,6 +651,7 @@ Trusted: yes
     final archive = TarDecoder().decodeBytes(gz);
 
     final normalizedTarget = p.normalize(target.path);
+    final pendingHardLinks = <({String source, String destination})>[];
 
     for (final f in archive) {
       final outPath = p.normalize(p.join(target.path, f.name));
@@ -552,6 +659,19 @@ Trusted: yes
       if (outPath != normalizedTarget &&
           !p.isWithin(normalizedTarget, outPath)) {
         debugPrint('[RootfsManager] skip unsafe entry: ${f.name}');
+        continue;
+      }
+
+      if (f.isHardLink && f.symbolicLink != null) {
+        final source = p.normalize(
+          p.join(p.dirname(outPath), f.symbolicLink!),
+        );
+        if (source != normalizedTarget &&
+            !p.isWithin(normalizedTarget, source)) {
+          debugPrint('[RootfsManager] skip unsafe hard link: ${f.name}');
+          continue;
+        }
+        pendingHardLinks.add((source: source, destination: outPath));
         continue;
       }
 
@@ -591,6 +711,19 @@ Trusted: yes
       }
 
       await Directory(outPath).create(recursive: true);
+    }
+
+    for (final link in pendingHardLinks) {
+      final source = File(link.source);
+      if (!source.existsSync()) {
+        debugPrint(
+          '[RootfsManager] hard link target missing: ${link.source}',
+        );
+        continue;
+      }
+      final destination = File(link.destination);
+      await destination.parent.create(recursive: true);
+      await source.copy(destination.path);
     }
   }
 

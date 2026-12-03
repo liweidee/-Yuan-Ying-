@@ -25,6 +25,14 @@ abstract final class SandboxPaths {
     return dir;
   }
 
+  /// 安装暂存目录：{sandbox}/staging/{distroId}/
+  static Future<Directory> staging(String distroId) async {
+    final root = await SandboxPaths.root();
+    final dir = Directory(p.join(root.path, 'staging', distroId));
+    if (!dir.existsSync()) await dir.create(recursive: true);
+    return dir;
+  }
+
   /// PROOT_TMP_DIR：{sandbox}/proot-tmp/
   static Future<Directory> prootTmp() async {
     final root = await SandboxPaths.root();
@@ -47,5 +55,13 @@ abstract final class SandboxPaths {
     final dir = Directory(p.join(root.path, 'rootfs'));
     if (!dir.existsSync()) await dir.create(recursive: true);
     return File(p.join(dir.path, '$distroId.installed'));
+  }
+
+  /// 沙盒服务 PID 文件：{sandbox}/services/{serviceId}.pid
+  static Future<File> servicePid(String serviceId) async {
+    final root = await SandboxPaths.root();
+    final dir = Directory(p.join(root.path, 'services'));
+    if (!dir.existsSync()) await dir.create(recursive: true);
+    return File(p.join(dir.path, '$serviceId.pid'));
   }
 }

@@ -3,7 +3,7 @@ description: 基于T4结构的播放项目.
 publish_to: "none"
 
 # 应用版本唯一维护点。发布前只修改这里，CI 会自动叠加 GITHUB_RUN_NUMBER。
-version: 1.0.0+1
+version: 1.0.2+1
 
 environment:
   sdk: ">=3.12.0"
@@ -201,12 +201,10 @@ dependency_overrides:
       url: https://github.com/bggRGjQaUbCoE/flutter_inappwebview.git
       path: flutter_inappwebview_android
       ref: v6.1.5
+  # Windows 上游 0.6.0 在打开弹层/处理空回调时会触发原生崩溃。
+  # 固定维护分支中的 Windows 生命周期与空值守卫补丁，Android 保持原依赖。
   flutter_inappwebview_windows:
-    git:
-      url: https://github.com/bggRGjQaUbCoE/flutter_inappwebview.git
-      path: flutter_inappwebview_windows
-      ref: v6.1.5
-
+    path: third_party/flutter_inappwebview_windows
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -214,10 +212,11 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.4
   flutter_lints: ^6.0.0
   flutter_native_splash: ^2.4.6
-  jnigen:
-    git:
-      url: https://github.com/dart-lang/native.git
-      path: pkgs/jnigen
+  # jnigen:
+  #   git:
+  #     url: https://github.com/dart-lang/native.git
+  #     path: pkgs/jnigen
+  #     ref: main
 
 flutter_launcher_icons:
   android: true
@@ -248,6 +247,7 @@ flutter:
   assets:
     - path: assets/images/
     - path: assets/images/bg/
+    - path: assets/images/browser-posters/
     - path: assets/images/lv/
     - path: assets/images/logo/
     - path: assets/images/logo/ico/

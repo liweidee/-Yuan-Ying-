@@ -2,20 +2,20 @@
 
 /// Rootfs 安装阶段
 enum RootfsStage {
-  checking,      // 检查缓存
-  downloading,   // 下载中
-  extracting,    // 解压中
-  fixingPerms,   // 修复权限
-  configuring,   // 配置网络与软件源
-  done,          // 完成
-  failed,        // 失败
+  checking, // 检查缓存
+  downloading, // 下载中
+  extracting, // 解压中
+  fixingPerms, // 修复权限
+  configuring, // 配置网络与软件源
+  done, // 完成
+  failed, // 失败
 }
 
 /// Rootfs 安装进度
 class RootfsProgress {
   final RootfsStage stage;
-  final int received;   // 已下载字节
-  final int total;      // 总字节（0 表示未知）
+  final int received; // 已下载字节
+  final int total; // 总字节（0 表示未知）
   final String? detail; // 附加信息
 
   const RootfsProgress({

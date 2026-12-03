@@ -1,7 +1,6 @@
 // lib/modules/sandbox/widgets/sandbox_import_dialog.dart
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/sandbox/models/sandbox_service.dart';
@@ -168,8 +167,7 @@ class _SandboxImportDialogState extends State<_SandboxImportDialog> {
         children: [
           Row(
             children: [
-              Icon(Icons.check_circle,
-                  size: 16, color: colorScheme.primary),
+              Icon(Icons.check_circle, size: 16, color: colorScheme.primary),
               const SizedBox(width: 6),
               Text(
                 '识别结果：${info.type.label} 项目',
@@ -184,8 +182,7 @@ class _SandboxImportDialogState extends State<_SandboxImportDialog> {
           const SizedBox(height: 8),
           _kv('宿主目录', info.hostDir, colorScheme),
           _kv('沙盒路径', info.sandboxDir, colorScheme),
-          if (info.entryFile != null)
-            _kv('入口文件', info.entryFile!, colorScheme),
+          if (info.entryFile != null) _kv('入口文件', info.entryFile!, colorScheme),
           if (info.port != null) _kv('端口', '${info.port}', colorScheme),
           if (info.installCommand != null)
             _kv('依赖安装', info.installCommand!, colorScheme),
@@ -203,14 +200,16 @@ class _SandboxImportDialogState extends State<_SandboxImportDialog> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: info.warnings
-                    .map((w) => Text(
-                          '· $w',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.orange.shade800,
-                            height: 1.5,
-                          ),
-                        ))
+                    .map(
+                      (w) => Text(
+                        '· $w',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.orange.shade800,
+                          height: 1.5,
+                        ),
+                      ),
+                    )
                     .toList(),
               ),
             ),
@@ -280,6 +279,7 @@ class _SandboxImportDialogState extends State<_SandboxImportDialog> {
     final service = SandboxService(
       id: 'sbx-${DateTime.now().millisecondsSinceEpoch}',
       name: name.isEmpty ? 'imported-app' : name,
+      distroId: widget.distroId,
       command: info.startCommand,
       port: info.port,
       remark: '${info.type.label} 项目（${info.hostDir}）',

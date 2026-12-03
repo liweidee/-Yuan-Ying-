@@ -6,6 +6,15 @@ project(yuanying LANGUAGES CXX)
 # the on-disk name of your application.
 set(BINARY_NAME "yuanying")
 
+# flutter_inappwebview_windows 0.6.0 still includes the experimental coroutine
+# headers. Visual Studio 2026 turns their deprecation into a hard error unless
+# this compatibility macro is defined. Keep this aligned with DsPlayer.
+add_compile_definitions(_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+
+# The patched WebView plugin contains UTF-8 source comments. Without /utf-8,
+# MSVC on a Chinese (936) host can mis-tokenize those comments as syntax errors.
+add_compile_options(/utf-8)
+
 # Explicitly opt in to modern CMake behaviors to avoid warnings with recent
 # versions of CMake.
 cmake_policy(VERSION 3.14...3.25)

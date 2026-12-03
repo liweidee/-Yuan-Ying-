@@ -3,13 +3,13 @@
 import 'dart:collection' show UnmodifiableListView;
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:get/get.dart';
 
 import 'package:yuanying/main.dart' show webViewEnvironment;
 import 'package:yuanying/modules/agent_ui/services/agent_ui_gateway.dart';
+import 'package:yuanying/modules/agent_llm/services/agent_runtime.dart';
 import 'package:yuanying/modules/agent_llm/services/agent_llm_server.dart';
 import 'package:yuanying/modules/setting/controllers/ai_config_controller.dart';
 import 'package:yuanying/modules/setting/models/ai_config.dart';
@@ -137,14 +137,14 @@ class _AgentUiPageState extends State<AgentUiPage> {
     cstore.state.modelConfig = cstore.state.modelConfig || {};
     cstore.state.modelConfig.model = MODEL;
     cstore.state.modelConfig.providerName = 'OpenAI';
-    cstore.state.modelConfig.stream = false;
+    cstore.state.modelConfig.stream = true;
     if (Array.isArray(cstore.state.masks)) {
       cstore.state.masks.forEach(function(m){
         if (!m) return;
         if (!m.modelConfig) m.modelConfig = {};
         m.modelConfig.model = MODEL;
         m.modelConfig.providerName = 'OpenAI';
-        m.modelConfig.stream = false;
+        m.modelConfig.stream = true;
       });
     }
     localStorage.setItem(CKEY, JSON.stringify(cstore));
@@ -167,7 +167,7 @@ class _AgentUiPageState extends State<AgentUiPage> {
             if (!sess.mask.modelConfig) sess.mask.modelConfig = {};
             sess.mask.modelConfig.model = MODEL;
             sess.mask.modelConfig.providerName = 'OpenAI';
-            sess.mask.modelConfig.stream = false;
+            sess.mask.modelConfig.stream = true;
           });
         }
         localStorage.setItem(SKEY, JSON.stringify(ss));
@@ -190,7 +190,7 @@ class _AgentUiPageState extends State<AgentUiPage> {
             if (!m.modelConfig) m.modelConfig = {};
             m.modelConfig.model = MODEL;
             m.modelConfig.providerName = 'OpenAI';
-            m.modelConfig.stream = false;
+            m.modelConfig.stream = true;
           });
         }
         localStorage.setItem(MKEY, JSON.stringify(ms));
@@ -307,16 +307,23 @@ class _AgentUiPageState extends State<AgentUiPage> {
     // 首屏加载时 localStorage 就已经写好，不需要 reload。
     final userScripts = <UserScript>[];
     if (_injectScript != null && _injectScript!.isNotEmpty) {
-      userScripts.add(UserScript(
-        source: _injectScript!,
-        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-      ));
+      userScripts.add(
+        UserScript(
+          source: _injectScript!,
+          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        ),
+      );
     }
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('AI 助手'),
         actions: [
+          IconButton(
+            tooltip: '停止生成',
+            icon: const Icon(Icons.stop_circle_outlined),
+            onPressed: () => AgentRuntime.interruptCurrent(),
+          ),
           IconButton(
             tooltip: '刷新',
             icon: const Icon(Icons.refresh),
@@ -356,7 +363,8 @@ class _AgentUiPageState extends State<AgentUiPage> {
           // （initialUserScripts 已在 AT_DOCUMENT_START 注入过）
           try {
             final currentUrl = await c.evaluateJavascript(
-              source: "(function(){try{var s=localStorage.getItem('access-control');"
+              source:
+                  "(function(){try{var s=localStorage.getItem('access-control');"
                   "if(!s)return null;var j=JSON.parse(s);"
                   "return j.state&&j.state.openaiUrl?j.state.openaiUrl:null;}"
                   "catch(e){return null;}})()",

@@ -38,6 +38,7 @@ class _SandboxPageState extends State<SandboxPage> {
   String? _installedDistro;
   bool _installingRootfs = false;
   bool _autoStartTriggered = false;
+  bool _aiControlEnabled = false;
 
   /// ShellSession.start 内部有多次 await（resolve + 4 次 chmod
   /// + Process.start），期间 _terminalActive 仍为 false、_session 仍为 null，
@@ -75,6 +76,7 @@ class _SandboxPageState extends State<SandboxPage> {
         setState(() {
           _runtimeReady = false;
           _installedDistro = null;
+          _aiControlEnabled = false;
           _services = [];
         });
       }
@@ -91,6 +93,7 @@ class _SandboxPageState extends State<SandboxPage> {
     setState(() {
       _runtimeReady = ready;
       _installedDistro = distro;
+      _aiControlEnabled = SandboxPref.aiControlEnabled;
       _services = services;
     });
 
@@ -217,8 +220,9 @@ class _SandboxPageState extends State<SandboxPage> {
       final probe = await ProotLauncher.probe(distroId);
       if (!probe.ok) {
         final errText = probe.stderr.trim();
-        final firstLine =
-            errText.isEmpty ? '（无错误输出）' : errText.split('\n').first;
+        final firstLine = errText.isEmpty
+            ? '（无错误输出）'
+            : errText.split('\n').first;
         SmartDialog.showToast('沙盒环境不可用：$firstLine');
         debugPrint('[SandboxPage] probe stdout: ${probe.stdout}');
         debugPrint('[SandboxPage] probe stderr: ${probe.stderr}');
@@ -237,8 +241,9 @@ class _SandboxPageState extends State<SandboxPage> {
           if (code != 0) {
             // 异常退出：保留终端 UI 显示真实错误，同时释放 _session
             // （避免 _sendCommand 往已关闭的 stdin 写入）
-            final detail =
-                stderrTail.isEmpty ? '' : '\n最近错误：\n${stderrTail.join('\n')}';
+            final detail = stderrTail.isEmpty
+                ? ''
+                : '\n最近错误：\n${stderrTail.join('\n')}';
             _terminalBuffer.write(
               '\n[会话异常退出，code=$code]$detail\n'
               '\n点「结束」可关闭终端，之后可重新启动。\n',
@@ -327,7 +332,10 @@ class _SandboxPageState extends State<SandboxPage> {
       SmartDialog.showToast('请先安装沙盒环境');
       return;
     }
-    final svc = await showSandboxServiceFormDialog(context);
+    final svc = await showSandboxServiceFormDialog(
+      context,
+      distroId: _installedDistro,
+    );
     if (svc == null) return;
     await SandboxServiceStore.addOrUpdate(svc);
     await _refreshState();
@@ -337,6 +345,7 @@ class _SandboxPageState extends State<SandboxPage> {
   Future<void> _editService(SandboxService existing) async {
     final updated = await showSandboxServiceFormDialog(
       context,
+      distroId: _installedDistro,
       existing: existing,
     );
     if (updated == null) return;
@@ -388,7 +397,7 @@ class _SandboxPageState extends State<SandboxPage> {
     try {
       await SandboxServiceManager.instance.start(
         svc,
-        distroId: distroId,
+        distroId: svc.distroId ?? distroId,
         healthType: healthType,
         healthPath: '/',
         maxRestart: 1,
@@ -421,9 +430,9 @@ class _SandboxPageState extends State<SandboxPage> {
     final svc = SandboxService(
       id: 'sbx-${DateTime.now().millisecondsSinceEpoch}',
       name: '示例保活服务',
+      distroId: _installedDistro,
       // raw string，避免 $(date) 被当成 Dart 插值
-      command:
-          r'while true; do echo "[sample] alive $(date)"; sleep 10; done',
+      command: r'while true; do echo "[sample] alive $(date)"; sleep 10; done',
       port: null,
       remark: '最小存活示例：每 10 秒输出一次心跳，可在运行日志中查看。',
       createdAtMs: DateTime.now().millisecondsSinceEpoch,
@@ -573,26 +582,49 @@ class _SandboxPageState extends State<SandboxPage> {
               height: 1.5,
             ),
           ),
+          const SizedBox(height: 8),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            value: _aiControlEnabled,
+            onChanged: !_runtimeReady
+                ? null
+                : (value) async {
+                    await SandboxPref.setAiControlEnabled(value);
+                    if (mounted) {
+                      setState(() => _aiControlEnabled = value);
+                    }
+                  },
+            title: const Text(
+              '允许 AI 控制沙盒',
+              style: TextStyle(fontSize: 14),
+            ),
+            subtitle: const Text(
+              '允许 AI 查询状态、执行 Linux 命令和提交安装作业',
+              style: TextStyle(fontSize: 12),
+            ),
+          ),
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: kDistros
-                .map((d) => _distroChip(
-                      label: '${d.name} ${d.version}'
-                          '（${(d.sizeBytes / 1024 / 1024).toStringAsFixed(1)}MB）',
-                      distro: d,
-                      enabled: enabled,
-                      colorScheme: colorScheme,
-                    ))
+                .map(
+                  (d) => _distroChip(
+                    label:
+                        '${d.name} ${d.version}'
+                        '（${(d.sizeBytes / 1024 / 1024).toStringAsFixed(1)}MB）',
+                    distro: d,
+                    enabled: enabled,
+                    colorScheme: colorScheme,
+                  ),
+                )
                 .toList(),
           ),
           if (_installedDistro != null) ...[
             const SizedBox(height: 12),
             Row(
               children: [
-                Icon(Icons.check_circle,
-                    size: 16, color: colorScheme.primary),
+                Icon(Icons.check_circle, size: 16, color: colorScheme.primary),
                 const SizedBox(width: 6),
                 Text(
                   '已就绪：$_installedDistro',
@@ -665,8 +697,8 @@ class _SandboxPageState extends State<SandboxPage> {
           color: !enabled
               ? colorScheme.surfaceContainerHighest.withValues(alpha: 0.2)
               : selected
-                  ? colorScheme.primary
-                  : colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
+              ? colorScheme.primary
+              : colorScheme.surfaceContainerHighest.withValues(alpha: 0.3),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
             color: selected
@@ -681,8 +713,8 @@ class _SandboxPageState extends State<SandboxPage> {
             color: !enabled
                 ? colorScheme.outline
                 : selected
-                    ? colorScheme.onPrimary
-                    : colorScheme.onSurface,
+                ? colorScheme.onPrimary
+                : colorScheme.onSurface,
             fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
           ),
         ),
@@ -772,7 +804,9 @@ class _SandboxPageState extends State<SandboxPage> {
                     controller: _terminalInputCtrl,
                     focusNode: _terminalInputFocus,
                     style: const TextStyle(
-                        fontFamily: 'monospace', fontSize: 13),
+                      fontFamily: 'monospace',
+                      fontSize: 13,
+                    ),
                     decoration: InputDecoration(
                       isDense: true,
                       hintText: '输入命令（如 apk add nodejs）…',
@@ -832,8 +866,7 @@ class _SandboxPageState extends State<SandboxPage> {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: colorScheme.primaryContainer
-                        .withValues(alpha: 0.3),
+                    color: colorScheme.primaryContainer.withValues(alpha: 0.3),
                     borderRadius: BorderRadius.circular(4),
                   ),
                   child: Text(
@@ -887,8 +920,9 @@ class _SandboxPageState extends State<SandboxPage> {
                   vertical: 16,
                 ),
                 decoration: BoxDecoration(
-                  color: colorScheme.surfaceContainerHighest
-                      .withValues(alpha: 0.2),
+                  color: colorScheme.surfaceContainerHighest.withValues(
+                    alpha: 0.2,
+                  ),
                   borderRadius: Style.mdRadius,
                 ),
                 child: Text(
@@ -956,8 +990,7 @@ class _SandboxPageState extends State<SandboxPage> {
         children: [
           Row(
             children: [
-              Icon(Icons.dns_outlined,
-                  size: 18, color: colorScheme.primary),
+              Icon(Icons.dns_outlined, size: 18, color: colorScheme.primary),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(

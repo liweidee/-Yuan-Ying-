@@ -171,7 +171,9 @@ class _AppLifecycleObserver extends WidgetsBindingObserver {
       unawaited(MediaProxyBackend.instance.stop());
 
       // 沙盒服务关闭（异步不阻塞）
-      unawaited(SandboxServiceManager.instance.shutdown());
+      unawaited(
+        SandboxServiceManager.instance.shutdown(includeKeepAlive: false),
+      );
 
       // 插件中心服务关闭（fire-and-forget）：
       // detached 生命周期钩子极短（Android 随时会杀进程），

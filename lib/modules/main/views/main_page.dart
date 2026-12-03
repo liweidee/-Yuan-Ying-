@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'dart:async';
 import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:yuanying/common/assets.dart';
@@ -9,7 +8,9 @@ import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
 import 'package:yuanying/modules/setting/controllers/bg_config_controller.dart';
 import 'package:yuanying/common/widgets/floating_navigation_bar.dart';
+import 'package:yuanying/common/widgets/lazy_keep_alive_indexed_stack.dart';
 import 'package:yuanying/core/theme/style.dart';
+import 'package:yuanying/modules/browser/controllers/browser_chrome.dart';
 
 class MainPage extends StatefulWidget {
   const MainPage({super.key});
@@ -63,26 +64,48 @@ class _MainPageState extends State<MainPage> {
       final selectedIndex = _controller.selectedIndex.value;
       final navigationBars = _controller.navigationBars;
       final isWebFullscreen = _controller.isWebFullscreen.value;
+      final isBrowserFullscreen = _controller.isBrowserFullscreen.value;
+      final isAnyFullscreen = isWebFullscreen || isBrowserFullscreen;
+      final selectedBar = navigationBars[selectedIndex];
+      final homeIndex = navigationBars.indexOf(NavigationBarType.home);
+      final exitAnchorIndex = homeIndex >= 0 ? homeIndex : 0;
       final useWebEdgeToEdge =
-          bgActive && navigationBars[selectedIndex] == NavigationBarType.web;
+          bgActive &&
+          (selectedBar == NavigationBarType.web ||
+              selectedBar == NavigationBarType.browser);
 
       return PopScope(
         // 全屏时禁止直接 pop，先由 onPopInvoked 退出全屏
-        canPop: !isWebFullscreen &&
+        canPop:
+            !isAnyFullscreen &&
             _controller.directExitOnBack &&
-            selectedIndex == 0,
-        onPopInvoked: (didPop) {
+            selectedIndex == exitAnchorIndex &&
+            selectedBar != NavigationBarType.browser,
+        onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
+          if (selectedBar == NavigationBarType.browser &&
+              BrowserChrome.backHandler?.call() == true) {
+            return;
+          }
 
           // 全屏时：系统返回键先退出全屏，不退出 App
           if (isWebFullscreen) {
             _controller.setWebFullscreen(false);
             return;
           }
+          if (isBrowserFullscreen) {
+            _controller.setBrowserFullscreen(false);
+            return;
+          }
 
           // 原有逻辑（回首页）
-          if (_controller.directExitOnBack && selectedIndex != 0) {
-            _controller.switchPage(0);
+          if (_controller.directExitOnBack) {
+            if (selectedIndex == exitAnchorIndex &&
+                selectedBar == NavigationBarType.browser) {
+              SystemNavigator.pop();
+            } else if (selectedIndex != exitAnchorIndex) {
+              _controller.switchPage(exitAnchorIndex);
+            }
           }
         },
         child: useBottomNav
@@ -99,13 +122,22 @@ class _MainPageState extends State<MainPage> {
                     statusBarColor: Colors.transparent,
                     statusBarIconBrightness:
                         theme.brightness == Brightness.light
-                            ? Brightness.dark
-                            : Brightness.light,
+                        ? Brightness.dark
+                        : Brightness.light,
                   ),
                 ),
-                body: navigationBars[selectedIndex].page,
+                body: LazyKeepAliveIndexedStack(
+                  index: selectedIndex,
+                  persistentKeys: {
+                    const ValueKey(NavigationBarType.browser),
+                  },
+                  children: [
+                    for (final item in navigationBars)
+                      KeyedSubtree(key: ValueKey(item), child: item.page),
+                  ],
+                ),
                 // 全屏时隐藏移动端底部导航栏
-                bottomNavigationBar: isWebFullscreen
+                bottomNavigationBar: isAnyFullscreen
                     ? null
                     : _buildMobileBottomBar(
                         colorScheme: colorScheme,
@@ -121,7 +153,7 @@ class _MainPageState extends State<MainPage> {
                 padding: padding,
                 selectedIndex: selectedIndex,
                 navigationBars: navigationBars,
-                isWebFullscreen: isWebFullscreen,
+                isWebFullscreen: isAnyFullscreen,
               ),
       );
     });
@@ -175,8 +207,9 @@ class _MainPageState extends State<MainPage> {
                     ),
                     decoration: BoxDecoration(
                       color: bgActive
-                          ? colorScheme.surface
-                              .withValues(alpha: isDark ? 0.65 : 0.55)
+                          ? colorScheme.surface.withValues(
+                              alpha: isDark ? 0.65 : 0.55,
+                            )
                           : colorScheme.surface,
                       border: Border(
                         right: BorderSide(
@@ -204,7 +237,7 @@ class _MainPageState extends State<MainPage> {
                           child: ListView.separated(
                             padding: const EdgeInsets.symmetric(horizontal: 12),
                             itemCount: navigationBars.length,
-                            separatorBuilder: (_, __) =>
+                            separatorBuilder: (_, _) =>
                                 const SizedBox(height: 6),
                             itemBuilder: (context, index) {
                               final item = navigationBars[index];
@@ -227,7 +260,16 @@ class _MainPageState extends State<MainPage> {
           // 固定 key：防止全屏切换时 page 的 Element 被重建导致 WebView 重载
           Expanded(
             key: const ValueKey('desktop_content'),
-            child: navigationBars[selectedIndex].page,
+            child: LazyKeepAliveIndexedStack(
+              index: selectedIndex,
+              persistentKeys: {
+                const ValueKey(NavigationBarType.browser),
+              },
+              children: [
+                for (final item in navigationBars)
+                  KeyedSubtree(key: ValueKey(item), child: item.page),
+              ],
+            ),
           ),
         ],
       ),
@@ -249,20 +291,38 @@ class _MainPageState extends State<MainPage> {
       selectedIndex: selectedIndex,
       onDestinationSelected: _controller.switchPage,
       indicatorColor: Colors.transparent,
-      labelPadding: const EdgeInsets.only(top: 0),
+      labelPadding: EdgeInsets.zero,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
-          return TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colorScheme.primary);
+          return TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: colorScheme.primary,
+          );
         }
-        return TextStyle(fontSize: 11, fontWeight: FontWeight.normal, color: colorScheme.outline);
+        return TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.normal,
+          color: colorScheme.outline,
+        );
       }),
-      overlayColor: WidgetStateProperty.resolveWith((states) => Colors.transparent),
-      destinations: navigationBars.map((item) => NavigationDestination(
-        tooltip: '',
-        icon: Icon(item.icon.icon, size: 24, color: colorScheme.outline),
-        selectedIcon: Icon(item.selectIcon.icon, size: 24, color: colorScheme.primary),
-        label: item.label,
-      )).toList(),
+      overlayColor: WidgetStateProperty.resolveWith(
+        (states) => Colors.transparent,
+      ),
+      destinations: navigationBars
+          .map(
+            (item) => NavigationDestination(
+              tooltip: '',
+              icon: Icon(item.icon.icon, size: 24, color: colorScheme.outline),
+              selectedIcon: Icon(
+                item.selectIcon.icon,
+                size: 24,
+                color: colorScheme.primary,
+              ),
+              label: item.label,
+            ),
+          )
+          .toList(),
     );
 
     Widget compactBottomBar = BottomNavigationBar(
@@ -274,11 +334,19 @@ class _MainPageState extends State<MainPage> {
       iconSize: 16,
       selectedFontSize: 12,
       unselectedFontSize: 12,
-      items: navigationBars.map((item) => BottomNavigationBarItem(
-        icon: Icon(item.icon.icon, size: 16, color: colorScheme.outline),
-        activeIcon: Icon(item.selectIcon.icon, size: 16, color: colorScheme.primary),
-        label: item.label,
-      )).toList(),
+      items: navigationBars
+          .map(
+            (item) => BottomNavigationBarItem(
+              icon: Icon(item.icon.icon, size: 16, color: colorScheme.outline),
+              activeIcon: Icon(
+                item.selectIcon.icon,
+                size: 16,
+                color: colorScheme.primary,
+              ),
+              label: item.label,
+            ),
+          )
+          .toList(),
     );
 
     final capsuleNavigationBar = NavigationBar(
@@ -290,17 +358,35 @@ class _MainPageState extends State<MainPage> {
       onDestinationSelected: _controller.switchPage,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
-          return TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: colorScheme.primary);
+          return TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: colorScheme.primary,
+          );
         }
-        return TextStyle(fontSize: 11, fontWeight: FontWeight.normal, color: colorScheme.outline);
+        return TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.normal,
+          color: colorScheme.outline,
+        );
       }),
-      overlayColor: WidgetStateProperty.resolveWith((states) => Colors.transparent),
-      destinations: navigationBars.map((item) => NavigationDestination(
-        tooltip: '',
-        icon: Icon(item.icon.icon, size: 24, color: colorScheme.outline),
-        selectedIcon: Icon(item.selectIcon.icon, size: 24, color: colorScheme.primary),
-        label: item.label,
-      )).toList(),
+      overlayColor: WidgetStateProperty.resolveWith(
+        (states) => Colors.transparent,
+      ),
+      destinations: navigationBars
+          .map(
+            (item) => NavigationDestination(
+              tooltip: '',
+              icon: Icon(item.icon.icon, size: 24, color: colorScheme.outline),
+              selectedIcon: Icon(
+                item.selectIcon.icon,
+                size: 24,
+                color: colorScheme.primary,
+              ),
+              label: item.label,
+            ),
+          )
+          .toList(),
     );
 
     final minimalNavigationBar = NavigationBar(
@@ -312,13 +398,23 @@ class _MainPageState extends State<MainPage> {
       onDestinationSelected: _controller.switchPage,
       indicatorColor: colorScheme.primaryContainer.withValues(alpha: 0.5),
       labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
-      overlayColor: WidgetStateProperty.resolveWith((states) => Colors.transparent),
-      destinations: navigationBars.map((item) => NavigationDestination(
-        tooltip: item.label,
-        icon: Icon(item.icon.icon, size: 24, color: colorScheme.outline),
-        selectedIcon: Icon(item.selectIcon.icon, size: 24, color: colorScheme.primary),
-        label: item.label,
-      )).toList(),
+      overlayColor: WidgetStateProperty.resolveWith(
+        (states) => Colors.transparent,
+      ),
+      destinations: navigationBars
+          .map(
+            (item) => NavigationDestination(
+              tooltip: item.label,
+              icon: Icon(item.icon.icon, size: 24, color: colorScheme.outline),
+              selectedIcon: Icon(
+                item.selectIcon.icon,
+                size: 24,
+                color: colorScheme.primary,
+              ),
+              label: item.label,
+            ),
+          )
+          .toList(),
     );
 
     Widget bottomBar;
@@ -337,11 +433,23 @@ class _MainPageState extends State<MainPage> {
               ? colorScheme.surface.withValues(alpha: 0.85)
               : colorScheme.surface,
           bottomPadding: 8.0,
-          destinations: navigationBars.map((item) => FloatingNavigationDestination(
-            label: item.label,
-            icon: Icon(item.icon.icon, size: 24, color: colorScheme.outline),
-            selectedIcon: Icon(item.selectIcon.icon, size: 24, color: colorScheme.primary),
-          )).toList(),
+          destinations: navigationBars
+              .map(
+                (item) => FloatingNavigationDestination(
+                  label: item.label,
+                  icon: Icon(
+                    item.icon.icon,
+                    size: 24,
+                    color: colorScheme.outline,
+                  ),
+                  selectedIcon: Icon(
+                    item.selectIcon.icon,
+                    size: 24,
+                    color: colorScheme.primary,
+                  ),
+                ),
+              )
+              .toList(),
         );
         break;
       case NavigationBarStyle.capsule:
@@ -363,12 +471,15 @@ class _MainPageState extends State<MainPage> {
 
       if (style != NavigationBarStyle.floating) {
         finalBottomBar = RepaintBoundary(
-          child: ClipRect( // 限制模糊范围，绝对不让整页模糊
+          child: ClipRect(
+            // 限制模糊范围，绝对不让整页模糊
             child: BackdropFilter(
               filter: ui.ImageFilter.blur(sigmaX: 15, sigmaY: 15),
               child: Container(
                 width: double.infinity, // 撑满全宽去白边
-                color: surfaceColor.withValues(alpha: isDark ? 0.75 : 0.65), // 无边框
+                color: surfaceColor.withValues(
+                  alpha: isDark ? 0.75 : 0.65,
+                ), // 无边框
                 child: bottomBar,
               ),
             ),
@@ -390,7 +501,8 @@ class _MainPageState extends State<MainPage> {
           child: finalBottomBar,
         );
       } else {
-        final double slideFactor = (_controller.barOffset.value / Style.topBarHeight).clamp(0.0, 1.0);
+        final double slideFactor =
+            (_controller.barOffset.value / Style.topBarHeight).clamp(0.0, 1.0);
         return FractionalTranslation(
           translation: Offset(0, slideFactor),
           child: finalBottomBar,
@@ -413,7 +525,7 @@ class _MainPageState extends State<MainPage> {
         height: 44,
         fit: BoxFit.contain,
         excludeFromSemantics: true,
-        errorBuilder: (_, __, ___) => Icon(
+        errorBuilder: (_, _, _) => Icon(
           Icons.tv,
           size: 32,
           color: colorScheme.primary,
@@ -451,7 +563,9 @@ class _NavItem extends StatelessWidget {
           height: 56,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: isSelected ? colorScheme.primaryContainer : Colors.transparent,
+            color: isSelected
+                ? colorScheme.primaryContainer
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(12),
           ),
           child: Column(
@@ -468,7 +582,9 @@ class _NavItem extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
-                  color: isSelected ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                  color: isSelected
+                      ? colorScheme.primary
+                      : colorScheme.onSurfaceVariant,
                 ),
               ),
             ],

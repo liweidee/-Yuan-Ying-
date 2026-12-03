@@ -7,17 +7,22 @@ import 'package:yuanying/modules/sandbox/models/sandbox_service.dart';
 
 Future<SandboxService?> showSandboxServiceFormDialog(
   BuildContext context, {
+  String? distroId,
   SandboxService? existing,
 }) {
   return showDialog<SandboxService>(
     context: context,
-    builder: (_) => _SandboxServiceFormDialog(existing: existing),
+    builder: (_) => _SandboxServiceFormDialog(
+      distroId: distroId,
+      existing: existing,
+    ),
   );
 }
 
 class _SandboxServiceFormDialog extends StatefulWidget {
+  final String? distroId;
   final SandboxService? existing;
-  const _SandboxServiceFormDialog({this.existing});
+  const _SandboxServiceFormDialog({this.distroId, this.existing});
 
   @override
   State<_SandboxServiceFormDialog> createState() =>
@@ -30,16 +35,19 @@ class _SandboxServiceFormDialogState extends State<_SandboxServiceFormDialog> {
   late final TextEditingController _portCtrl;
   late final TextEditingController _remarkCtrl;
   late bool _autostart;
+  late bool _keepAlive;
 
   @override
   void initState() {
     super.initState();
     _nameCtrl = TextEditingController(text: widget.existing?.name ?? '');
     _cmdCtrl = TextEditingController(text: widget.existing?.command ?? '');
-    _portCtrl =
-        TextEditingController(text: widget.existing?.port?.toString() ?? '');
+    _portCtrl = TextEditingController(
+      text: widget.existing?.port?.toString() ?? '',
+    );
     _remarkCtrl = TextEditingController(text: widget.existing?.remark ?? '');
     _autostart = widget.existing?.autostart ?? false;
+    _keepAlive = widget.existing?.keepAlive ?? true;
   }
 
   @override
@@ -120,12 +128,26 @@ class _SandboxServiceFormDialogState extends State<_SandboxServiceFormDialog> {
               // 自启动开关
               SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('自启动',
-                    style: TextStyle(fontSize: 14)),
-                subtitle: const Text('App 冷启动时自动拉起',
-                    style: TextStyle(fontSize: 12)),
+                title: const Text('自启动', style: TextStyle(fontSize: 14)),
+                subtitle: const Text(
+                  'App 冷启动时自动拉起',
+                  style: TextStyle(fontSize: 12),
+                ),
                 value: _autostart,
                 onChanged: (v) => setState(() => _autostart = v),
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  '后台保活',
+                  style: TextStyle(fontSize: 14),
+                ),
+                subtitle: const Text(
+                  '运行后进入前台服务，App 退后台时尽量保持存活',
+                  style: TextStyle(fontSize: 12),
+                ),
+                value: _keepAlive,
+                onChanged: (v) => setState(() => _keepAlive = v),
               ),
             ],
           ),
@@ -164,16 +186,16 @@ class _SandboxServiceFormDialogState extends State<_SandboxServiceFormDialog> {
       }
     }
     final result = SandboxService(
-      id: widget.existing?.id ??
-          'sbx-${DateTime.now().millisecondsSinceEpoch}',
+      id: widget.existing?.id ?? 'sbx-${DateTime.now().millisecondsSinceEpoch}',
       name: name,
+      distroId: widget.existing?.distroId ?? widget.distroId,
       command: cmd,
       port: port,
-      remark:
-          _remarkCtrl.text.trim().isEmpty ? null : _remarkCtrl.text.trim(),
-      createdAtMs: widget.existing?.createdAtMs ??
-          DateTime.now().millisecondsSinceEpoch,
+      remark: _remarkCtrl.text.trim().isEmpty ? null : _remarkCtrl.text.trim(),
+      createdAtMs:
+          widget.existing?.createdAtMs ?? DateTime.now().millisecondsSinceEpoch,
       autostart: _autostart,
+      keepAlive: _keepAlive,
     );
     Navigator.pop(context, result);
   }

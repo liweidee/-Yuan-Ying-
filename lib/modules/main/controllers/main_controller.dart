@@ -5,12 +5,15 @@ import 'package:yuanying/models/common/bar_hide_type.dart';
 import 'package:yuanying/models/common/nav_bar_config.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
 import 'package:yuanying/modules/live/controllers/live_controller.dart';
+import 'package:yuanying/modules/browser/controllers/browser_chrome.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 
 class MainController extends GetxController {
   // ===== 导航配置 =====
-  late List<NavigationBarType> navigationBars = NavigationBarType.values.toList();
+  late List<NavigationBarType> navigationBars = List<NavigationBarType>.of(
+    navigationBarDisplayOrder,
+  );
 
   // ===== 状态管理 =====
   final RxInt selectedIndex = 0.obs;
@@ -52,6 +55,7 @@ class MainController extends GetxController {
     final _ = navStyleVersion.value;
     if (!useBottomNav.value ||
         isWebFullscreen.value ||
+        isBrowserFullscreen.value ||
         currentNavBarStyle == NavigationBarStyle.floating) {
       return 0.0;
     }
@@ -63,6 +67,7 @@ class MainController extends GetxController {
     final _ = navStyleVersion.value;
     if (!useBottomNav.value ||
         isWebFullscreen.value ||
+        isBrowserFullscreen.value ||
         hideBottomBar.value ||
         currentNavBarStyle == NavigationBarStyle.floating) {
       return 0.0;
@@ -74,11 +79,17 @@ class MainController extends GetxController {
   // Web Tab 全屏状态（供 MainPage 隐藏/恢复导航栏）
   // ============================================================
   final RxBool isWebFullscreen = false.obs;
+  final RxBool isBrowserFullscreen = false.obs;
 
   /// 幂等设置；只有真正发生变化时才写入，避免 Worker 循环触发。
   void setWebFullscreen(bool value) {
     if (isWebFullscreen.value == value) return;
     isWebFullscreen.value = value;
+  }
+
+  void setBrowserFullscreen(bool value) {
+    if (isBrowserFullscreen.value == value) return;
+    isBrowserFullscreen.value = value;
   }
 
   // ============================================================
@@ -100,7 +111,9 @@ class MainController extends GetxController {
 
   void _notifyLiveController({required bool pause}) {
     try {
-      final LiveController liveController = Get.find<LiveController>(tag: 'live');
+      final LiveController liveController = Get.find<LiveController>(
+        tag: 'live',
+      );
       if (pause) {
         liveController.pauseBySystem();
       } else {
@@ -115,47 +128,31 @@ class MainController extends GetxController {
 
   void setNavBarConfig() {
     final List<int>? savedSort = SettingPref.navBarSort;
-    final List<NavigationBarType> allValues = NavigationBarType.values.toList();
-
-    if (savedSort == null || savedSort.isEmpty) {
-      navigationBars = allValues;
-    } else {
-      // 1) 按保存顺序重建，过滤越界索引（兜底脏数据）
-      navigationBars = savedSort
-          .where((i) => i >= 0 && i < allValues.length)
-          .map((i) => allValues[i])
-          .toList();
-
-      // 2) 读取"上次保存时已存在的全部枚举值"快照
-      //    老用户没有此快照 → fallback 为当前全部枚举（视为全部已存在）
-      final List? rawSeen =
-          StorageManager.getSetting<List>(SettingBoxKey.navBarSeenValues);
-      final Set<int> seenSet = rawSeen != null
-          ? rawSeen.map((e) => e as int).toSet()
-          : allValues.map((e) => e.index).toSet();
-
-      // 3) 仅补全"不在快照中"的索引（= 新版本新增枚举）
-      final Set<int> savedIndices = savedSort.toSet();
-      bool hasMissing = false;
-      for (final NavigationBarType value in allValues) {
-        final int idx = value.index;
-        if (!savedIndices.contains(idx) && !seenSet.contains(idx)) {
-          navigationBars.add(value);
-          savedSort.add(idx);
-          hasMissing = true;
-        }
-      }
-
-      if (navigationBars.isEmpty) {
-        navigationBars = allValues;
-      }
-
-      if (hasMissing) {
-        SettingPref.navBarSort = savedSort;
-        // 同步快照为"当前全部枚举"，避免下次重复判定
+    final List<dynamic>? rawSeen = StorageManager.getSetting<List>(
+      SettingBoxKey.navBarSeenValues,
+    );
+    final Set<int>? seenSet = rawSeen?.whereType<int>().toSet();
+    navigationBars = resolveNavigationBarOrder(
+      savedSort: savedSort,
+      seenIndices: seenSet,
+    );
+    if (savedSort != null && savedSort.isNotEmpty) {
+      final savedIndices = savedSort.toSet();
+      final hasNewValue = navigationBars.any(
+        (value) => !savedIndices.contains(value.index),
+      );
+      final normalized = navigationBars.map((e) => e.index).toList();
+      final needsNormalization =
+          normalized.length != savedSort.length ||
+          [
+            for (var i = 0; i < normalized.length; i++)
+              normalized[i] != savedSort[i],
+          ].any((different) => different);
+      if (hasNewValue || rawSeen == null || needsNormalization) {
+        SettingPref.navBarSort = normalized;
         StorageManager.setSetting(
           SettingBoxKey.navBarSeenValues,
-          allValues.map((e) => e.index).toList(),
+          NavigationBarType.values.map((e) => e.index).toList(),
         );
       }
     }
@@ -211,6 +208,11 @@ class MainController extends GetxController {
     if (liveIdx != -1 && oldIndex == liveIdx) {
       _notifyLiveController(pause: true);
     }
+    if (oldIndex >= 0 &&
+        oldIndex < navigationBars.length &&
+        navigationBars[oldIndex] == NavigationBarType.browser) {
+      BrowserChrome.pauseMediaHandler?.call();
+    }
 
     selectedIndex.value = index;
     // 收齐状态属于当前页面，切换 Tab 时恢复可见，避免首页状态带到
@@ -221,6 +223,7 @@ class MainController extends GetxController {
     // 切换 Tab 时退出 Web 全屏
     //   放在 selectedIndex 之后，避免 WebTabPage 可见时顶栏闪烁。
     setWebFullscreen(false);
+    setBrowserFullscreen(false);
 
     // 如果切到直播 Tab → 恢复直播（仅当用户没有手动暂停时）
     if (liveIdx != -1 && index == liveIdx) {

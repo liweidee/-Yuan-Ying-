@@ -60,9 +60,7 @@ abstract final class AppContextProvider {
     try {
       if (!Get.isRegistered<SourceManager>()) return null;
       final sm = Get.find<SourceManager>();
-      final sites = sm.sites;
-      if (sites is List) return sites;
-      return null;
+      return sm.sites;
     } catch (e) {
       debugPrint('[AppContextProvider] readSourceSites 异常: $e');
       return null;

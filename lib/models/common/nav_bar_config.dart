@@ -6,6 +6,7 @@ import 'package:yuanying/modules/live/views/live_page.dart';
 import 'package:yuanying/modules/setting/views/setting_page.dart';
 import 'package:yuanying/modules/emby/views/lab_page.dart';
 import 'package:yuanying/modules/download/views/cache_manager_page.dart';
+import 'package:yuanying/modules/browser/views/browser_page.dart';
 import 'package:yuanying/modules/web_tab/views/web_tab_page.dart';
 
 /// 导航栏类型枚举
@@ -44,13 +45,20 @@ enum NavigationBarType implements EnumWithLabel {
     '实验室',
     Icon(Icons.science_outlined, size: 24),
     Icon(Icons.science, size: 24),
-    const LabPage(),
+    LabPage(),
   ),
   setting(
     '设置',
     Icon(Icons.settings_outlined, size: 24),
     Icon(Icons.settings, size: 24),
     SettingPage(),
+  ),
+  // Appended intentionally to keep persisted enum indexes stable.
+  browser(
+    '浏览',
+    Icon(Icons.explore_outlined, size: 24),
+    Icon(Icons.explore, size: 24),
+    BrowserPage(),
   ),
   ;
 
@@ -61,6 +69,75 @@ enum NavigationBarType implements EnumWithLabel {
   final Widget page;
 
   const NavigationBarType(this.label, this.icon, this.selectIcon, this.page);
+}
+
+const List<NavigationBarType> navigationBarDisplayOrder = [
+  NavigationBarType.home,
+  NavigationBarType.live,
+  NavigationBarType.web,
+  NavigationBarType.browser,
+  NavigationBarType.localFile,
+  NavigationBarType.download,
+  NavigationBarType.lab,
+  NavigationBarType.setting,
+];
+
+List<NavigationBarType> resolveNavigationBarOrder({
+  required List<int>? savedSort,
+  required Set<int>? seenIndices,
+}) {
+  if (savedSort == null || savedSort.isEmpty) {
+    return List<NavigationBarType>.of(navigationBarDisplayOrder);
+  }
+
+  const allValues = NavigationBarType.values;
+  final validIndices = allValues.map((e) => e.index).toSet();
+  final savedIndices = savedSort.where(validIndices.contains).toSet();
+  final merged = savedIndices
+      .toList()
+      .map((index) => allValues[index])
+      .toList();
+  final knownIndices =
+      seenIndices ??
+      allValues
+          .where((e) => e.index <= NavigationBarType.setting.index)
+          .map((e) => e.index)
+          .toSet();
+
+  for (final item in navigationBarDisplayOrder) {
+    if (savedIndices.contains(item.index) ||
+        knownIndices.contains(item.index)) {
+      continue;
+    }
+    final displayIndex = navigationBarDisplayOrder.indexOf(item);
+    var insertAt = merged.length;
+    for (var i = displayIndex - 1; i >= 0; i--) {
+      final position = merged.indexOf(navigationBarDisplayOrder[i]);
+      if (position >= 0) {
+        insertAt = position + 1;
+        break;
+      }
+    }
+    if (insertAt == merged.length) {
+      for (
+        var i = displayIndex + 1;
+        i < navigationBarDisplayOrder.length;
+        i++
+      ) {
+        final position = merged.indexOf(navigationBarDisplayOrder[i]);
+        if (position >= 0) {
+          insertAt = position;
+          break;
+        }
+      }
+    }
+    merged.insert(insertAt.clamp(0, merged.length), item);
+    savedIndices.add(item.index);
+  }
+
+  return merged.isEmpty
+      ? List<NavigationBarType>.of(navigationBarDisplayOrder)
+      : merged;
 }
 
 /// 导航栏样式（移动端）

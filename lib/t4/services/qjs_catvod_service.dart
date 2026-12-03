@@ -1243,7 +1243,14 @@ class _QjsCatVodWorker {
       _loader!.localModules[moduleName] = source;
       return moduleName;
     }
-    if (apiUrl.contains('\n') || apiUrl.contains('export ')) {
+    final looksLikeInlineSource =
+        apiUrl.contains('\n') ||
+        apiUrl.contains('export ') ||
+        RegExp(r'\b(?:var|const|let)\s+rule\b').hasMatch(apiUrl) ||
+        apiUrl.contains('function ') ||
+        apiUrl.contains('__jsEvalReturn') ||
+        apiUrl.trimLeft().startsWith('{');
+    if (looksLikeInlineSource) {
       final moduleName =
           'inline://catvod/${DateTime.now().microsecondsSinceEpoch}.js';
       _loader!.inlineModules[moduleName] = apiUrl;

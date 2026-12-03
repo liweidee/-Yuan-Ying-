@@ -18,6 +18,7 @@ import 'package:yuanying/modules/setting/views/bar_set.dart';
 import 'package:yuanying/modules/setting/views/extra_setting_page.dart';
 import 'package:yuanying/modules/webdav/views/webdav_setting_page.dart';
 import 'package:yuanying/modules/webview/views/webview_page.dart';
+import 'package:yuanying/modules/browser/views/browser_settings_page.dart';
 import 'package:yuanying/modules/disclaimer/views/disclaimer_page.dart';
 import 'package:yuanying/modules/debug_log/views/debug_log_page.dart';
 import 'package:yuanying/modules/setting/views/about_page.dart';
@@ -119,6 +120,7 @@ class AppPages {
   static const String extraSetting = '/extraSetting';
   static const String webdav = '/webdav';
   static const String webview = '/webview';
+  static const String browserSetting = '/browser_setting';
   static const String disclaimer = '/disclaimer';
   static const String about = '/about';
   static const String debugLogs = '/debugLogs';
@@ -148,7 +150,7 @@ class AppPages {
   static const String jellyfinMain = '/jellyfin/main';
   static const String jellyfinDetail = '/jellyfin/detail';
   static const String jellyfinLibrary = '/jellyfin/library';
-  
+
   static const String alistServerConfig = '/alist/server_config';
   static const String alistMain = '/alist/main';
   static const String alistFileList = '/alist/file_list';
@@ -174,11 +176,11 @@ class AppPages {
 
   // FnOS 飞牛影视
   static const String fnosServerConfig = '/fnos/server_config';
-  static const String fnosMain         = '/fnos/main';
-  static const String fnosLibrary      = '/fnos/library';
-  static const String fnosDetail       = '/fnos/detail';
-  static const String fnosFavorite     = '/fnos/favorite';
-  static const String fnosSearch     = '/fnos/search';
+  static const String fnosMain = '/fnos/main';
+  static const String fnosLibrary = '/fnos/library';
+  static const String fnosDetail = '/fnos/detail';
+  static const String fnosFavorite = '/fnos/favorite';
+  static const String fnosSearch = '/fnos/search';
 
   // 洛雪音乐
   static const String lxMusic = '/lab/lx_music';
@@ -216,10 +218,7 @@ class AppPages {
     GetPage(name: siteConfig, page: () => const SiteConfigPage()),
     GetPage(name: detail, page: () => const DetailPage()),
     GetPage(name: about, page: () => const AboutPage()),
-    GetPage(
-      name: dlna,
-      page: () => const DLNAPage()
-    ),
+    GetPage(name: dlna, page: () => const DLNAPage()),
     GetPage(name: search, page: () => const SearchPage()),
     GetPage(name: searchResult, page: () => const SearchResultPage()),
     GetPage(name: favorite, page: () => const FavoritePage()),
@@ -231,6 +230,7 @@ class AppPages {
     GetPage(name: extraSetting, page: () => const ExtraSettingPage()),
     GetPage(name: webdav, page: () => const WebDavSettingPage()),
     GetPage(name: webview, page: () => const WebviewPage()),
+    GetPage(name: browserSetting, page: () => const BrowserSettingsPage()),
     GetPage(
       name: disclaimer,
       page: () => const DisclaimerPage(),
@@ -253,10 +253,7 @@ class AppPages {
     GetPage(name: mangaDetail, page: () => const MangaDetailPage()),
     GetPage(name: mangaReader, page: () => const MangaReaderPage()),
     GetPage(name: musicDetail, page: () => const MusicDetailPage()),
-    GetPage(
-      name: musicPlayer,
-      page: () => const PlayerCard()
-    ),
+    GetPage(name: musicPlayer, page: () => const PlayerCard()),
     GetPage(
       name: AppPages.tmdbDetail,
       page: () => TmdbDetailPage(
@@ -351,19 +348,10 @@ class AppPages {
       name: fnosDetail,
       page: () => const FnosDetailPage(),
     ),
-    GetPage(
-      name: fnosFavorite,
-      page: () => const FnosFavoritePage()
-    ),
-    GetPage(
-      name: fnosSearch,
-      page: () => const FnosSearchPage()
-    ),
+    GetPage(name: fnosFavorite, page: () => const FnosFavoritePage()),
+    GetPage(name: fnosSearch, page: () => const FnosSearchPage()),
 
-    GetPage(
-      name: lxMusic,
-      page: () => const LxMusicPage()
-    ),
+    GetPage(name: lxMusic, page: () => const LxMusicPage()),
     GetPage(
       name: lxMusicDetail,
       page: () => const LxMusicDetailPage(),

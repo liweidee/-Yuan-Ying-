@@ -10,6 +10,7 @@ import 'package:yuanying/modules/agent_llm/services/agent_tool_registry.dart';
 import 'package:yuanying/modules/agent_llm/services/capabilities/agent_capability.dart';
 import 'package:yuanying/modules/agent_llm/utils/keyword_matcher.dart';
 import 'package:yuanying/modules/agent_llm/utils/message_utils.dart';
+import 'package:yuanying/modules/video/controllers/video_controller.dart';
 import 'package:yuanying/plugin/pl_player/controller.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 
@@ -28,10 +29,16 @@ class PlaybackCapability extends AgentCapability {
 
   @override
   void register(AgentToolRegistry registry) {
-    registry.register(_buildSearchVideo());
-    registry.register(_buildOpenVideo());
-    registry.register(_buildGetPlayerState());
-    registry.register(_buildGetAppState());
+    registry
+      ..register(_buildSearchVideo())
+      ..register(_buildOpenVideo())
+      ..register(_buildGetPlayerState())
+      ..register(_buildGetAppState())
+      ..register(_buildPlayPause())
+      ..register(_buildSeek())
+      ..register(_buildPlaybackSpeed())
+      ..register(_buildPlaybackVolume())
+      ..register(_buildEpisodeControl());
   }
 
   // ============================================================
@@ -134,8 +141,8 @@ class PlaybackCapability extends AgentCapability {
         Map<String, dynamic>? site;
         if (siteKey.isNotEmpty && Get.isRegistered<SourceManager>()) {
           site = Get.find<SourceManager>().sites.firstWhereOrNull(
-                (s) => s['key']?.toString() == siteKey,
-              );
+            (s) => s['key']?.toString() == siteKey,
+          );
         }
         String pwd = 'tinydust';
         if (site != null) {
@@ -144,11 +151,14 @@ class PlaybackCapability extends AgentCapability {
             pwd = ext['pwd'].toString();
           }
         }
-        Get.toNamed(AppPages.detail, arguments: {
-          'vodId': vodId,
-          'pwd': pwd,
-          if (site != null) 'site': site,
-        });
+        Get.toNamed(
+          AppPages.detail,
+          arguments: {
+            'vodId': vodId,
+            'pwd': pwd,
+            if (site != null) 'site': site,
+          },
+        );
         return {
           'ok': true,
           'action': '已打开详情页',
@@ -258,6 +268,239 @@ class PlaybackCapability extends AgentCapability {
       },
       // get_app_state 是显式查询工具，不设兜底
       fallbackIntentMatcher: null,
+    );
+  }
+
+  AgentTool _buildPlayPause() {
+    return AgentTool(
+      name: 'control_playback',
+      description: '播放、暂停或切换当前视频的播放状态',
+      usageGuide: '''
+【什么时候用】
+- 用户说播放、继续、暂停、暂停一下、继续播
+
+【参数】
+- action：play / pause / toggle
+
+【规则】
+- 必须在当前存在播放器时使用
+- 根据工具返回结果告知用户，不要假装操作成功
+''',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'action': <String, dynamic>{
+            'type': 'string',
+            'description': 'play / pause / toggle',
+          },
+        },
+        'required': <String>['action'],
+      },
+      execute: (args) async {
+        final action = args['action']?.toString().toLowerCase() ?? '';
+        final controller = PlPlayerController.getInstance();
+        switch (action) {
+          case 'play':
+            await controller.play();
+          case 'pause':
+            await controller.pause();
+          case 'toggle':
+            if (controller.playerStatus.value.isPlaying) {
+              await controller.pause();
+            } else {
+              await controller.play();
+            }
+          default:
+            return <String, dynamic>{
+              'is_success': false,
+              'error_msg': 'action 仅支持 play / pause / toggle',
+            };
+        }
+        return <String, dynamic>{
+          'is_success': true,
+          'verified_data': <String, dynamic>{
+            'playing': controller.playerStatus.value.isPlaying,
+          },
+        };
+      },
+    );
+  }
+
+  AgentTool _buildSeek() {
+    return AgentTool(
+      name: 'seek_playback',
+      description: '将当前视频跳转到指定秒数',
+      usageGuide: '''
+【什么时候用】
+- 用户说跳到第几分钟、快进到 120 秒、回到开头
+
+【参数】
+- positionSec：目标秒数，必须大于等于 0
+''',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'positionSec': <String, dynamic>{
+            'type': 'number',
+            'description': '目标播放位置，单位秒',
+          },
+        },
+        'required': <String>['positionSec'],
+      },
+      execute: (args) async {
+        final seconds = int.tryParse('${args['positionSec']}') ?? -1;
+        if (seconds < 0) {
+          return <String, dynamic>{
+            'is_success': false,
+            'error_msg': 'positionSec 必须是大于等于 0 的整数',
+          };
+        }
+        final controller = PlPlayerController.getInstance();
+        await controller.seekTo(Duration(seconds: seconds));
+        return <String, dynamic>{
+          'is_success': true,
+          'verified_data': <String, dynamic>{
+            'position': controller.position.inSeconds,
+          },
+        };
+      },
+    );
+  }
+
+  AgentTool _buildPlaybackSpeed() {
+    return AgentTool(
+      name: 'set_playback_speed',
+      description: '设置当前视频播放倍速',
+      usageGuide: '''
+【参数】
+- speed：倍速，建议范围 0.5～3.0
+''',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'speed': <String, dynamic>{
+            'type': 'number',
+            'description': '0.5～3.0',
+          },
+        },
+        'required': <String>['speed'],
+      },
+      execute: (args) async {
+        final raw = double.tryParse('${args['speed']}');
+        if (raw == null) {
+          return <String, dynamic>{
+            'is_success': false,
+            'error_msg': 'speed 必须是数字',
+          };
+        }
+        final speed = raw.clamp(0.5, 3.0).toDouble();
+        final controller = PlPlayerController.getInstance();
+        await controller.setPlaybackSpeed(speed);
+        return <String, dynamic>{
+          'is_success': true,
+          'verified_data': <String, dynamic>{'speed': speed},
+        };
+      },
+    );
+  }
+
+  AgentTool _buildPlaybackVolume() {
+    return AgentTool(
+      name: 'set_playback_volume',
+      description: '设置当前视频音量',
+      usageGuide: '''
+【参数】
+- volume：0～100，0 为静音，100 为最大
+''',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'volume': <String, dynamic>{
+            'type': 'number',
+            'description': '0～100',
+          },
+        },
+        'required': <String>['volume'],
+      },
+      execute: (args) async {
+        final raw = double.tryParse('${args['volume']}');
+        if (raw == null) {
+          return <String, dynamic>{
+            'is_success': false,
+            'error_msg': 'volume 必须是数字',
+          };
+        }
+        final volume = raw.clamp(0, 100).toDouble() / 100;
+        final controller = PlPlayerController.getInstance();
+        await controller.setVolume(volume);
+        return <String, dynamic>{
+          'is_success': true,
+          'verified_data': <String, dynamic>{
+            'volume': (volume * 100).round(),
+          },
+        };
+      },
+    );
+  }
+
+  AgentTool _buildEpisodeControl() {
+    return AgentTool(
+      name: 'control_episode',
+      description: '切换当前视频的上一集或下一集',
+      usageGuide: '''
+【什么时候用】
+- 用户说下一集、上一集、往前一集、继续下一集
+
+【参数】
+- action：next / previous
+
+【规则】
+- 必须先有当前播放上下文
+- 已是第一集或最后一集时如实告知
+''',
+      parameters: <String, dynamic>{
+        'type': 'object',
+        'properties': <String, dynamic>{
+          'action': <String, dynamic>{
+            'type': 'string',
+            'description': 'next / previous',
+          },
+        },
+        'required': <String>['action'],
+      },
+      execute: (args) async {
+        final action = args['action']?.toString().toLowerCase() ?? '';
+        if (action != 'next' && action != 'previous' && action != 'prev') {
+          return <String, dynamic>{
+            'is_success': false,
+            'error_msg': 'action 仅支持 next / previous',
+          };
+        }
+        final context = PlaybackContextRegistry.instance.current;
+        if (context == null) {
+          return <String, dynamic>{
+            'is_success': false,
+            'error_msg': '当前没有播放上下文',
+          };
+        }
+        final detail = context.controllerTag.isNotEmpty
+            ? Get.find<DetailController>(tag: context.controllerTag)
+            : Get.find<DetailController>();
+        final success = switch (action) {
+          'next' => await detail.playNext(),
+          'previous' || 'prev' => await detail.playPrev(),
+          _ => false,
+        };
+        return <String, dynamic>{
+          'is_success': success,
+          if (!success) 'error_msg': '无法切换到目标剧集',
+          'verified_data': <String, dynamic>{
+            'vodName': context.vodName,
+            'episodeName':
+                PlaybackContextRegistry.instance.current?.episodeName,
+          },
+        };
+      },
     );
   }
 }

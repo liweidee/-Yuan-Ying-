@@ -115,6 +115,28 @@ class QjsDrpy3Service implements ISpiderService {
   /// 语义：确保 worker isolate 已创建且 drpy3 bundle 装载完成。
   Future<bool> ensureInitialized() => _ensureWorker();
 
+  /// 显式加载一个源并等待加载协议完成。
+  ///
+  /// 该入口与 [switchSite] 的延迟加载语义分开，供源开发试跑等需要严格
+  /// 串行等待结果的调用方使用，不影响 SourceManager 的切源流程。
+  Future<void> loadSource(
+    String apiUrl,
+    String siteKey, {
+    dynamic ext,
+  }) async {
+    _currentKey = siteKey;
+    _pendingExt = ext is String ? ext : (ext?.toString() ?? '');
+    if (!await _ensureWorker()) {
+      throw StateError('drpy3 worker not ready');
+    }
+    await _call('loadSource', [apiUrl, siteKey, _pendingExt]);
+  }
+
+  /// 调用已加载源中的任意运行时环节，并返回原始 JSON 解码结果。
+  Future<dynamic> callSource(String method, List<dynamic> args) {
+    return _call('callSource', [method, args]);
+  }
+
   void _onWorkerMessage(dynamic msg) {
     if (msg is! Map) return;
     final type = msg['type'];
@@ -520,6 +542,11 @@ class _Drpy3WorkerImpl {
           args[0],
           [],
         ]);
+      case 'callSource':
+        return await _callSourceDynamic(
+          args[0].toString(),
+          (args[1] as List?) ?? const <dynamic>[],
+        );
       default:
         throw ArgumentError('unknown method: $method');
     }
@@ -961,7 +988,7 @@ class _Drpy3WorkerImpl {
     }
   }
 
-  Future<Map<String, dynamic>> _callSource(
+  Future<dynamic> _callSourceDynamic(
     String fn,
     List<dynamic> args,
   ) async {
@@ -981,22 +1008,31 @@ class _Drpy3WorkerImpl {
         argsJson,
       ]);
       if (resultJson is String) {
-        final parsed = jsonDecode(resultJson);
-        if (parsed is Map) {
-          if (parsed.containsKey('__drpy3_error')) {
-            final err = parsed['__drpy3_error'];
-            return {
-              'success': false,
-              'error': err is Map ? err['error']?.toString() : err.toString(),
-            };
-          }
-          return parsed.cast<String, dynamic>();
-        }
+        return jsonDecode(resultJson);
       }
-      return {'success': false, 'error': 'unexpected'};
+      return resultJson;
     } catch (e) {
       return {'success': false, 'error': e.toString()};
     }
+  }
+
+  Future<Map<String, dynamic>> _callSource(
+    String fn,
+    List<dynamic> args,
+  ) async {
+    final parsed = await _callSourceDynamic(fn, args);
+    if (parsed is Map) {
+      final map = parsed.cast<String, dynamic>();
+      if (map.containsKey('__drpy3_error')) {
+        final err = map['__drpy3_error'];
+        return {
+          'success': false,
+          'error': err is Map ? err['error']?.toString() : err.toString(),
+        };
+      }
+      return map;
+    }
+    return {'success': false, 'error': 'unexpected: $parsed'};
   }
 
   /// 用于日志：URL 只保留文件名（如 0.ts、2000.m3u8），长 URL 不刷屏。

@@ -116,6 +116,26 @@ class QjsDrpy2Service implements ISpiderService {
     }
   }
 
+  /// 显式加载一个本地源并等待 DR2 初始化完成。
+  ///
+  /// 供源开发试跑使用，与 [switchSite] 的 fire-and-forget 语义分开。
+  Future<void> loadSource(
+    String apiUrl,
+    String siteKey, {
+    dynamic ext,
+  }) async {
+    _currentKey = siteKey;
+    if (!await ensureInitialized()) {
+      throw StateError('drpy2 worker not ready');
+    }
+    await _send('switchSite', [apiUrl, siteKey, ext]);
+  }
+
+  /// 调用已加载源中的任意 DR2 导出函数，并返回原始解码结果。
+  Future<dynamic> callSource(String method, List<dynamic> args) {
+    return _send('call', [method, args]);
+  }
+
   Future<bool> init() async {
     if (_ready) return true;
 
