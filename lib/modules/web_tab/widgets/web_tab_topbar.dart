@@ -1,8 +1,5 @@
-// lib/modules/web_tab/widgets/web_tab_topbar.dart
-import 'dart:math' as math;
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
+import 'package:yuanying/common/widgets/adaptive_top_bar_surface.dart';
 import 'package:yuanying/common/widgets/marquee.dart';
 
 class WebTabTopBar extends StatelessWidget {
@@ -38,17 +35,6 @@ class WebTabTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final mediaTop = MediaQuery.viewPaddingOf(context).top;
-    final rawTop = MediaQueryData.fromView(
-      View.of(context),
-    ).viewPadding.top;
-    final topInset = math.max(mediaTop, rawTop);
-    final padding = EdgeInsets.only(
-      top: wallpaperActive ? topInset + 4 : 4,
-      left: 8,
-      right: 4,
-      bottom: 6,
-    );
     final content = Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -136,42 +122,9 @@ class WebTabTopBar extends StatelessWidget {
       ],
     );
 
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-    final borderColor = cs.outline.withValues(alpha: 0.08);
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (wallpaperActive)
-          RepaintBoundary(
-            child: ClipRect(
-              child: BackdropFilter(
-                filter: ui.ImageFilter.blur(sigmaX: 15, sigmaY: 15),
-                child: Container(
-                  width: double.infinity,
-                  padding: padding,
-                  decoration: BoxDecoration(
-                    color: cs.surface.withValues(alpha: isDark ? 0.75 : 0.65),
-                    border: Border(
-                      bottom: BorderSide(color: borderColor, width: 0.5),
-                    ),
-                  ),
-                  child: content,
-                ),
-              ),
-            ),
-          )
-        else
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: cs.surface,
-              border: Border(
-                bottom: BorderSide(color: borderColor, width: 0.5),
-              ),
-            ),
-            child: Padding(padding: padding, child: content),
-          ),
-      ],
+    return AdaptiveTopBarSurface(
+      wallpaperActive: wallpaperActive,
+      child: content,
     );
   }
 

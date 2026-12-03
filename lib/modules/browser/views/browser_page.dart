@@ -21,6 +21,7 @@ import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/modules/browser/controllers/browser_chrome.dart';
 import 'package:yuanying/modules/browser/widgets/browser_background.dart';
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
+import 'package:yuanying/modules/setting/models/setting_pref.dart';
 import 'package:get/get.dart';
 import 'package:flutter/material.dart';
 
@@ -100,92 +101,89 @@ class _BrowserPageState extends State<BrowserPage> with BrowserPageActions {
     final bottomInset = _fullscreen ? 0.0 : MainBottomBarInsets.of(context);
     return ColoredBox(
       color: BrowserBackground.pageColor(Theme.of(context).colorScheme),
-      child: SafeArea(
-        top: !_fullscreen,
-        bottom: false,
-        child: Padding(
-          padding: EdgeInsets.only(bottom: bottomInset),
-          child: LayoutBuilder(
-            builder: (context, cons) {
-              _ctl.viewportWidth = cons.maxWidth;
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  Column(
-                    children: [
-                      if (!_fullscreen)
-                        BrowserToolbar(
+      child: Padding(
+        padding: EdgeInsets.only(bottom: bottomInset),
+        child: LayoutBuilder(
+          builder: (context, cons) {
+            _ctl.viewportWidth = cons.maxWidth;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Column(
+                  children: [
+                    if (!_fullscreen)
+                      BrowserToolbar(
+                        controller: _ctl,
+                        addressBar: AddressBar(
                           controller: _ctl,
-                          addressBar: AddressBar(
-                            controller: _ctl,
-                            onEdit: openAddressEditor,
-                          ),
-                          onTabPanel: openTabPanel,
-                          onMenu: openMenu,
-                          onTabNew: newTab,
-                          onHome: _ctl.goHome,
+                          onEdit: openAddressEditor,
                         ),
-                      Expanded(
-                        child: Obx(() {
-                          final tabs = List.of(_ctl.tabs);
-                          final active = _ctl.activeTab;
-                          final showStart = active == null || active.isBlank;
-                          final showError = !showStart && active.failed.value;
-                          return BrowserContent(
-                            tabHosts: [
-                              for (final t in tabs)
-                                BrowserTabHost(
-                                  key: ValueKey(t.id),
-                                  controller: _ctl,
-                                  tab: t,
-                                  onLongLink: openLinkSheet,
-                                ),
-                            ],
-                            activeIndex: _ctl.activeIndex.value,
-                            showStart: showStart,
-                            startPage: BrowserStartPage(
-                              controller: _ctl,
-                              onOpenUrl: _ctl.openInCurrentTab,
-                              onOpenBookmarks: openBookmarks,
-                              onOpenHistory: openHistory,
-                              onOpenDownloads: showDownloads,
-                              onOpenSettings: openSettings,
-                            ),
-                            showError: showError,
-                            errorView: BrowserErrorView(
-                              message: active?.errorText.value ?? '',
-                              onRetry: _ctl.reload,
-                              onEdit: _ctl.requestAddressFocus,
-                            ),
-                            findBar: _ctl.findVisible.value
-                                ? FindInPageBar(controller: _ctl)
-                                : null,
-                          );
-                        }),
+                        onTabPanel: openTabPanel,
+                        onMenu: openMenu,
+                        onTabNew: newTab,
+                        onHome: _ctl.goHome,
+                        wallpaperActive: SettingPref.bgActive,
                       ),
-                    ],
-                  ),
-                  if (_fullscreen)
-                    Positioned(
-                      right: 12,
-                      top: 12,
-                      child: SafeArea(
-                        child: Material(
-                          color: Colors.black45,
-                          shape: const CircleBorder(),
-                          child: IconButton(
-                            tooltip: '退出全屏',
-                            color: Colors.white,
-                            icon: const Icon(Icons.fullscreen_exit),
-                            onPressed: () => _setFullscreen(false),
+                    Expanded(
+                      child: Obx(() {
+                        final tabs = List.of(_ctl.tabs);
+                        final active = _ctl.activeTab;
+                        final showStart = active == null || active.isBlank;
+                        final showError = !showStart && active.failed.value;
+                        return BrowserContent(
+                          tabHosts: [
+                            for (final t in tabs)
+                              BrowserTabHost(
+                                key: ValueKey(t.id),
+                                controller: _ctl,
+                                tab: t,
+                                onLongLink: openLinkSheet,
+                              ),
+                          ],
+                          activeIndex: _ctl.activeIndex.value,
+                          showStart: showStart,
+                          startPage: BrowserStartPage(
+                            controller: _ctl,
+                            onOpenUrl: _ctl.openInCurrentTab,
+                            onOpenBookmarks: openBookmarks,
+                            onOpenHistory: openHistory,
+                            onOpenDownloads: showDownloads,
+                            onOpenSettings: openSettings,
                           ),
+                          showError: showError,
+                          errorView: BrowserErrorView(
+                            message: active?.errorText.value ?? '',
+                            onRetry: _ctl.reload,
+                            onEdit: _ctl.requestAddressFocus,
+                          ),
+                          findBar: _ctl.findVisible.value
+                              ? FindInPageBar(controller: _ctl)
+                              : null,
+                        );
+                      }),
+                    ),
+                  ],
+                ),
+                if (_fullscreen)
+                  Positioned(
+                    right: 12,
+                    top: 12,
+                    child: SafeArea(
+                      child: Material(
+                        color: Colors.black45,
+                        shape: const CircleBorder(),
+                        child: IconButton(
+                          tooltip: '退出全屏',
+                          color: Colors.white,
+                          icon: const Icon(Icons.fullscreen_exit),
+                          onPressed: () => _setFullscreen(false),
                         ),
                       ),
                     ),
-                ],
-              );
-            },
-          ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );

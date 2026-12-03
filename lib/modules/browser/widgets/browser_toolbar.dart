@@ -6,7 +6,7 @@ library;
 import 'package:yuanying/modules/browser/widgets/browser_metrics.dart';
 import 'package:yuanying/modules/browser/controllers/browser_controller.dart';
 import 'package:yuanying/modules/browser/models/browser_limits.dart';
-import 'package:yuanying/modules/browser/widgets/browser_background.dart';
+import 'package:yuanying/common/widgets/adaptive_top_bar_surface.dart';
 import 'package:get/get.dart';
 import 'package:flutter/material.dart';
 
@@ -19,6 +19,7 @@ class BrowserToolbar extends StatelessWidget {
     required this.onMenu,
     required this.onTabNew,
     required this.onHome,
+    this.wallpaperActive = false,
   });
 
   final BrowserController controller;
@@ -32,91 +33,93 @@ class BrowserToolbar extends StatelessWidget {
 
   /// 回起始页（Via 式 home 键；已在起始页时空态禁用）
   final VoidCallback onHome;
+  final bool wallpaperActive;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
     // Obx 同步段读 activeIndex：切标签时工具栏（前进/后退可用态）必须重建
     return Obx(() {
       controller.activeIndex.value;
       // 起始页覆盖态：隐藏的 WebView 历史不应点亮前进/后退
       final blank = controller.activeTab?.isBlank ?? true;
-      return Container(
-        height: 52,
-        padding: const EdgeInsets.symmetric(horizontal: 4),
-        color: BrowserBackground.barColor(cs),
+      return AdaptiveTopBarSurface(
+        wallpaperActive: wallpaperActive,
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 4),
         child: LayoutBuilder(
           builder: (context, cons) {
             final showForward = BrowserLimits.showForwardButton(cons.maxWidth);
-            return Row(
-              children: [
-                _navButton(
-                  icon: Icons.arrow_back_ios_new,
-                  tooltip: '后退',
-                  onPressed: controller.goBack,
-                  enabledListenable: blank
-                      ? null
-                      : controller.activeTab?.canGoBack,
-                  onLongPress: showForward && !blank
-                      ? controller.goForward
-                      : null,
-                ),
-                if (showForward)
+            return SizedBox(
+              height: 46,
+              child: Row(
+                children: [
                   _navButton(
-                    icon: Icons.arrow_forward_ios,
-                    tooltip: '前进',
-                    onPressed: controller.goForward,
+                    icon: Icons.arrow_back_ios_new,
+                    tooltip: '后退',
+                    onPressed: controller.goBack,
                     enabledListenable: blank
                         ? null
-                        : controller.activeTab?.canGoForward,
+                        : controller.activeTab?.canGoBack,
+                    onLongPress: showForward && !blank
+                        ? controller.goForward
+                        : null,
                   ),
-                Expanded(child: addressBar),
-                // 回起始页（起始页态禁用；Via 式 home 键）
-                _plainButton(
-                  icon: Icons.home_outlined,
-                  tooltip: '起始页',
-                  onPressed: blank ? () {} : onHome,
-                  enabled: !blank,
-                ),
-                // 加载中 ⟳ → ✕（停止）
-                Obx(() {
-                  final loading =
-                      controller.activeTab?.isLoading.value ?? false;
-                  return _plainButton(
-                    icon: loading ? Icons.close : Icons.refresh,
-                    tooltip: loading ? '停止' : '刷新',
-                    onPressed: loading
-                        ? controller.stopLoading
-                        : controller.reload,
-                  );
-                }),
-                // 标签数角标
-                Obx(() {
-                  final count = controller.tabs.length;
-                  return Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      _plainButton(
-                        icon: Icons.tab_outlined,
-                        tooltip: '标签页',
-                        onPressed: onTabPanel,
-                        onLongPress: onTabNew,
-                      ),
-                      if (count > 1)
-                        Positioned(
-                          right: 2,
-                          top: 2,
-                          child: _badge(context, '$count'),
+                  if (showForward)
+                    _navButton(
+                      icon: Icons.arrow_forward_ios,
+                      tooltip: '前进',
+                      onPressed: controller.goForward,
+                      enabledListenable: blank
+                          ? null
+                          : controller.activeTab?.canGoForward,
+                    ),
+                  Expanded(child: addressBar),
+                  // 回起始页（起始页态禁用；Via 式 home 键）
+                  _plainButton(
+                    icon: Icons.home_outlined,
+                    tooltip: '起始页',
+                    onPressed: blank ? () {} : onHome,
+                    enabled: !blank,
+                  ),
+                  // 加载中 ⟳ → ✕（停止）
+                  Obx(() {
+                    final loading =
+                        controller.activeTab?.isLoading.value ?? false;
+                    return _plainButton(
+                      icon: loading ? Icons.close : Icons.refresh,
+                      tooltip: loading ? '停止' : '刷新',
+                      onPressed: loading
+                          ? controller.stopLoading
+                          : controller.reload,
+                    );
+                  }),
+                  // 标签数角标
+                  Obx(() {
+                    final count = controller.tabs.length;
+                    return Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        _plainButton(
+                          icon: Icons.tab_outlined,
+                          tooltip: '标签页',
+                          onPressed: onTabPanel,
+                          onLongPress: onTabNew,
                         ),
-                    ],
-                  );
-                }),
-                _plainButton(
-                  icon: Icons.more_vert,
-                  tooltip: '菜单',
-                  onPressed: onMenu,
-                ),
-              ],
+                        if (count > 1)
+                          Positioned(
+                            right: 2,
+                            top: 2,
+                            child: _badge(context, '$count'),
+                          ),
+                      ],
+                    );
+                  }),
+                  _plainButton(
+                    icon: Icons.more_vert,
+                    tooltip: '菜单',
+                    onPressed: onMenu,
+                  ),
+                ],
+              ),
             );
           },
         ),

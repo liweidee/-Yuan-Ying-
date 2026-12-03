@@ -133,6 +133,7 @@ abstract final class SettingBoxKey {
   static const String defaultHomePage = 'defaultHomePage';
   static const String springDescription = 'springDescription';
   static const String navBarSort = 'navBarSort';
+  static const String mobileNavMaxSlots = 'mobileNavMaxSlots';
   // 导航栏编辑时保存的全部枚举值快照，用于区分"用户主动取消"和"新版本新增枚举"
   static const String navBarSeenValues = 'navBarSeenValues';
   static const String directExitOnBack = 'directExitOnBack';

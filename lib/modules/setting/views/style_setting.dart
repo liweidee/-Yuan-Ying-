@@ -284,7 +284,7 @@ class _StyleSettingState extends State<StyleSetting> {
             context: context,
             icon: Icons.toc_outlined,
             title: 'Navbar编辑',
-            subtitle: '删除或调换Navbar',
+            subtitle: '删除、排序并设置移动端显示数量',
             onTap: _navigateToBarSetting,
           ),
           const SizedBox(height: 8),

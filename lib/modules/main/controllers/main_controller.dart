@@ -126,7 +126,13 @@ class MainController extends GetxController {
 
   // ============================================================
 
-  void setNavBarConfig() {
+  void setNavBarConfig({bool preserveSelection = false}) {
+    final previousType =
+        preserveSelection &&
+            selectedIndex.value >= 0 &&
+            selectedIndex.value < navigationBars.length
+        ? navigationBars[selectedIndex.value]
+        : null;
     final List<int>? savedSort = SettingPref.navBarSort;
     final List<dynamic>? rawSeen = StorageManager.getSetting<List>(
       SettingBoxKey.navBarSeenValues,
@@ -136,7 +142,11 @@ class MainController extends GetxController {
       savedSort: savedSort,
       seenIndices: seenSet,
     );
-    if (savedSort != null && savedSort.isNotEmpty) {
+    // 设置不可隐藏，但保留用户配置的位置。
+    if (!navigationBars.contains(NavigationBarType.setting)) {
+      navigationBars.add(NavigationBarType.setting);
+    }
+    if (savedSort != null) {
       final savedIndices = savedSort.toSet();
       final hasNewValue = navigationBars.any(
         (value) => !savedIndices.contains(value.index),
@@ -157,8 +167,11 @@ class MainController extends GetxController {
       }
     }
 
-    final defPage = SettingPref.defaultHomePage;
-    final index = navigationBars.indexOf(defPage);
+    final targetPage =
+        previousType != null && navigationBars.contains(previousType)
+        ? previousType
+        : SettingPref.defaultHomePage;
+    final index = navigationBars.indexOf(targetPage);
     selectedIndex.value = index >= 0 ? index : 0;
   }
 
@@ -229,6 +242,10 @@ class MainController extends GetxController {
     if (liveIdx != -1 && index == liveIdx) {
       _notifyLiveController(pause: false);
     }
+  }
+
+  int indexOfNavigationBarType(NavigationBarType type) {
+    return navigationBars.indexOf(type);
   }
 
   // ============================================================

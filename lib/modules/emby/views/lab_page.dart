@@ -75,52 +75,30 @@ class LabPage extends StatelessWidget {
             route: AppPages.tmdbExplore,
           ),
           const SizedBox(height: 12),
-          // if (Platform.isAndroid) ...[
-          //   // ===== AI 助手 =====
-          //   _buildEntry(
-          //     context,
-          //     theme,
-          //     icon: Icons.smart_toy_outlined,
-          //     title: 'AI 助手',
-          //     subtitle: '对话式遥控（NextChat 界面，需先安装 agent-ui 插件）',
-          //     route: AppPages.agentUi,
-          //   ),
-          //   const SizedBox(height: 12),
-          //   // ===== Linux 沙盒（仅 Android） =====
-          //   _buildEntry(
-          //     context,
-          //     theme,
-          //     icon: Icons.terminal,
-          //     title: 'Linux 沙盒',
-          //     subtitle:
-          //         '免 root 在手机上装一套完整 Linux（PRoot），'
-          //         '自由安装 node/python/ffmpeg 等并注册为常驻服务',
-          //     route: AppPages.sandbox,
-          //   ),
-          //   const SizedBox(height: 12),
-          // ],
-          // ===== AI 助手 =====
-          _buildEntry(
-            context,
-            theme,
-            icon: Icons.smart_toy_outlined,
-            title: 'AI 助手',
-            subtitle: '对话式遥控（NextChat 界面，需先安装 agent-ui 插件）',
-            route: AppPages.agentUi,
-          ),
-          const SizedBox(height: 12),
-          // ===== Linux 沙盒（仅 Android） =====
-          _buildEntry(
-            context,
-            theme,
-            icon: Icons.terminal,
-            title: 'Linux 沙盒',
-            subtitle:
-                '免 root 在手机上装一套完整 Linux（PRoot），'
-                '自由安装 node/python/ffmpeg 等并注册为常驻服务',
-            route: AppPages.sandbox,
-          ),
-          const SizedBox(height: 12),
+          if (Platform.isAndroid) ...[
+            // ===== AI 助手 =====
+            _buildEntry(
+              context,
+              theme,
+              icon: Icons.smart_toy_outlined,
+              title: 'AI 助手',
+              subtitle: '对话式遥控（NextChat 界面，需先安装 agent-ui 插件）',
+              route: AppPages.agentUi,
+            ),
+            const SizedBox(height: 12),
+            // ===== Linux 沙盒（仅 Android） =====
+            _buildEntry(
+              context,
+              theme,
+              icon: Icons.terminal,
+              title: 'Linux 沙盒',
+              subtitle:
+                  '免 root 在手机上装一套完整 Linux（PRoot），'
+                  '自由安装 node/python/ffmpeg 等并注册为常驻服务',
+              route: AppPages.sandbox,
+            ),
+            const SizedBox(height: 12),
+          ],
           _buildEntry(
             context,
             theme,

@@ -82,6 +82,120 @@ const List<NavigationBarType> navigationBarDisplayOrder = [
   NavigationBarType.setting,
 ];
 
+const int maxMobileNavSlots = 8;
+const int minMobileNavSlots = 5;
+
+enum MobileNavEntryKind { tab, more }
+
+class MobileNavEntry {
+  const MobileNavEntry.tab({
+    required NavigationBarType this.type,
+    required this.pageIndex,
+  }) : kind = MobileNavEntryKind.tab;
+
+  const MobileNavEntry.more()
+    : kind = MobileNavEntryKind.more,
+      type = null,
+      pageIndex = null;
+
+  final MobileNavEntryKind kind;
+  final NavigationBarType? type;
+  final int? pageIndex;
+
+  bool get isMore => kind == MobileNavEntryKind.more;
+}
+
+class MobileNavPlan {
+  const MobileNavPlan({
+    required this.entries,
+    required this.overflowEntries,
+    required this.selectedDisplayIndex,
+  });
+
+  final List<MobileNavEntry> entries;
+  final List<MobileNavEntry> overflowEntries;
+  final int selectedDisplayIndex;
+
+  bool get hasOverflow => overflowEntries.isNotEmpty;
+}
+
+/// 解析移动端非悬浮底栏的展示计划。
+///
+/// 入口按用户排序展示；空间不足时，先显示前 `maxSlots - 2` 项，再显示
+/// “更多”，最后一项仍使用用户排序中的最后入口。折叠后的入口保留真实
+/// 页面索引，避免底栏显示位置和页面索引混用。
+MobileNavPlan resolveMobileNavPlan({
+  required List<NavigationBarType> navigationBars,
+  required int selectedIndex,
+  int maxSlots = maxMobileNavSlots,
+}) {
+  if (!navigationBars.contains(NavigationBarType.setting)) {
+    throw StateError('移动端导航栏必须包含设置入口');
+  }
+  if (maxSlots < minMobileNavSlots || maxSlots > maxMobileNavSlots) {
+    throw RangeError.range(
+      maxSlots,
+      minMobileNavSlots,
+      maxMobileNavSlots,
+      'maxSlots',
+    );
+  }
+
+  final tabs = <MobileNavEntry>[
+    for (var i = 0; i < navigationBars.length; i++)
+      MobileNavEntry.tab(type: navigationBars[i], pageIndex: i),
+  ];
+
+  final List<MobileNavEntry> leadingTabs;
+  final List<MobileNavEntry> overflowTabs;
+  MobileNavEntry? lastTab;
+  if (tabs.length <= maxSlots) {
+    leadingTabs = tabs;
+    overflowTabs = const [];
+  } else {
+    final leadingCount = maxSlots - 2;
+    leadingTabs = tabs.take(leadingCount).toList(growable: false);
+    lastTab = tabs.last;
+    overflowTabs = tabs
+        .skip(leadingCount)
+        .take(tabs.length - leadingCount - 1)
+        .toList(growable: false);
+  }
+
+  final entries = <MobileNavEntry>[
+    ...leadingTabs,
+    if (overflowTabs.isNotEmpty) const MobileNavEntry.more(),
+    ?lastTab,
+  ];
+
+  final selectedType =
+      selectedIndex >= 0 && selectedIndex < navigationBars.length
+      ? navigationBars[selectedIndex]
+      : navigationBars.first;
+  var selectedDisplayIndex = entries.indexWhere(
+    (entry) => entry.pageIndex == selectedIndex,
+  );
+  if (selectedDisplayIndex < 0 && overflowTabs.isNotEmpty) {
+    final selectedIsOverflow = overflowTabs.any(
+      (entry) => entry.type == selectedType,
+    );
+    if (selectedIsOverflow) {
+      selectedDisplayIndex = entries.indexWhere((entry) => entry.isMore);
+    }
+  }
+  if (selectedDisplayIndex < 0) {
+    selectedDisplayIndex = entries.indexWhere(
+      (entry) => entry.type == selectedType,
+    );
+  }
+
+  return MobileNavPlan(
+    entries: entries,
+    overflowEntries: overflowTabs,
+    selectedDisplayIndex: selectedDisplayIndex >= 0 ? selectedDisplayIndex : 0,
+  );
+}
+
 List<NavigationBarType> resolveNavigationBarOrder({
   required List<int>? savedSort,
   required Set<int>? seenIndices,

@@ -451,6 +451,7 @@ class _SandboxPageState extends State<SandboxPage> {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final topInset = MediaQuery.of(context).padding.top;
+    final bottomInset = MediaQuery.of(context).padding.bottom;
 
     return Scaffold(
       body: ListView(
@@ -458,19 +459,19 @@ class _SandboxPageState extends State<SandboxPage> {
           Style.safeSpace,
           topInset + Style.safeSpace,
           Style.safeSpace,
-          Style.safeSpace + 24,
+          bottomInset + Style.safeSpace + 16,
         ),
         children: [
           _buildHeader(colorScheme),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           if (!_runtimeReady) ...[
             _buildRuntimeDependencyCard(colorScheme),
-            const SizedBox(height: 12),
+            const SizedBox(height: 8),
           ],
           _buildEnvCard(colorScheme),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           _buildTerminalCard(colorScheme),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           _buildServiceCard(colorScheme),
         ],
       ),
@@ -604,21 +605,20 @@ class _SandboxPageState extends State<SandboxPage> {
             ),
           ),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: kDistros
-                .map(
-                  (d) => _distroChip(
-                    label:
-                        '${d.name} ${d.version}'
-                        '（${(d.sizeBytes / 1024 / 1024).toStringAsFixed(1)}MB）',
-                    distro: d,
+          Row(
+            children: [
+              for (var index = 0; index < kDistros.length; index++) ...[
+                if (index > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: _distroChip(
+                    label: '${kDistros[index].name} ${kDistros[index].version}',
+                    distro: kDistros[index],
                     enabled: enabled,
                     colorScheme: colorScheme,
                   ),
-                )
-                .toList(),
+                ),
+              ],
+            ],
           ),
           if (_installedDistro != null) ...[
             const SizedBox(height: 12),
@@ -637,38 +637,45 @@ class _SandboxPageState extends State<SandboxPage> {
               ],
             ),
             const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            Row(
               children: [
-                OutlinedButton.icon(
-                  onPressed: () {
-                    final distro = kDistros.firstWhere(
-                      (d) => d.id == _installedDistro,
-                      orElse: () => kDistros.first,
-                    );
-                    _installRootfs(distro);
-                  },
-                  icon: const Icon(Icons.refresh, size: 16),
-                  label: const Text('重装'),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      final distro = kDistros.firstWhere(
+                        (d) => d.id == _installedDistro,
+                        orElse: () => kDistros.first,
+                      );
+                      _installRootfs(distro);
+                    },
+                    style: _compactOutlinedStyle(),
+                    icon: const Icon(Icons.refresh, size: 15),
+                    label: const Text('重装'),
+                  ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: _uninstallRootfs,
-                  icon: const Icon(Icons.delete_outline, size: 16),
-                  label: const Text('卸载'),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _uninstallRootfs,
+                    style: _compactOutlinedStyle(),
+                    icon: const Icon(Icons.delete_outline, size: 15),
+                    label: const Text('卸载'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: OutlinedButton(
+                    onPressed: _changeSoftwareSource,
+                    style: _compactOutlinedStyle(),
+                    child: Text(
+                      '软件源 · ${softwareSourceLabel(_installedDistro!, SandboxPref.softwareMirror)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ),
               ],
-            ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _changeSoftwareSource,
-                icon: const Icon(Icons.dns_outlined, size: 16),
-                label: Text(
-                  '沙盒软件源：${softwareSourceLabel(_installedDistro!, SandboxPref.softwareMirror)}（点击切换）',
-                ),
-              ),
             ),
           ],
         ],
@@ -708,6 +715,8 @@ class _SandboxPageState extends State<SandboxPage> {
         ),
         child: Text(
           label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
           style: TextStyle(
             fontSize: 13,
             color: !enabled
@@ -890,24 +899,33 @@ class _SandboxPageState extends State<SandboxPage> {
               ),
             ),
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            Row(
               children: [
-                OutlinedButton.icon(
-                  onPressed: enabled ? _addService : null,
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('自定义'),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: enabled ? _addService : null,
+                    style: _compactOutlinedStyle(),
+                    icon: const Icon(Icons.add, size: 15),
+                    label: const Text('自定义'),
+                  ),
                 ),
-                OutlinedButton.icon(
-                  onPressed: enabled ? _importProject : null,
-                  icon: const Icon(Icons.folder_open, size: 18),
-                  label: const Text('导入项目'),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: enabled ? _importProject : null,
+                    style: _compactOutlinedStyle(),
+                    icon: const Icon(Icons.folder_open, size: 15),
+                    label: const Text('导入'),
+                  ),
                 ),
-                FilledButton.icon(
-                  onPressed: enabled ? _createSampleService : null,
-                  icon: const Icon(Icons.bolt, size: 18),
-                  label: const Text('一键创建示例服务'),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: enabled ? _createSampleService : null,
+                    style: _compactFilledStyle(),
+                    icon: const Icon(Icons.bolt, size: 15),
+                    label: const Text('创建示例'),
+                  ),
                 ),
               ],
             ),
@@ -926,7 +944,7 @@ class _SandboxPageState extends State<SandboxPage> {
                   borderRadius: Style.mdRadius,
                 ),
                 child: Text(
-                  '暂无服务。可以点「一键创建示例服务」体验，也可以点「自定义」添加。',
+                  '暂无服务。可以点「创建示例」体验，也可以点「自定义」添加。',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 12,
@@ -1059,10 +1077,7 @@ class _SandboxPageState extends State<SandboxPage> {
             ),
           ],
           const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
             children: [
               if (!running && !starting)
                 _smallBtn(
@@ -1078,31 +1093,82 @@ class _SandboxPageState extends State<SandboxPage> {
                   onTap: () => _stopService(svc),
                   color: colorScheme.error,
                 ),
+              const SizedBox(width: 6),
               _smallBtn(
                 icon: Icons.description_outlined,
                 label: '日志',
                 onTap: () => showSandboxServiceLogSheet(context, svc),
               ),
+              const Spacer(),
               if (hasPort)
-                _smallBtn(
+                _iconAction(
                   icon: Icons.open_in_browser,
-                  label: '打开 Web',
+                  tooltip: '打开 Web',
                   onTap: running ? () => _openServiceWeb(svc) : null,
                 ),
-              _smallBtn(
+              _iconAction(
                 icon: Icons.edit_outlined,
-                label: '编辑',
+                tooltip: '编辑服务',
                 onTap: () => _editService(svc),
               ),
-              _smallBtn(
+              _iconAction(
                 icon: Icons.delete_outline,
-                label: '删除',
+                tooltip: '删除服务',
                 onTap: () => _deleteService(svc),
                 color: colorScheme.error,
               ),
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _iconAction({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onTap,
+    Color? color,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final resolvedColor = onTap == null
+        ? colorScheme.outline.withValues(alpha: 0.4)
+        : (color ?? colorScheme.outline);
+    return Tooltip(
+      message: tooltip,
+      child: IconButton(
+        onPressed: onTap,
+        tooltip: null,
+        icon: Icon(icon, size: 17, color: resolvedColor),
+        constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+        padding: EdgeInsets.zero,
+        visualDensity: VisualDensity.compact,
+      ),
+    );
+  }
+
+  ButtonStyle _compactOutlinedStyle() {
+    return OutlinedButton.styleFrom(
+      minimumSize: const Size(0, 38),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      textStyle: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+      ),
+    );
+  }
+
+  ButtonStyle _compactFilledStyle() {
+    return FilledButton.styleFrom(
+      minimumSize: const Size(0, 38),
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      textStyle: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
       ),
     );
   }
@@ -1142,7 +1208,7 @@ class _SandboxPageState extends State<SandboxPage> {
         const SizedBox(width: 8),
         Text(
           title,
-          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
       ],
     );
@@ -1158,17 +1224,13 @@ class _SandboxCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: colorScheme.surface,
         borderRadius: Style.mdRadius,
-        boxShadow: [
-          BoxShadow(
-            color: Theme.of(context).shadowColor.withValues(alpha: 0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.65),
+        ),
       ),
       child: child,
     );

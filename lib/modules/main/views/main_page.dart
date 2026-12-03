@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:yuanying/common/assets.dart';
 import 'package:yuanying/models/common/nav_bar_config.dart';
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
+import 'package:yuanying/modules/main/widgets/mobile_more_navigation_sheet.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
 import 'package:yuanying/modules/setting/controllers/bg_config_controller.dart';
 import 'package:yuanying/common/widgets/floating_navigation_bar.dart';
@@ -276,20 +277,120 @@ class _MainPageState extends State<MainPage> {
     );
   }
 
+  NavigationDestination _buildNavigationDestination(
+    MobileNavEntry entry,
+    ColorScheme colorScheme,
+  ) {
+    final type = entry.type;
+    final more = entry.isMore;
+    return NavigationDestination(
+      tooltip: more ? '更多' : (type?.label ?? ''),
+      icon: Icon(
+        more ? Icons.more_horiz_rounded : type!.icon.icon,
+        size: 24,
+        color: colorScheme.outline,
+      ),
+      selectedIcon: Icon(
+        more ? Icons.more_horiz_rounded : type!.selectIcon.icon,
+        size: 24,
+        color: colorScheme.primary,
+      ),
+      label: more ? '更多' : type!.label,
+    );
+  }
+
+  BottomNavigationBarItem _buildBottomNavigationItem(
+    MobileNavEntry entry,
+    ColorScheme colorScheme,
+  ) {
+    final type = entry.type;
+    final more = entry.isMore;
+    return BottomNavigationBarItem(
+      icon: Icon(
+        more ? Icons.more_horiz_rounded : type!.icon.icon,
+        size: 16,
+        color: colorScheme.outline,
+      ),
+      activeIcon: Icon(
+        more ? Icons.more_horiz_rounded : type!.selectIcon.icon,
+        size: 16,
+        color: colorScheme.primary,
+      ),
+      label: more ? '更多' : type!.label,
+    );
+  }
+
+  void _showMoreNavigationSheet(MobileNavPlan plan) {
+    final colorScheme = Theme.of(context).colorScheme;
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: false,
+      backgroundColor: colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => MobileMoreNavigationSheet(
+        entries: plan.overflowEntries,
+        selectedPageIndex: _controller.selectedIndex.value,
+        onSelected: (entry) {
+          Navigator.of(sheetContext).pop();
+          final pageIndex = entry.pageIndex;
+          if (pageIndex != null) {
+            _controller.switchPage(pageIndex);
+          }
+        },
+      ),
+    );
+  }
+
   Widget _buildMobileBottomBar({
     required ColorScheme colorScheme,
     required int selectedIndex,
     required List<NavigationBarType> navigationBars,
   }) {
     final style = SettingPref.navigationBarStyle;
+    final mobilePlan = style == NavigationBarStyle.floating
+        ? null
+        : resolveMobileNavPlan(
+            navigationBars: navigationBars,
+            selectedIndex: selectedIndex,
+            maxSlots: SettingPref.mobileNavMaxSlots,
+          );
+    final displayEntries =
+        mobilePlan?.entries ??
+        <MobileNavEntry>[
+          for (var i = 0; i < navigationBars.length; i++)
+            MobileNavEntry.tab(
+              type: navigationBars[i],
+              pageIndex: i,
+            ),
+        ];
+    final displaySelectedIndex =
+        mobilePlan?.selectedDisplayIndex ?? selectedIndex;
+
+    void onDestinationSelected(int index) {
+      if (index < 0 || index >= displayEntries.length) return;
+      final entry = displayEntries[index];
+      if (entry.isMore) {
+        if (mobilePlan != null) {
+          _showMoreNavigationSheet(mobilePlan);
+        }
+        return;
+      }
+      final pageIndex = entry.pageIndex;
+      if (pageIndex != null) {
+        _controller.switchPage(pageIndex);
+      }
+    }
 
     final baseNavigationBar = NavigationBar(
       backgroundColor: SettingPref.bgActive ? Colors.transparent : null,
       surfaceTintColor: SettingPref.bgActive ? Colors.transparent : null,
       height: 56,
       elevation: SettingPref.bgActive ? 0 : null,
-      selectedIndex: selectedIndex,
-      onDestinationSelected: _controller.switchPage,
+      selectedIndex: displaySelectedIndex,
+      onDestinationSelected: onDestinationSelected,
       indicatorColor: Colors.transparent,
       labelPadding: EdgeInsets.zero,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
@@ -309,43 +410,22 @@ class _MainPageState extends State<MainPage> {
       overlayColor: WidgetStateProperty.resolveWith(
         (states) => Colors.transparent,
       ),
-      destinations: navigationBars
-          .map(
-            (item) => NavigationDestination(
-              tooltip: '',
-              icon: Icon(item.icon.icon, size: 24, color: colorScheme.outline),
-              selectedIcon: Icon(
-                item.selectIcon.icon,
-                size: 24,
-                color: colorScheme.primary,
-              ),
-              label: item.label,
-            ),
-          )
+      destinations: displayEntries
+          .map((entry) => _buildNavigationDestination(entry, colorScheme))
           .toList(),
     );
 
     Widget compactBottomBar = BottomNavigationBar(
       elevation: SettingPref.bgActive ? 0 : null,
       backgroundColor: SettingPref.bgActive ? Colors.transparent : null,
-      currentIndex: selectedIndex,
-      onTap: _controller.switchPage,
+      currentIndex: displaySelectedIndex,
+      onTap: onDestinationSelected,
       type: BottomNavigationBarType.fixed,
       iconSize: 16,
       selectedFontSize: 12,
       unselectedFontSize: 12,
-      items: navigationBars
-          .map(
-            (item) => BottomNavigationBarItem(
-              icon: Icon(item.icon.icon, size: 16, color: colorScheme.outline),
-              activeIcon: Icon(
-                item.selectIcon.icon,
-                size: 16,
-                color: colorScheme.primary,
-              ),
-              label: item.label,
-            ),
-          )
+      items: displayEntries
+          .map((entry) => _buildBottomNavigationItem(entry, colorScheme))
           .toList(),
     );
 
@@ -354,8 +434,8 @@ class _MainPageState extends State<MainPage> {
       surfaceTintColor: SettingPref.bgActive ? Colors.transparent : null,
       height: 70,
       elevation: SettingPref.bgActive ? 0 : null,
-      selectedIndex: selectedIndex,
-      onDestinationSelected: _controller.switchPage,
+      selectedIndex: displaySelectedIndex,
+      onDestinationSelected: onDestinationSelected,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         if (states.contains(WidgetState.selected)) {
           return TextStyle(
@@ -373,19 +453,8 @@ class _MainPageState extends State<MainPage> {
       overlayColor: WidgetStateProperty.resolveWith(
         (states) => Colors.transparent,
       ),
-      destinations: navigationBars
-          .map(
-            (item) => NavigationDestination(
-              tooltip: '',
-              icon: Icon(item.icon.icon, size: 24, color: colorScheme.outline),
-              selectedIcon: Icon(
-                item.selectIcon.icon,
-                size: 24,
-                color: colorScheme.primary,
-              ),
-              label: item.label,
-            ),
-          )
+      destinations: displayEntries
+          .map((entry) => _buildNavigationDestination(entry, colorScheme))
           .toList(),
     );
 
@@ -394,26 +463,15 @@ class _MainPageState extends State<MainPage> {
       surfaceTintColor: SettingPref.bgActive ? Colors.transparent : null,
       height: 48,
       elevation: SettingPref.bgActive ? 0 : null,
-      selectedIndex: selectedIndex,
-      onDestinationSelected: _controller.switchPage,
+      selectedIndex: displaySelectedIndex,
+      onDestinationSelected: onDestinationSelected,
       indicatorColor: colorScheme.primaryContainer.withValues(alpha: 0.5),
       labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
       overlayColor: WidgetStateProperty.resolveWith(
         (states) => Colors.transparent,
       ),
-      destinations: navigationBars
-          .map(
-            (item) => NavigationDestination(
-              tooltip: item.label,
-              icon: Icon(item.icon.icon, size: 24, color: colorScheme.outline),
-              selectedIcon: Icon(
-                item.selectIcon.icon,
-                size: 24,
-                color: colorScheme.primary,
-              ),
-              label: item.label,
-            ),
-          )
+      destinations: displayEntries
+          .map((entry) => _buildNavigationDestination(entry, colorScheme))
           .toList(),
     );
 

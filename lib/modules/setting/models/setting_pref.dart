@@ -12,7 +12,9 @@ abstract final class SettingPref {
   // ============================================================
 
   static int get appFontWeight {
-    final dynamic raw = StorageManager.getSetting<dynamic>(SettingBoxKey.appFontWeight);
+    final dynamic raw = StorageManager.getSetting<dynamic>(
+      SettingBoxKey.appFontWeight,
+    );
     if (raw is int) return raw;
     if (raw is bool) {
       final fixed = raw ? 4 : -1;
@@ -21,6 +23,7 @@ abstract final class SettingPref {
     }
     return -1;
   }
+
   static set appFontWeight(int v) {
     StorageManager.setSetting(SettingBoxKey.appFontWeight, v);
   }
@@ -51,6 +54,7 @@ abstract final class SettingPref {
     }
     return Transition.values[index];
   }
+
   static set pageTransition(Transition v) =>
       StorageManager.setSetting(SettingBoxKey.pageTransition, v.index);
 
@@ -59,7 +63,8 @@ abstract final class SettingPref {
   // ============================================================
 
   static double get recommendCardWidth =>
-      StorageManager.getSetting<double>(SettingBoxKey.recommendCardWidth) ?? 240.0;
+      StorageManager.getSetting<double>(SettingBoxKey.recommendCardWidth) ??
+      240.0;
   static set recommendCardWidth(double v) =>
       StorageManager.setSetting(SettingBoxKey.recommendCardWidth, v);
 
@@ -99,6 +104,7 @@ abstract final class SettingPref {
     final index = StorageManager.getSetting<int>(SettingBoxKey.barHideType);
     return BarHideType.values[index ?? BarHideType.sync.index];
   }
+
   static set barHideType(BarHideType v) =>
       StorageManager.setSetting(SettingBoxKey.barHideType, v.index);
 
@@ -118,11 +124,14 @@ abstract final class SettingPref {
 
   static NavigationBarType get defaultHomePage {
     final index = StorageManager.getSetting<int>(SettingBoxKey.defaultHomePage);
-    if (index == null || index < 0 || index >= NavigationBarType.values.length) {
+    if (index == null ||
+        index < 0 ||
+        index >= NavigationBarType.values.length) {
       return NavigationBarType.home;
     }
     return NavigationBarType.values[index];
   }
+
   static set defaultHomePage(NavigationBarType v) =>
       StorageManager.setSetting(SettingBoxKey.defaultHomePage, v.index);
 
@@ -131,7 +140,9 @@ abstract final class SettingPref {
   // ============================================================
 
   static List<double> get springDescription =>
-      StorageManager.getSetting<List<double>>(SettingBoxKey.springDescription) ??
+      StorageManager.getSetting<List<double>>(
+        SettingBoxKey.springDescription,
+      ) ??
       [0.5, 100.0, 2.2 * 7.071];
   static set springDescription(List<double> v) =>
       StorageManager.setSetting(SettingBoxKey.springDescription, v);
@@ -145,12 +156,27 @@ abstract final class SettingPref {
   static set navBarSort(List<int>? v) =>
       StorageManager.setSetting(SettingBoxKey.navBarSort, v);
 
+  static int get mobileNavMaxSlots {
+    final value = StorageManager.getSetting<int>(
+      SettingBoxKey.mobileNavMaxSlots,
+    );
+    return (value ?? maxMobileNavSlots)
+        .clamp(minMobileNavSlots, maxMobileNavSlots)
+        .toInt();
+  }
+
+  static set mobileNavMaxSlots(int value) => StorageManager.setSetting(
+    SettingBoxKey.mobileNavMaxSlots,
+    value.clamp(minMobileNavSlots, maxMobileNavSlots).toInt(),
+  );
+
   // ============================================================
   // 其它设置
   // ============================================================
 
   static bool get badCertificateCallback =>
-      StorageManager.getSetting<bool>(SettingBoxKey.badCertificateCallback) ?? false;
+      StorageManager.getSetting<bool>(SettingBoxKey.badCertificateCallback) ??
+      false;
   static set badCertificateCallback(bool v) =>
       StorageManager.setSetting(SettingBoxKey.badCertificateCallback, v);
 
@@ -165,12 +191,14 @@ abstract final class SettingPref {
       StorageManager.setSetting(SettingBoxKey.touchSlopH, v);
 
   static double get refreshDragPercentage =>
-      StorageManager.getSetting<double>(SettingBoxKey.refreshDragPercentage) ?? 0.25;
+      StorageManager.getSetting<double>(SettingBoxKey.refreshDragPercentage) ??
+      0.25;
   static set refreshDragPercentage(double v) =>
       StorageManager.setSetting(SettingBoxKey.refreshDragPercentage, v);
 
   static double get refreshDisplacement =>
-      StorageManager.getSetting<double>(SettingBoxKey.refreshDisplacement) ?? 40.0;
+      StorageManager.getSetting<double>(SettingBoxKey.refreshDisplacement) ??
+      40.0;
   static set refreshDisplacement(double v) =>
       StorageManager.setSetting(SettingBoxKey.refreshDisplacement, v);
 
@@ -190,12 +218,14 @@ abstract final class SettingPref {
       StorageManager.setSetting(SettingBoxKey.autoUpdate, v);
 
   static bool get slideDismissReplyPage =>
-    StorageManager.getSetting<bool>(SettingBoxKey.slideDismissReplyPage) ?? false;
+      StorageManager.getSetting<bool>(SettingBoxKey.slideDismissReplyPage) ??
+      false;
   static set slideDismissReplyPage(bool v) =>
-    StorageManager.setSetting(SettingBoxKey.slideDismissReplyPage, v);
+      StorageManager.setSetting(SettingBoxKey.slideDismissReplyPage, v);
 
   static bool get enableShrinkVideoSize =>
-    StorageManager.getSetting<bool>(SettingBoxKey.enableShrinkVideoSize) ?? true;
+      StorageManager.getSetting<bool>(SettingBoxKey.enableShrinkVideoSize) ??
+      true;
   static set enableShrinkVideoSize(bool v) =>
       StorageManager.setSetting(SettingBoxKey.enableShrinkVideoSize, v);
 
@@ -257,9 +287,12 @@ abstract final class SettingPref {
       StorageManager.setSetting(SettingBoxKey.directExitOnBack, v);
 
   static NavigationBarStyle get navigationBarStyle {
-    final index = StorageManager.getSetting<int>(SettingBoxKey.navigationBarStyle);
+    final index = StorageManager.getSetting<int>(
+      SettingBoxKey.navigationBarStyle,
+    );
     return NavigationBarStyle.values[index ?? 0];
   }
+
   static set navigationBarStyle(NavigationBarStyle v) =>
       StorageManager.setSetting(SettingBoxKey.navigationBarStyle, v.index);
 
@@ -273,10 +306,13 @@ abstract final class SettingPref {
   // ============================================================
 
   static List<Map<String, dynamic>> get danmakuApis {
-    final data = StorageManager.getSetting<List<dynamic>>(SettingBoxKey.danmakuApis);
+    final data = StorageManager.getSetting<List<dynamic>>(
+      SettingBoxKey.danmakuApis,
+    );
     if (data == null) return [];
     return data.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
+
   static set danmakuApis(List<Map<String, dynamic>> v) =>
       StorageManager.setSetting(SettingBoxKey.danmakuApis, v);
 
@@ -300,12 +336,14 @@ abstract final class SettingPref {
       StorageManager.setSetting(SettingBoxKey.tmdbAccessToken, v);
 
   static String get tmdbApiProxy =>
-      StorageManager.getSetting<String>(SettingBoxKey.tmdbApiProxy) ?? 'https://api.tmdb.org';
+      StorageManager.getSetting<String>(SettingBoxKey.tmdbApiProxy) ??
+      'https://api.tmdb.org';
   static set tmdbApiProxy(String v) =>
       StorageManager.setSetting(SettingBoxKey.tmdbApiProxy, v);
 
   static String get tmdbImageProxy =>
-      StorageManager.getSetting<String>(SettingBoxKey.tmdbImageProxy) ?? 'https://images.tmdb.org/t/p';
+      StorageManager.getSetting<String>(SettingBoxKey.tmdbImageProxy) ??
+      'https://images.tmdb.org/t/p';
   static set tmdbImageProxy(String v) =>
       StorageManager.setSetting(SettingBoxKey.tmdbImageProxy, v);
 
