@@ -35,6 +35,12 @@ jobs:
         id: version
         run: bash .github/scripts/resolve_version.sh
 
+      - name: Prepare QJS iOS AOT Bindings
+        run: |
+          set -euo pipefail
+          flutter pub get
+          dart run .github/scripts/patch_qjs_ios_aot.dart
+
       - name: Download and Setup NodeMobile.xcframework
         run: |
           set -e
@@ -83,8 +89,6 @@ jobs:
           set -e
           echo "=== Building iOS app ==="
 
-          flutter pub get
-
           cd ios
           pod install --repo-update
 
@@ -107,6 +111,7 @@ jobs:
           flutter build ios \
             --release \
             --no-codesign \
+            --no-pub \
             --no-tree-shake-icons \
             --build-name="${{ steps.version.outputs.app_version }}" \
             --build-number="${{ steps.version.outputs.build_number }}" \
