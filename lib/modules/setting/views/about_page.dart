@@ -25,6 +25,8 @@ import 'package:yuanying/utils/update.dart';
 import 'package:yuanying/utils/utils.dart';
 import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
+import 'package:yuanying/modules/privacy/controllers/gesture_lock_controller.dart';
+import 'package:yuanying/modules/privacy/models/gesture_lock_storage_keys.dart';
 
 /// 重置操作的三种粒度
 enum _ResetAction { settings, userData, all }
@@ -220,6 +222,11 @@ class _AboutPageState extends State<AboutPage> {
       await StorageManager.resetSettingBox();
       // video_settings Box
       await Hive.box('video_settings').clear();
+      // 手势密码使用独立 Box，重置设置时同步删除本机凭据
+      await Hive.box(GestureLockStorageKeys.box).clear();
+      if (Get.isRegistered<GestureLockController>()) {
+        Get.find<GestureLockController>().reloadFromStorage();
+      }
     }
 
     Future<void> resetUserData() async {

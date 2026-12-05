@@ -61,6 +61,14 @@ class SettingPage extends StatelessWidget {
             const SizedBox(height: 8),
             _buildSettingItem(
               context: context,
+              icon: Icons.security_rounded,
+              title: '隐私与安全',
+              subtitle: '启动手势密码、修改与关闭',
+              onTap: () => Get.toNamed(AppPages.privacySecurity),
+            ),
+            const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
               icon: Icons.live_tv,
               title: '直播配置',
               subtitle: '管理直播源配置（TVBox格式）',

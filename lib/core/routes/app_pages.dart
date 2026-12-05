@@ -102,10 +102,12 @@ import 'package:yuanying/modules/danmaku/views/danmaku_color_setting_page.dart';
 import 'package:yuanying/modules/subtitle_site/views/subtitle_site_page.dart';
 
 import 'package:yuanying/modules/novel/views/novel_tts_voice_page.dart';
+import 'package:yuanying/modules/privacy/views/privacy_security_page.dart';
 
 class AppPages {
   static const String initial = '/';
   static const String setting = '/setting';
+  static const String privacySecurity = '/privacy_security';
   static const String styleSetting = '/style_setting';
   static const String colorSelect = '/color_select';
   static const String siteConfig = '/site_config';
@@ -215,6 +217,10 @@ class AppPages {
     GetPage(name: initial, page: () => const MainPage()),
     GetPage(name: '/home', page: () => const HomePage()),
     GetPage(name: setting, page: () => const SettingPage()),
+    GetPage(
+      name: privacySecurity,
+      page: () => const PrivacySecurityPage(),
+    ),
     GetPage(name: styleSetting, page: () => const StyleSetting()),
     GetPage(name: colorSelect, page: () => const ColorSelectPage()),
     GetPage(name: siteConfig, page: () => const SiteConfigPage()),

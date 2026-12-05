@@ -99,6 +99,10 @@ import 'package:yuanying/common/widgets/app_background_layer.dart';
 import 'package:yuanying/utils/android_pip_helper.dart';
 import 'package:yuanying/utils/ios_pip_helper.dart';
 import 'package:yuanying/modules/video/controllers/video_controller.dart';
+import 'package:yuanying/modules/privacy/controllers/gesture_lock_controller.dart';
+import 'package:yuanying/modules/privacy/models/gesture_lock_storage_keys.dart';
+import 'package:yuanying/modules/privacy/services/gesture_lock_store.dart';
+import 'package:yuanying/modules/privacy/widgets/gesture_lock_overlay_host.dart';
 
 // ============================================================================
 // 全局变量
@@ -226,6 +230,7 @@ void main() async {
   await Hive.openBox('player_settings');
   await Hive.openBox('app_settings');
   await Hive.openBox('video_settings');
+  await Hive.openBox(GestureLockStorageKeys.box);
 
   // ===== Web Tab 桥接存储 =====
   await Hive.openBox('web_ds_default');
@@ -592,6 +597,12 @@ void main() async {
   // 第十步：启动应用
   // ==========================================================================
   await AppVersion.load();
+  Get.put(
+    GestureLockController(
+      HiveGestureLockStore(Hive.box<dynamic>(GestureLockStorageKeys.box)),
+    ),
+    permanent: true,
+  );
   WidgetsBinding.instance.addObserver(_AppLifecycleObserver());
   runApp(const MyApp());
 }
@@ -675,6 +686,10 @@ class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
   static void _onBack() {
+    if (Get.isRegistered<GestureLockController>() &&
+        Get.find<GestureLockController>().isLocked.value) {
+      return;
+    }
     if (FloatingLogSettings.consumeBack()) {
       return;
     }
@@ -741,7 +756,7 @@ class MyApp extends StatelessWidget {
         // 全局背景壁纸（最外层）
         app = AppBackgroundLayer(child: app);
 
-        return app;
+        return GestureLockOverlayHost(child: app);
       },
 
       navigatorObservers: [
