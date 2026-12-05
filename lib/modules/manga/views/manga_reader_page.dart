@@ -2,7 +2,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
@@ -13,6 +12,13 @@ import 'package:yuanying/modules/novel/settings/novel_reader_settings.dart';
 import 'package:yuanying/modules/novel/widgets/chapter_sheet.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
+import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
+    show
+        FullscreenOwner,
+        enterAppFullscreen,
+        exitAppFullscreen,
+        hideSystemBar,
+        showSystemBar;
 
 class MangaReaderPage extends StatefulWidget {
   const MangaReaderPage({super.key});
@@ -20,7 +26,8 @@ class MangaReaderPage extends StatefulWidget {
   State<MangaReaderPage> createState() => _MangaReaderPageState();
 }
 
-class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingObserver {
+class _MangaReaderPageState extends State<MangaReaderPage>
+    with WidgetsBindingObserver {
   late String _vodId;
   late String _vodName;
   late String _vodPic;
@@ -45,7 +52,8 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
   bool _toolbar = false;
   double _pendingRestore = -1;
 
-  NovelReaderTheme get _theme => NovelReaderTheme.getThemeByIndex(NovelReaderSettings.themeIndex);
+  NovelReaderTheme get _theme =>
+      NovelReaderTheme.getThemeByIndex(NovelReaderSettings.themeIndex);
   MangaReadMode get _readMode => MangaReaderSettings.readMode;
 
   final ScrollController _stripScrollController = ScrollController();
@@ -65,10 +73,14 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
     _sourceName = args?['sourceName']?.toString() ?? '';
     final episodesData = args?['episodes'] as List?;
     if (episodesData != null) {
-      _episodes = episodesData.map((e) => Episode(
-        name: e['name']?.toString() ?? '',
-        url: e['url']?.toString() ?? '',
-      )).toList();
+      _episodes = episodesData
+          .map(
+            (e) => Episode(
+              name: e['name']?.toString() ?? '',
+              url: e['url']?.toString() ?? '',
+            ),
+          )
+          .toList();
     } else {
       _episodes = [];
     }
@@ -84,12 +96,14 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
     } else {
       _loadChapter(_currentChapterIdx);
     }
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    enterAppFullscreen(FullscreenOwner.mangaReader);
+    hideSystemBar();
   }
 
   @override
   void dispose() {
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    exitAppFullscreen(FullscreenOwner.mangaReader);
+    showSystemBar();
     _autoScrollTimer?.cancel();
     _pageController?.dispose();
     _stripScrollController.dispose();
@@ -130,7 +144,9 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
     try {
       final apiUrl = _site?['api']?.toString() ?? '';
       final cacheKey = StorageManager.sourceScopedKey(
-          'manga_chapter_${_vodId}_$idx', apiUrl);
+        'manga_chapter_${_vodId}_$idx',
+        apiUrl,
+      );
       String cached = StorageManager.getCache<String>(cacheKey) ?? '';
       List<String> urls = [];
       if (cached.isNotEmpty) {
@@ -143,25 +159,37 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
         );
         if (playUrl == null) {
           SmartDialog.showToast('获取图片地址失败');
-          setState(() { _loading = false; _error = '获取图片地址失败'; });
+          setState(() {
+            _loading = false;
+            _error = '获取图片地址失败';
+          });
           return;
         }
         final url = playUrl.defaultUrl;
         if (url == null || url.isEmpty) {
           SmartDialog.showToast('图片地址为空');
-          setState(() { _loading = false; _error = '图片地址为空'; });
+          setState(() {
+            _loading = false;
+            _error = '图片地址为空';
+          });
           return;
         }
         if (!url.startsWith('pics://')) {
           SmartDialog.showToast('非漫画协议');
-          setState(() { _loading = false; _error = '非漫画协议'; });
+          setState(() {
+            _loading = false;
+            _error = '非漫画协议';
+          });
           return;
         }
         final raw = url.substring(7);
         urls = raw.split('&&').where((u) => u.trim().isNotEmpty).toList();
         if (urls.isEmpty) {
           SmartDialog.showToast('未解析到图片');
-          setState(() { _loading = false; _error = '未解析到图片'; });
+          setState(() {
+            _loading = false;
+            _error = '未解析到图片';
+          });
           return;
         }
         StorageManager.setCache(cacheKey, jsonEncode(urls));
@@ -170,7 +198,10 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
       // 使用 _pendingRestore 恢复书签位置（如果有）
       int savedPage = 0;
       if (_pendingRestore > 0) {
-        savedPage = (_pendingRestore * urls.length).round().clamp(0, urls.length - 1);
+        savedPage = (_pendingRestore * urls.length).round().clamp(
+          0,
+          urls.length - 1,
+        );
         _pendingRestore = -1;
       } else {
         // 否则默认从第一页开始（因为章节切换时总是从头开始）
@@ -193,7 +224,7 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
         if (MangaReaderSettings.autoScroll) {
           _startAutoScroll();
         }
-        _saveProgress();   // 保存当前章节
+        _saveProgress(); // 保存当前章节
       }
     } catch (e) {
       SmartDialog.showToast('加载章节异常: $e');
@@ -215,20 +246,33 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
 
   void _onPageChanged(int index) {
     if (index < 0 || index >= _totalPages) return;
-    setState(() { _currentPage = index; });
+    setState(() {
+      _currentPage = index;
+    });
   }
 
   void _prevPage() {
     if (_readMode == MangaReadMode.strip) {
       if (_stripScrollController.hasClients) {
         final pos = _stripScrollController.position;
-        final target = (pos.pixels - pos.viewportDimension * 0.8).clamp(0.0, pos.maxScrollExtent);
-        _stripScrollController.animateTo(target, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+        final target = (pos.pixels - pos.viewportDimension * 0.8).clamp(
+          0.0,
+          pos.maxScrollExtent,
+        );
+        _stripScrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
       }
       return;
     }
     if (_currentPage > 0) {
-      _pageController?.animateToPage(_currentPage - 1, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+      _pageController?.animateToPage(
+        _currentPage - 1,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
     } else {
       _prevChapter();
     }
@@ -238,13 +282,24 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
     if (_readMode == MangaReadMode.strip) {
       if (_stripScrollController.hasClients) {
         final pos = _stripScrollController.position;
-        final target = (pos.pixels + pos.viewportDimension * 0.8).clamp(0.0, pos.maxScrollExtent);
-        _stripScrollController.animateTo(target, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+        final target = (pos.pixels + pos.viewportDimension * 0.8).clamp(
+          0.0,
+          pos.maxScrollExtent,
+        );
+        _stripScrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 300),
+          curve: Curves.easeOut,
+        );
       }
       return;
     }
     if (_currentPage < _totalPages - 1) {
-      _pageController?.animateToPage(_currentPage + 1, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+      _pageController?.animateToPage(
+        _currentPage + 1,
+        duration: const Duration(milliseconds: 200),
+        curve: Curves.easeOut,
+      );
     } else {
       _nextChapter();
     }
@@ -268,7 +323,11 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
 
   void _openToc() async {
     final titles = _episodes.map((e) => e.name).toList();
-    final picked = await showChapterSheet(context, titles: titles, current: _currentChapterIdx);
+    final picked = await showChapterSheet(
+      context,
+      titles: titles,
+      current: _currentChapterIdx,
+    );
     if (picked != null && picked != _currentChapterIdx) {
       _loadChapter(picked);
     }
@@ -277,7 +336,9 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
   void _toggleReadMode() {
     MangaReaderSettings.toggleReadMode();
     MangaReaderSettings.save();
-    setState(() { _currentPage = 0; });
+    setState(() {
+      _currentPage = 0;
+    });
     _pageController?.dispose();
     _pageController = PageController(initialPage: 0);
     if (_readMode == MangaReadMode.strip) {
@@ -311,7 +372,11 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
             final max = _stripScrollController.position.maxScrollExtent;
             final current = _stripScrollController.position.pixels;
             if (current < max) {
-              _stripScrollController.animateTo(current + MediaQuery.of(context).size.height * 0.05, duration: const Duration(milliseconds: 300), curve: Curves.easeOut);
+              _stripScrollController.animateTo(
+                current + MediaQuery.of(context).size.height * 0.05,
+                duration: const Duration(milliseconds: 300),
+                curve: Curves.easeOut,
+              );
             } else {
               _nextChapter();
             }
@@ -328,15 +393,24 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
   }
 
   void _zoomIn() {
-    setState(() { _scale = (_scale + 0.1).clamp(0.3, 3.0); _saveProgress(); });
+    setState(() {
+      _scale = (_scale + 0.1).clamp(0.3, 3.0);
+      _saveProgress();
+    });
   }
 
   void _zoomOut() {
-    setState(() { _scale = (_scale - 0.1).clamp(0.3, 3.0); _saveProgress(); });
+    setState(() {
+      _scale = (_scale - 0.1).clamp(0.3, 3.0);
+      _saveProgress();
+    });
   }
 
   void _resetZoom() {
-    setState(() { _scale = 1.0; _saveProgress(); });
+    setState(() {
+      _scale = 1.0;
+      _saveProgress();
+    });
   }
 
   void _showSettings() {
@@ -344,20 +418,46 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
       context: context,
       isScrollControlled: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(16))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheet) {
-            void refresh() { setSheet(() {}); setState(() {}); MangaReaderSettings.save(); }
+            void refresh() {
+              setSheet(() {});
+              setState(() {});
+              MangaReaderSettings.save();
+            }
+
             return Container(
-              padding: EdgeInsets.fromLTRB(22, 18, 22, 28 + MediaQuery.of(ctx).padding.bottom),
+              padding: EdgeInsets.fromLTRB(
+                22,
+                18,
+                22,
+                28 + MediaQuery.of(ctx).padding.bottom,
+              ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('漫画设置', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: Theme.of(ctx).colorScheme.onSurface)),
+                  Text(
+                    '漫画设置',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(ctx).colorScheme.onSurface,
+                    ),
+                  ),
                   const SizedBox(height: 20),
-                  Text('阅读模式', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Theme.of(ctx).colorScheme.onSurface)),
+                  Text(
+                    '阅读模式',
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: Theme.of(ctx).colorScheme.onSurface,
+                    ),
+                  ),
                   const SizedBox(height: 8),
                   Row(
                     children: MangaReadMode.values.map((mode) {
@@ -365,7 +465,10 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
                       return Padding(
                         padding: const EdgeInsets.only(right: 10),
                         child: ChoiceChip(
-                          label: Text(mode.displayName, style: const TextStyle(fontSize: 13)),
+                          label: Text(
+                            mode.displayName,
+                            style: const TextStyle(fontSize: 13),
+                          ),
                           selected: isSelected,
                           onSelected: (_) {
                             MangaReaderSettings.readMode = mode;
@@ -380,8 +483,14 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
                             });
                             SmartDialog.showToast('已切换到: ${mode.displayName}');
                           },
-                          selectedColor: Theme.of(ctx).colorScheme.primaryContainer,
-                          labelStyle: TextStyle(color: isSelected ? Theme.of(ctx).colorScheme.primary : Theme.of(ctx).colorScheme.onSurface),
+                          selectedColor: Theme.of(
+                            ctx,
+                          ).colorScheme.primaryContainer,
+                          labelStyle: TextStyle(
+                            color: isSelected
+                                ? Theme.of(ctx).colorScheme.primary
+                                : Theme.of(ctx).colorScheme.onSurface,
+                          ),
                         ),
                       );
                     }).toList(),
@@ -389,13 +498,27 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
                   const SizedBox(height: 16),
                   Row(
                     children: [
-                      Expanded(child: Text('自动翻页', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Theme.of(ctx).colorScheme.onSurface))),
+                      Expanded(
+                        child: Text(
+                          '自动翻页',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w500,
+                            color: Theme.of(ctx).colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
                       Switch(
                         value: MangaReaderSettings.autoScroll,
                         onChanged: (v) {
                           MangaReaderSettings.autoScroll = v;
                           refresh();
-                          if (v) _startAutoScroll(); else { _autoScrollTimer?.cancel(); _autoScrollTimer = null; }
+                          if (v)
+                            _startAutoScroll();
+                          else {
+                            _autoScrollTimer?.cancel();
+                            _autoScrollTimer = null;
+                          }
                         },
                         activeColor: Theme.of(ctx).colorScheme.primary,
                       ),
@@ -407,33 +530,57 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
                       Expanded(
                         child: Slider(
                           value: MangaReaderSettings.autoScrollSpeed,
-                          min: 1.0, max: 10.0, divisions: 18,
+                          min: 1.0,
+                          max: 10.0,
+                          divisions: 18,
                           onChanged: (v) {
                             MangaReaderSettings.autoScrollSpeed = v;
                             refresh();
-                            if (MangaReaderSettings.autoScroll) _startAutoScroll();
+                            if (MangaReaderSettings.autoScroll)
+                              _startAutoScroll();
                           },
                           activeColor: Theme.of(ctx).colorScheme.primary,
-                          inactiveColor: Theme.of(ctx).colorScheme.outline.withOpacity(0.3),
+                          inactiveColor: Theme.of(
+                            ctx,
+                          ).colorScheme.outline.withOpacity(0.3),
                         ),
                       ),
-                      Text('${MangaReaderSettings.autoScrollSpeed.toStringAsFixed(1)}s', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: Theme.of(ctx).colorScheme.primary)),
+                      Text(
+                        '${MangaReaderSettings.autoScrollSpeed.toStringAsFixed(1)}s',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: Theme.of(ctx).colorScheme.primary,
+                        ),
+                      ),
                     ],
                   ),
                   Wrap(
                     spacing: 8,
                     children: MangaReaderSettings.speedPresets.map((speed) {
-                      final isSelected = (MangaReaderSettings.autoScrollSpeed - speed).abs() < 0.01;
+                      final isSelected =
+                          (MangaReaderSettings.autoScrollSpeed - speed).abs() <
+                          0.01;
                       return ChoiceChip(
-                        label: Text('${speed.toInt()}s', style: const TextStyle(fontSize: 12)),
+                        label: Text(
+                          '${speed.toInt()}s',
+                          style: const TextStyle(fontSize: 12),
+                        ),
                         selected: isSelected,
                         onSelected: (_) {
                           MangaReaderSettings.autoScrollSpeed = speed;
                           refresh();
-                          if (MangaReaderSettings.autoScroll) _startAutoScroll();
+                          if (MangaReaderSettings.autoScroll)
+                            _startAutoScroll();
                         },
-                        selectedColor: Theme.of(ctx).colorScheme.primaryContainer,
-                        labelStyle: TextStyle(color: isSelected ? Theme.of(ctx).colorScheme.primary : Theme.of(ctx).colorScheme.onSurface),
+                        selectedColor: Theme.of(
+                          ctx,
+                        ).colorScheme.primaryContainer,
+                        labelStyle: TextStyle(
+                          color: isSelected
+                              ? Theme.of(ctx).colorScheme.primary
+                              : Theme.of(ctx).colorScheme.onSurface,
+                        ),
                       );
                     }).toList(),
                   ),
@@ -461,9 +608,15 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
   }
 
   void _toggleToolbar() {
-    setState(() { _toolbar = !_toolbar; });
+    setState(() {
+      _toolbar = !_toolbar;
+    });
     try {
-      SystemChrome.setEnabledSystemUIMode(_toolbar ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky);
+      if (_toolbar) {
+        showSystemBar();
+      } else {
+        hideSystemBar();
+      }
     } catch (_) {}
   }
 
@@ -496,55 +649,134 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
                 child: SafeArea(
                   bottom: false,
                   child: _loading
-                      ? Center(child: CircularProgressIndicator(color: theme.primaryColor))
+                      ? Center(
+                          child: CircularProgressIndicator(
+                            color: theme.primaryColor,
+                          ),
+                        )
                       : _error != null
-                          ? _errorView(_error!, retry: () => _loadChapter(_currentChapterIdx))
-                          : hasContent
-                              ? _buildContent(screenSize)
-                              : Center(child: Text('暂无图片', style: TextStyle(color: appBarTextColor))),
+                      ? _errorView(
+                          _error!,
+                          retry: () => _loadChapter(_currentChapterIdx),
+                        )
+                      : hasContent
+                      ? _buildContent(screenSize)
+                      : Center(
+                          child: Text(
+                            '暂无图片',
+                            style: TextStyle(color: appBarTextColor),
+                          ),
+                        ),
                 ),
               ),
             ),
             if (NovelReaderSettings.screenDim > 0)
               Positioned.fill(
                 child: IgnorePointer(
-                  child: Container(color: Colors.black.withValues(alpha: NovelReaderSettings.screenDim)),
+                  child: Container(
+                    color: Colors.black.withValues(
+                      alpha: NovelReaderSettings.screenDim,
+                    ),
+                  ),
                 ),
               ),
             // 顶部栏
             Positioned(
-              top: 0, left: 0, right: 0,
+              top: 0,
+              left: 0,
+              right: 0,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 transform: Matrix4.translationValues(0, _toolbar ? 0 : -100, 0),
-                padding: EdgeInsets.only(top: safePadding.top, left: 8, right: 8, bottom: 8),
+                padding: EdgeInsets.only(
+                  top: safePadding.top,
+                  left: 8,
+                  right: 8,
+                  bottom: 8,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.6),
-                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.15), blurRadius: 12, offset: const Offset(0, 4))],
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.15),
+                      blurRadius: 12,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    IconButton(icon: const Icon(Icons.arrow_back_ios_new, size: 19), color: appBarIconColor, padding: EdgeInsets.zero, constraints: const BoxConstraints(minWidth: 40, minHeight: 40), onPressed: _onBackPressed),
+                    IconButton(
+                      icon: const Icon(Icons.arrow_back_ios_new, size: 19),
+                      color: appBarIconColor,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 40,
+                        minHeight: 40,
+                      ),
+                      onPressed: _onBackPressed,
+                    ),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(_vodName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: appBarTextColor, height: 1.2), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          Text(
+                            _vodName,
+                            style: const TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              color: appBarTextColor,
+                              height: 1.2,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
                           if (_episodes.isNotEmpty)
-                            Text(_episodes[_currentChapterIdx].name, style: const TextStyle(fontSize: 12, color: appBarSubTextColor, height: 1.2), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            Text(
+                              _episodes[_currentChapterIdx].name,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: appBarSubTextColor,
+                                height: 1.2,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                         ],
                       ),
                     ),
                     PopupMenuButton<String>(
-                      icon: const Icon(Icons.more_vert, color: appBarIconColor, size: 24),
+                      icon: const Icon(
+                        Icons.more_vert,
+                        color: appBarIconColor,
+                        size: 24,
+                      ),
                       tooltip: '阅读设置',
                       color: Colors.grey[850],
-                      onSelected: (value) { if (value == 'settings') _showSettings(); },
+                      onSelected: (value) {
+                        if (value == 'settings') _showSettings();
+                      },
                       itemBuilder: (context) => const [
-                        PopupMenuItem<String>(value: 'settings', child: Row(children: [Icon(Icons.settings_outlined, size: 20, color: Colors.white70), SizedBox(width: 10), Text('阅读设置', style: TextStyle(color: Colors.white70))])),
+                        PopupMenuItem<String>(
+                          value: 'settings',
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.settings_outlined,
+                                size: 20,
+                                color: Colors.white70,
+                              ),
+                              SizedBox(width: 10),
+                              Text(
+                                '阅读设置',
+                                style: TextStyle(color: Colors.white70),
+                              ),
+                            ],
+                          ),
+                        ),
                       ],
                     ),
                   ],
@@ -553,14 +785,27 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
             ),
             // 底部栏
             Positioned(
-              bottom: 0, left: 0, right: 0,
+              bottom: 0,
+              left: 0,
+              right: 0,
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 transform: Matrix4.translationValues(0, _toolbar ? 0 : 220, 0),
-                padding: EdgeInsets.fromLTRB(16, 10, 16, 12 + safePadding.bottom),
+                padding: EdgeInsets.fromLTRB(
+                  16,
+                  10,
+                  16,
+                  12 + safePadding.bottom,
+                ),
                 decoration: BoxDecoration(
                   color: Colors.black.withValues(alpha: 0.6),
-                  boxShadow: [BoxShadow(color: Colors.black.withValues(alpha: 0.12), blurRadius: 12, offset: const Offset(0, -4))],
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.12),
+                      blurRadius: 12,
+                      offset: const Offset(0, -4),
+                    ),
+                  ],
                 ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -568,30 +813,67 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
                     if (_readMode != MangaReadMode.strip) ...[
                       Row(
                         children: [
-                          Text('${_currentPage + 1}', style: const TextStyle(fontSize: 13, color: appBarTextColor, fontWeight: FontWeight.w500)),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Slider(
-                              value: _totalPages > 1 ? _currentPage.toDouble() : 0,
-                              min: 0, max: (_totalPages - 1).toDouble().clamp(0, double.infinity),
-                              onChanged: (v) {
-                                final target = v.round().clamp(0, _totalPages - 1);
-                                _pageController?.jumpToPage(target);
-                                _onPageChanged(target);
-                              },
-                              activeColor: appBarTextColor, inactiveColor: Colors.white30, thumbColor: Colors.white,
+                          Text(
+                            '${_currentPage + 1}',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: appBarTextColor,
+                              fontWeight: FontWeight.w500,
                             ),
                           ),
                           const SizedBox(width: 12),
-                          Text('$_totalPages', style: const TextStyle(fontSize: 13, color: appBarTextColor, fontWeight: FontWeight.w500)),
+                          Expanded(
+                            child: Slider(
+                              value: _totalPages > 1
+                                  ? _currentPage.toDouble()
+                                  : 0,
+                              min: 0,
+                              max: (_totalPages - 1).toDouble().clamp(
+                                0,
+                                double.infinity,
+                              ),
+                              onChanged: (v) {
+                                final target = v.round().clamp(
+                                  0,
+                                  _totalPages - 1,
+                                );
+                                _pageController?.jumpToPage(target);
+                                _onPageChanged(target);
+                              },
+                              activeColor: appBarTextColor,
+                              inactiveColor: Colors.white30,
+                              thumbColor: Colors.white,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Text(
+                            '$_totalPages',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: appBarTextColor,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                         ],
                       ),
                     ] else ...[
                       Row(
                         children: [
-                          Text('共 $_totalPages 页', style: const TextStyle(fontSize: 13, color: appBarSubTextColor)),
+                          Text(
+                            '共 $_totalPages 页',
+                            style: const TextStyle(
+                              fontSize: 13,
+                              color: appBarSubTextColor,
+                            ),
+                          ),
                           const Spacer(),
-                          Text('条漫模式', style: const TextStyle(fontSize: 12, color: appBarTextColor)),
+                          Text(
+                            '条漫模式',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              color: appBarTextColor,
+                            ),
+                          ),
                         ],
                       ),
                     ],
@@ -599,11 +881,24 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Text('缩放', style: TextStyle(fontSize: 12, color: appBarSubTextColor)),
+                        const Text(
+                          '缩放',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: appBarSubTextColor,
+                          ),
+                        ),
                         const SizedBox(width: 16),
                         _buildZoomButton(Icons.remove, _zoomOut),
                         const SizedBox(width: 12),
-                        Text('${(_scale * 100).toInt()}%', style: const TextStyle(fontSize: 13, color: Colors.white, fontWeight: FontWeight.w500)),
+                        Text(
+                          '${(_scale * 100).toInt()}%',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
                         const SizedBox(width: 12),
                         _buildZoomButton(Icons.add, _zoomIn),
                         const SizedBox(width: 16),
@@ -614,21 +909,44 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceAround,
                       children: [
-                        _buildActionBtn(icon: Icons.skip_previous, label: '上一话', onTap: _prevChapter, color: appBarTextColor),
-                        _buildActionBtn(icon: Icons.list_alt, label: '目录', onTap: _openToc, color: appBarTextColor),
                         _buildActionBtn(
-                          icon: MangaReaderSettings.autoScroll ? Icons.pause_circle_outline : Icons.play_circle_outline,
-                          label: MangaReaderSettings.autoScroll ? '暂停' : '自动',
-                          onTap: _toggleAutoScroll,
-                          color: MangaReaderSettings.autoScroll ? theme.primaryColor : appBarTextColor,
+                          icon: Icons.skip_previous,
+                          label: '上一话',
+                          onTap: _prevChapter,
+                          color: appBarTextColor,
                         ),
                         _buildActionBtn(
-                          icon: _readMode == MangaReadMode.horizontal ? Icons.swap_horiz : _readMode == MangaReadMode.vertical ? Icons.swap_vert : Icons.view_day,
+                          icon: Icons.list_alt,
+                          label: '目录',
+                          onTap: _openToc,
+                          color: appBarTextColor,
+                        ),
+                        _buildActionBtn(
+                          icon: MangaReaderSettings.autoScroll
+                              ? Icons.pause_circle_outline
+                              : Icons.play_circle_outline,
+                          label: MangaReaderSettings.autoScroll ? '暂停' : '自动',
+                          onTap: _toggleAutoScroll,
+                          color: MangaReaderSettings.autoScroll
+                              ? theme.primaryColor
+                              : appBarTextColor,
+                        ),
+                        _buildActionBtn(
+                          icon: _readMode == MangaReadMode.horizontal
+                              ? Icons.swap_horiz
+                              : _readMode == MangaReadMode.vertical
+                              ? Icons.swap_vert
+                              : Icons.view_day,
                           label: '模式',
                           onTap: _toggleReadMode,
                           color: appBarTextColor,
                         ),
-                        _buildActionBtn(icon: Icons.skip_next, label: '下一话', onTap: _nextChapter, color: appBarTextColor),
+                        _buildActionBtn(
+                          icon: Icons.skip_next,
+                          label: '下一话',
+                          onTap: _nextChapter,
+                          color: appBarTextColor,
+                        ),
                       ],
                     ),
                   ],
@@ -645,8 +963,12 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
     return GestureDetector(
       onTap: onTap,
       child: Container(
-        width: 36, height: 36,
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.15), shape: BoxShape.circle),
+        width: 36,
+        height: 36,
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.15),
+          shape: BoxShape.circle,
+        ),
         child: Icon(icon, size: 18, color: Colors.white),
       ),
     );
@@ -657,13 +979,28 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-        decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(20)),
-        child: const Text('重置', style: TextStyle(fontSize: 12, color: Colors.white70, fontWeight: FontWeight.w500)),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.15),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: const Text(
+          '重置',
+          style: TextStyle(
+            fontSize: 12,
+            color: Colors.white70,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
       ),
     );
   }
 
-  Widget _buildActionBtn({required IconData icon, required String label, required VoidCallback? onTap, required Color color}) {
+  Widget _buildActionBtn({
+    required IconData icon,
+    required String label,
+    required VoidCallback? onTap,
+    required Color color,
+  }) {
     final disabled = onTap == null;
     return InkWell(
       onTap: onTap,
@@ -673,9 +1010,21 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 22, color: disabled ? color.withValues(alpha: 0.25) : color),
+            Icon(
+              icon,
+              size: 22,
+              color: disabled ? color.withValues(alpha: 0.25) : color,
+            ),
             const SizedBox(height: 2),
-            Text(label, style: TextStyle(fontSize: 10, color: disabled ? color.withValues(alpha: 0.25) : color.withValues(alpha: 0.7))),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 10,
+                color: disabled
+                    ? color.withValues(alpha: 0.25)
+                    : color.withValues(alpha: 0.7),
+              ),
+            ),
           ],
         ),
       ),
@@ -733,14 +1082,26 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
                 fit: BoxFit.fitWidth,
                 loadingBuilder: (context, child, loadingProgress) {
                   if (loadingProgress == null) return child;
-                  return const Center(child: SizedBox(width: 40, height: 40, child: CircularProgressIndicator(strokeWidth: 3)));
+                  return const Center(
+                    child: SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: CircularProgressIndicator(strokeWidth: 3),
+                    ),
+                  );
                 },
                 errorBuilder: (context, error, stackTrace) {
                   return Container(
                     constraints: const BoxConstraints(minHeight: 100),
                     width: screenSize.width,
                     color: Colors.white.withValues(alpha: 0.05),
-                    child: const Center(child: Icon(Icons.broken_image_outlined, size: 48, color: Colors.white30)),
+                    child: const Center(
+                      child: Icon(
+                        Icons.broken_image_outlined,
+                        size: 48,
+                        color: Colors.white30,
+                      ),
+                    ),
                   );
                 },
               );
@@ -776,10 +1137,12 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
                 if (loadingProgress == null) return child;
                 return Center(
                   child: SizedBox(
-                    width: 40, height: 40,
+                    width: 40,
+                    height: 40,
                     child: CircularProgressIndicator(
                       value: loadingProgress.expectedTotalBytes != null
-                          ? loadingProgress.cumulativeBytesLoaded / loadingProgress.expectedTotalBytes!
+                          ? loadingProgress.cumulativeBytesLoaded /
+                                loadingProgress.expectedTotalBytes!
                           : null,
                       color: _theme.primaryColor,
                       strokeWidth: 3,
@@ -791,13 +1154,26 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
                 return Container(
                   height: 200,
                   width: screenSize.width,
-                  decoration: BoxDecoration(color: Colors.white.withValues(alpha: 0.05), borderRadius: BorderRadius.circular(8)),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.05),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.broken_image_outlined, size: 48, color: Colors.white.withValues(alpha: 0.3)),
+                      Icon(
+                        Icons.broken_image_outlined,
+                        size: 48,
+                        color: Colors.white.withValues(alpha: 0.3),
+                      ),
                       const SizedBox(height: 8),
-                      Text('图片加载失败', style: TextStyle(color: Colors.white.withValues(alpha: 0.3), fontSize: 13)),
+                      Text(
+                        '图片加载失败',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.3),
+                          fontSize: 13,
+                        ),
+                      ),
                     ],
                   ),
                 );
@@ -816,13 +1192,28 @@ class _MangaReaderPageState extends State<MangaReaderPage> with WidgetsBindingOb
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, size: 44, color: Colors.white.withValues(alpha: 0.4)),
+            Icon(
+              Icons.error_outline,
+              size: 44,
+              color: Colors.white.withValues(alpha: 0.4),
+            ),
             const SizedBox(height: 14),
-            Text(msg, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.6)),
+            Text(
+              msg,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Colors.white70,
+                fontSize: 14,
+                height: 1.6,
+              ),
+            ),
             const SizedBox(height: 18),
             OutlinedButton(
               onPressed: retry,
-              style: OutlinedButton.styleFrom(foregroundColor: Colors.white70, side: const BorderSide(color: Colors.white70)),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.white70,
+                side: const BorderSide(color: Colors.white70),
+              ),
               child: const Text('重试'),
             ),
           ],

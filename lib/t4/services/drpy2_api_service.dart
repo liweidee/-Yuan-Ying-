@@ -38,13 +38,15 @@ class Drpy2ApiService implements ISpiderService {
   Map<String, dynamic>? _currentExtMap;
 
   // ===== Dio 实例 =====
-  final Dio _dio = Dio(BaseOptions(
-    connectTimeout: const Duration(seconds: 30),
-    receiveTimeout: const Duration(seconds: 30),
-    sendTimeout: const Duration(seconds: 30),
-    validateStatus: (_) => true,
-    responseType: ResponseType.plain,
-  ));
+  final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(seconds: 30),
+      sendTimeout: const Duration(seconds: 30),
+      validateStatus: (_) => true,
+      responseType: ResponseType.plain,
+    ),
+  );
 
   // ===== 接口实现 =====
   String? get currentKey => _currentKey;
@@ -108,8 +110,9 @@ class Drpy2ApiService implements ISpiderService {
       _fileCache[entry.key] = data.buffer.asUint8List();
     }
 
-    _fileCache['drpy_host.html'] =
-        Uint8List.fromList(utf8.encode(_generateHostHtml()));
+    _fileCache['drpy_host.html'] = Uint8List.fromList(
+      utf8.encode(_generateHostHtml()),
+    );
   }
 
   String _generateHostHtml() {
@@ -242,13 +245,14 @@ try {
         }
         // 确保有 User-Agent（如果规则未提供）
         if (!headers.containsKey('User-Agent')) {
-          headers['User-Agent'] = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Safari/537.36';
+          headers['User-Agent'] =
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/113.0.0.0 Safari/537.36';
         }
 
         print('[bridge] Final headers: $headers');
 
         // 请求记录
-        DebugLogService.instance.logRequest(
+        final requestId = DebugLogService.instance.logRequest(
           method: method,
           url: url,
           headers: headers,
@@ -278,16 +282,22 @@ try {
           String respBody = response.data ?? '';
 
           DebugLogService.instance.logResponse(
+            requestId: requestId,
             url: url,
             method: method,
             statusCode: response.statusCode,
+            responseHeaders: response.headers.map.map(
+              (key, value) => MapEntry(key, value.join(',')),
+            ),
             responseBody: respBody,
             responseSize: respBody.length,
             source: 'drpy2',
             durationMs: duration,
           );
           if (respBody.length > 2000) {
-            print('[bridge] Body (first 2000 chars): ${respBody.substring(0, 2000)}');
+            print(
+              '[bridge] Body (first 2000 chars): ${respBody.substring(0, 2000)}',
+            );
             print('[bridge] Body length: ${respBody.length}');
           } else {
             print('[bridge] Body: $respBody');
@@ -309,11 +319,14 @@ try {
           );
         } catch (e) {
           DebugLogService.instance.logResponse(
+            requestId: requestId,
             url: url,
             method: method,
             statusCode: null,
             responseBody: e.toString(),
+            error: e.toString(),
             source: 'drpy2',
+            durationMs: DateTime.now().difference(startTime).inMilliseconds,
           );
           print('[bridge] ERROR: $e');
           return shelf.Response.ok(
@@ -324,7 +337,9 @@ try {
       }
 
       // --- 静态文件服务 ---
-      final path = request.url.path.isEmpty ? 'drpy_host.html' : request.url.path;
+      final path = request.url.path.isEmpty
+          ? 'drpy_host.html'
+          : request.url.path;
       final data = _fileCache[path];
       if (data == null) {
         return shelf.Response.notFound('Not Found');
@@ -377,7 +392,7 @@ try {
     _ctrl!.addJavaScriptHandler(
       handlerName: 'drpy_ready',
       callback: (args) {
-        _ready = true;  // 注意：这里设置 _ready 为 true，但 isReady 仍然在 init 末尾设置
+        _ready = true; // 注意：这里设置 _ready 为 true，但 isReady 仍然在 init 末尾设置
         debugPrint('[drpy2] >>> WebView ready <<<');
         return 'ok';
       },
@@ -460,7 +475,11 @@ try {
   }
 
   @override
-  Future<Map<String, dynamic>> fetchCate(String cateId, int page, {String? ext}) {
+  Future<Map<String, dynamic>> fetchCate(
+    String cateId,
+    int page, {
+    String? ext,
+  }) {
     final filter = <String, dynamic>{};
     final extend = _currentExtMap ?? <String, dynamic>{};
     return _call('category', [cateId, page, filter, extend]);
@@ -472,7 +491,10 @@ try {
   }
 
   @override
-  Future<VideoDetail?> getDetail({required String vodId, required String pwd}) async {
+  Future<VideoDetail?> getDetail({
+    required String vodId,
+    required String pwd,
+  }) async {
     final map = await _call('detail', [vodId]);
     final list = map['list'];
     if (list is List && list.isNotEmpty) {
@@ -547,11 +569,13 @@ try {
       return '[$items]';
     }
     if (arg is Map) {
-      final entries = arg.entries.map((e) {
-        final key = _toJsArg(e.key.toString());
-        final value = _toJsArg(e.value);
-        return '$key:$value';
-      }).join(',');
+      final entries = arg.entries
+          .map((e) {
+            final key = _toJsArg(e.key.toString());
+            final value = _toJsArg(e.value);
+            return '$key:$value';
+          })
+          .join(',');
       return '{$entries}';
     }
     return jsonEncode(arg);

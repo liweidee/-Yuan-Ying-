@@ -68,7 +68,10 @@ class AdBlockProxyService {
           debugPrint(msg);
           // 写入系统日志（仅调试日志开关开启时生效）
           if (Get.isRegistered<SystemLogService>()) {
-            Get.find<SystemLogService>().info(msg);
+            Get.find<SystemLogService>().info(
+              msg,
+              mirrorToRuntime: false,
+            );
           }
         },
       );
@@ -76,7 +79,10 @@ class AdBlockProxyService {
     } catch (e) {
       debugPrint('[AdBlockProxyService] 启动失败: $e');
       if (Get.isRegistered<SystemLogService>()) {
-        Get.find<SystemLogService>().error('[AdBlockProxyService] 启动失败: $e');
+        Get.find<SystemLogService>().error(
+          '[AdBlockProxyService] 启动失败: $e',
+          mirrorToRuntime: false,
+        );
       }
       _proxy = null;
       _enabled = false;

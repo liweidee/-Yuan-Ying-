@@ -590,6 +590,8 @@ class CatvodOpenService implements ISpiderService {
     var method = 'GET';
     final headers = <String, String>{};
     String? body;
+    String? loggedRequestId;
+    DateTime? requestStartedAt;
     try {
       method = (options['method']?.toString() ?? 'GET').toUpperCase();
       final rawHeaders = options['headers'];
@@ -628,7 +630,7 @@ class CatvodOpenService implements ISpiderService {
         }
       }
 
-      DebugLogService.instance.logRequest(
+      loggedRequestId = DebugLogService.instance.logRequest(
         method: method,
         url: url,
         headers: headers,
@@ -636,7 +638,8 @@ class CatvodOpenService implements ISpiderService {
         source: 'catvod',
       );
 
-      final startTime = DateTime.now();
+      requestStartedAt = DateTime.now();
+      final startTime = requestStartedAt;
       final response = await _reqDio.request<List<int>>(
         url,
         options: Options(
@@ -662,9 +665,11 @@ class CatvodOpenService implements ISpiderService {
       );
 
       DebugLogService.instance.logResponse(
+        requestId: loggedRequestId,
         url: url,
         method: method,
         statusCode: response.statusCode,
+        responseHeaders: resultHeaders,
         responseBody: utf8.decode(bytes, allowMalformed: true),
         responseSize: bytes.length,
         source: 'catvod',
@@ -681,11 +686,16 @@ class CatvodOpenService implements ISpiderService {
       );
     } catch (error) {
       DebugLogService.instance.logResponse(
+        requestId: loggedRequestId,
         url: url,
         method: method,
         statusCode: null,
         responseBody: error.toString(),
+        error: error.toString(),
         source: 'catvod',
+        durationMs: requestStartedAt == null
+            ? null
+            : DateTime.now().difference(requestStartedAt).inMilliseconds,
       );
       _resolveReq(
         id,

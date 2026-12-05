@@ -52,7 +52,7 @@
 		<string>需要麦克风权限以进行语音搜索</string>
 		<!-- 本地网络发现DLNA设备 -->
 		<key>NSLocalNetworkUsageDescription</key>
-		<string>需要本地网络权限以发现DLNA设备</string>
+		<string>需要本地网络权限以发现DLNA设备并使用手机推送</string>
 		<!-- 后台模式（原注释保留，仅保留audio，删除重复配置） -->
 		<!-- Node.js 不需要额外的后台模式，仅audio用于保活 -->
 		<key>UIBackgroundModes</key>

@@ -857,7 +857,7 @@ class SourceManager extends GetxController {
   }
 
   void _log(String msg) {
-    _logService.addLog(msg);
+    _logService.addLog(msg, mirrorToRuntime: false);
     debugPrint(msg);
   }
 

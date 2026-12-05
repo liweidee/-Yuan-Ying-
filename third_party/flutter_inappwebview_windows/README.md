@@ -2,6 +2,13 @@
 
 The Windows WebView2 implementation of [`flutter_inappwebview`](https://pub.dev/packages/flutter_inappwebview).
 
+## YuanYing maintenance
+
+This is YuanYing's locally patched copy, not the untouched upstream package.
+Read [`YUANYING_CHANGES.md`](YUANYING_CHANGES.md) before modifying or replacing
+this directory. It records why the Windows override is required, the local
+lifecycle fixes, regression evidence, and the required modification workflow.
+
 ## Usage
 
 This package is [endorsed](https://flutter.dev/docs/development/packages-and-plugins/developing-packages#endorsed-federated-plugin),

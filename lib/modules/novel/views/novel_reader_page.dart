@@ -4,7 +4,6 @@ import 'dart:math';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
-import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -24,6 +23,13 @@ import 'package:yuanying/modules/novel/widgets/purify_sheet.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/modules/novel/services/novel_font_service.dart';
+import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
+    show
+        FullscreenOwner,
+        enterAppFullscreen,
+        exitAppFullscreen,
+        hideSystemBar,
+        showSystemBar;
 
 class NovelReaderPage extends StatefulWidget {
   const NovelReaderPage({super.key});
@@ -159,7 +165,8 @@ class _NovelReaderPageState extends State<NovelReaderPage>
       _loadPurifyRules();
       _loadChapter(_index);
     }
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    enterAppFullscreen(FullscreenOwner.novelReader);
+    hideSystemBar();
     _refreshBattery();
     _footerTimer = Timer.periodic(
       const Duration(seconds: 30),
@@ -173,7 +180,8 @@ class _NovelReaderPageState extends State<NovelReaderPage>
     if (_ttsActive) {
       unawaited(_ttsService.stop());
     }
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    exitAppFullscreen(FullscreenOwner.novelReader);
+    showSystemBar();
     _sleepTimer?.cancel();
     _footerTimer?.cancel();
     // _statTimer?.cancel();
@@ -827,8 +835,8 @@ class _NovelReaderPageState extends State<NovelReaderPage>
   // ---------- 工具栏 ----------
   void _toggleToolbar() {
     setState(() => _toolbar = !_toolbar);
-    // 始终保持 immersiveSticky，不因工具栏切换而改变
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    // 始终保持沉浸全屏，不因工具栏切换而改变
+    hideSystemBar();
   }
 
   // ---------- 目录 ----------

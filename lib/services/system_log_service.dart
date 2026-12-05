@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:yuanying/services/runtime_log/log_level.dart';
+import 'package:yuanying/services/runtime_log/runtime_log_buffer.dart';
 
 /// 通用系统日志服务
 ///
@@ -70,7 +72,23 @@ class SystemLogService extends GetxService {
   }
 
   /// 添加日志（仅在开关开启时写入）
-  Future<void> addLog(String message, {String tag = 'INFO'}) async {
+  Future<void> addLog(
+    String message, {
+    String tag = 'INFO',
+    bool mirrorToRuntime = true,
+  }) async {
+    if (mirrorToRuntime && RuntimeLogBuffer.instance.collecting) {
+      RuntimeLogBuffer.instance.log(
+        switch (tag) {
+          'ERROR' => RuntimeLogLevel.error,
+          'WARN' => RuntimeLogLevel.warn,
+          'DEBUG' => RuntimeLogLevel.debug,
+          _ => RuntimeLogLevel.info,
+        },
+        'system',
+        message,
+      );
+    }
     if (!_enabled) return;
 
     final timestamp = DateTime.now().toIso8601String();
@@ -85,10 +103,38 @@ class SystemLogService extends GetxService {
   }
 
   /// 便捷方法
-  Future<void> info(String message) => addLog(message, tag: 'INFO');
-  Future<void> warn(String message) => addLog(message, tag: 'WARN');
-  Future<void> error(String message) => addLog(message, tag: 'ERROR');
-  Future<void> debug(String message) => addLog(message, tag: 'DEBUG');
+  Future<void> info(
+    String message, {
+    bool mirrorToRuntime = true,
+  }) => addLog(
+    message,
+    tag: 'INFO',
+    mirrorToRuntime: mirrorToRuntime,
+  );
+  Future<void> warn(
+    String message, {
+    bool mirrorToRuntime = true,
+  }) => addLog(
+    message,
+    tag: 'WARN',
+    mirrorToRuntime: mirrorToRuntime,
+  );
+  Future<void> error(
+    String message, {
+    bool mirrorToRuntime = true,
+  }) => addLog(
+    message,
+    tag: 'ERROR',
+    mirrorToRuntime: mirrorToRuntime,
+  );
+  Future<void> debug(
+    String message, {
+    bool mirrorToRuntime = true,
+  }) => addLog(
+    message,
+    tag: 'DEBUG',
+    mirrorToRuntime: mirrorToRuntime,
+  );
 
   Future<void> _writeLogsToFile() async {
     if (_logFile == null) return;

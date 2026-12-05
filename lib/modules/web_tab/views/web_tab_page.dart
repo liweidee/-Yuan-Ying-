@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -22,6 +22,13 @@ import 'package:yuanying/modules/web_tab/services/ds_bridge_service.dart';
 import 'package:yuanying/modules/web_tab/services/ds_handlers.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_source_switch_dialog.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_tab_topbar.dart';
+import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
+    show
+        FullscreenOwner,
+        enterAppFullscreen,
+        exitAppFullscreen,
+        hideSystemBar,
+        showSystemBar;
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/utils/storage_manager.dart';
@@ -113,16 +120,24 @@ class _WebTabPageState extends State<WebTabPage>
     }
   }
 
-  /// 移动端系统栏沉浸式切换。桌面端不做处理。
+  /// 所有平台记录应用全屏状态；移动端同步切换系统栏。
   void _applySystemUI(bool full) {
+    if (full) {
+      enterAppFullscreen(FullscreenOwner.webTab);
+    } else {
+      exitAppFullscreen(FullscreenOwner.webTab);
+    }
     if (!(Platform.isAndroid || Platform.isIOS)) return;
-    SystemChrome.setEnabledSystemUIMode(
-      full ? SystemUiMode.immersiveSticky : SystemUiMode.edgeToEdge,
-    );
+    if (full) {
+      hideSystemBar();
+    } else {
+      showSystemBar();
+    }
   }
 
   @override
   void dispose() {
+    exitAppFullscreen(FullscreenOwner.webTab);
     // 先释放 Worker，避免后续同步回调访问已销毁 State
     _localToGlobalWorker?.dispose();
     _globalToLocalWorker?.dispose();

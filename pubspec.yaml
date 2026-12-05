@@ -266,6 +266,7 @@ flutter:
       platforms: [android, windows]
     - path: assets/js/lib/drpy3_fix/
       platforms: [ios, linux, macos]
+    - path: assets/web/phone_push/
 
   fonts:
     - family: digital_id_num

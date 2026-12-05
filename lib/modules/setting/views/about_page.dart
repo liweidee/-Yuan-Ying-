@@ -13,6 +13,8 @@ import 'package:yuanying/core/constants/app_constants.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/services/debug_log_service.dart';
 import 'package:yuanying/services/system_log_service.dart';
+import 'package:yuanying/services/runtime_log/floating_log_settings.dart';
+import 'package:yuanying/services/desktop/desktop_tray_service.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/utils/app_version.dart';
 import 'package:yuanying/utils/page_utils.dart';
@@ -22,6 +24,7 @@ import 'package:yuanying/utils/storage_manager.dart';
 import 'package:yuanying/utils/update.dart';
 import 'package:yuanying/utils/utils.dart';
 import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
+import 'package:yuanying/modules/setting/models/setting_pref.dart';
 
 /// 重置操作的三种粒度
 enum _ResetAction { settings, userData, all }
@@ -36,6 +39,29 @@ class AboutPage extends StatefulWidget {
 
 class _AboutPageState extends State<AboutPage> {
   int _pressCount = 0;
+  bool _trayBusy = false;
+
+  Future<void> _setCloseToTray(bool enabled) async {
+    if (!Platform.isWindows || _trayBusy) return;
+    setState(() => _trayBusy = true);
+    try {
+      if (enabled) {
+        final ready = await DesktopTrayService.instance.enable();
+        if (!ready) {
+          if (mounted) {
+            SmartDialog.showToast('托盘初始化失败，关闭窗口仍将退出应用');
+          }
+          return;
+        }
+        SettingPref.closeToTray = true;
+      } else {
+        SettingPref.closeToTray = false;
+        await DesktopTrayService.instance.disable();
+      }
+    } finally {
+      if (mounted) setState(() => _trayBusy = false);
+    }
+  }
 
   void _showDebugDialog() {
     showDialog(
@@ -231,6 +257,10 @@ class _AboutPageState extends State<AboutPage> {
         await resetCacheBoxes();
         break;
     }
+    FloatingLogSettings.reload();
+    if (Platform.isWindows && action != _ResetAction.userData) {
+      await DesktopTrayService.instance.disable();
+    }
   }
 
   // ============================================================
@@ -326,6 +356,22 @@ class _AboutPageState extends State<AboutPage> {
             color: theme.colorScheme.outlineVariant,
           ),
 
+          // ===== Windows: 关闭窗口最小化到托盘 =====
+          if (Platform.isWindows)
+            ListTile(
+              leading: const Icon(Icons.minimize_rounded),
+              title: const Text('关闭窗口时最小化到托盘'),
+              subtitle: Text(
+                '开启后点击关闭仅隐藏窗口，手机推送和后台服务保持运行；'
+                '请通过托盘图标菜单彻底退出。',
+                style: subTitleStyle,
+              ),
+              trailing: Switch(
+                value: SettingPref.closeToTray,
+                onChanged: _trayBusy ? null : _setCloseToTray,
+              ),
+            ),
+
           // ===== Android: 打开受支持的链接 =====
           if (Platform.isAndroid)
             ListTile(
@@ -340,9 +386,9 @@ class _AboutPageState extends State<AboutPage> {
             final enabled = DebugLogService.instance.enabled.value;
             return ListTile(
               leading: const Icon(Icons.bug_report_outlined),
-              title: const Text('调试日志'),
+              title: const Text('详细调试记录'),
               subtitle: Text(
-                enabled ? '已开启，正在记录请求日志' : '已关闭',
+                enabled ? '已开启，系统与接口日志会写入本地' : '已关闭，不新增系统与接口落盘记录',
                 style: subTitleStyle,
               ),
               trailing: Switch(
@@ -356,6 +402,25 @@ class _AboutPageState extends State<AboutPage> {
               ),
             );
           }),
+
+          // ===== 悬浮日志开关 =====
+          ValueListenableBuilder<bool>(
+            valueListenable: FloatingLogSettings.enabled,
+            builder: (context, enabled, _) {
+              return ListTile(
+                leading: const Icon(Icons.terminal_rounded),
+                title: const Text('悬浮日志'),
+                subtitle: Text(
+                  enabled ? '已开启，可拖动悬浮按钮查看实时/接口日志' : '开启后在应用内显示实时日志悬浮层',
+                  style: subTitleStyle,
+                ),
+                trailing: Switch(
+                  value: enabled,
+                  onChanged: FloatingLogSettings.setEnabled,
+                ),
+              );
+            },
+          ),
 
           // ===== 系统日志入口 =====
           Obx(() {
@@ -396,7 +461,7 @@ class _AboutPageState extends State<AboutPage> {
                 SmartDialog.showToast('日志已清除');
               },
               leading: const Icon(Icons.list_alt_outlined),
-              title: const Text('查看日志'),
+              title: const Text('接口日志'),
               subtitle: Text(
                 '共 $count 条日志记录',
                 style: subTitleStyle,

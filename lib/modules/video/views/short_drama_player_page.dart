@@ -12,6 +12,13 @@ import 'package:yuanying/modules/video/widgets/danmaku_settings.dart';
 import 'package:yuanying/modules/video/widgets/setting_sheet.dart';
 import 'package:yuanying/plugin/pl_player/controller.dart';
 import 'package:yuanying/plugin/pl_player/models/data_status.dart';
+import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
+    show
+        FullscreenOwner,
+        enterAppFullscreen,
+        exitAppFullscreen,
+        hideSystemBar,
+        showSystemBar;
 import 'package:yuanying/plugin/pl_player/view.dart';
 import 'package:yuanying/t4/models/play_url.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
@@ -60,12 +67,11 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage> {
     final ic = widget.detailController.introController;
     final episodes = ic.displayEpisodes;
     final len = episodes.length;
-    _current = len == 0
-        ? 0
-        : ic.currentEpisodeIndex.value.clamp(0, len - 1);
+    _current = len == 0 ? 0 : ic.currentEpisodeIndex.value.clamp(0, len - 1);
     _pages = PageController(initialPage: _current);
 
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    enterAppFullscreen(FullscreenOwner.shortDrama);
+    hideSystemBar();
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
 
     // 预加载封面，避免首次滑动时封面从网络加载出现空白
@@ -106,7 +112,8 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage> {
   void dispose() {
     _indexWorker?.dispose();
     _switchDebounce?.cancel();
-    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    exitAppFullscreen(FullscreenOwner.shortDrama);
+    showSystemBar();
     SystemChrome.setPreferredOrientations(DeviceOrientation.values);
     _pages.dispose();
     super.dispose();
@@ -222,8 +229,8 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage> {
                         final pc = dc.playerController;
                         final ready =
                             pc.dataStatus.value == DataStatus.loaded &&
-                                dc.introController.currentEpisodeIndex.value ==
-                                    index;
+                            dc.introController.currentEpisodeIndex.value ==
+                                index;
                         // ready 时占位淡出，视频自然显示；未就绪时占位遮住黑屏
                         return AnimatedSwitcher(
                           duration: const Duration(milliseconds: 200),
@@ -342,7 +349,7 @@ class _ShortDramaContentState extends State<_ShortDramaContent> {
       if (!mounted) return;
       final isCurrent =
           widget.detailController.introController.currentEpisodeIndex.value ==
-              widget.episodeIndex;
+          widget.episodeIndex;
       if (isCurrent &&
           _pc.dataStatus.value == DataStatus.loaded &&
           !_pc.playerStatus.value.isPlaying) {
@@ -580,8 +587,8 @@ class _ShortDramaContentState extends State<_ShortDramaContent> {
         ),
         if (_seekValue != null) _SeekBubble(valueMs: _seekValue!),
         Obx(() {
-          final visible = _pc.showControls.value ||
-              !_pc.playerStatus.value.isPlaying;
+          final visible =
+              _pc.showControls.value || !_pc.playerStatus.value.isPlaying;
           if (!visible) return const SizedBox.shrink();
           return _ShortDramaOverlay(
             detailController: _dc,
@@ -648,29 +655,35 @@ class _ShortDramaOverlay extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Obx(() => _CircleAction(
-                    icon: dc.introController.isFavorite.value
-                        ? Icons.favorite
-                        : Icons.favorite_border,
-                    active: dc.introController.isFavorite.value,
-                    onTap: () => dc.introController.toggleFavorite(),
-                  )),
+              Obx(
+                () => _CircleAction(
+                  icon: dc.introController.isFavorite.value
+                      ? Icons.favorite
+                      : Icons.favorite_border,
+                  active: dc.introController.isFavorite.value,
+                  onTap: () => dc.introController.toggleFavorite(),
+                ),
+              ),
               _CircleAction(
                 icon: Icons.playlist_play,
                 onTap: () => dc.showEpisodePanel(),
               ),
               const SizedBox(height: 12),
-              Obx(() => _TextAction(
-                    text: '${pc.currentSpeed.value}x',
-                    onTap: onShowSpeed,
-                  )),
-              Obx(() => _CircleAction(
-                    icon: pc.enableShowDanmaku.value
-                        ? Icons.subtitles
-                        : Icons.subtitles_off,
-                    onTap: () => dc.toggleDanmaku(),
-                    onLongPress: onShowDanmakuSettings,
-                  )),
+              Obx(
+                () => _TextAction(
+                  text: '${pc.currentSpeed.value}x',
+                  onTap: onShowSpeed,
+                ),
+              ),
+              Obx(
+                () => _CircleAction(
+                  icon: pc.enableShowDanmaku.value
+                      ? Icons.subtitles
+                      : Icons.subtitles_off,
+                  onTap: () => dc.toggleDanmaku(),
+                  onLongPress: onShowDanmakuSettings,
+                ),
+              ),
               _CircleAction(
                 icon: Icons.more_horiz,
                 onTap: onShowMore,
@@ -724,7 +737,7 @@ class _TopBar extends StatelessWidget {
             child: Obx(() {
               final name =
                   detailController.introController.videoDetail.value?.vodName ??
-                      '';
+                  '';
               return Text(
                 '$name · 第 ${currentIndex + 1} 集 / 共 $totalEpisodes 集',
                 maxLines: 1,
@@ -798,13 +811,15 @@ class _BottomBar extends StatelessWidget {
               onTap: () => dc.playPrev(),
             ),
             const SizedBox(width: 8),
-            Obx(() => _IconBtn(
-                  icon: pc.playerStatus.value.isPlaying
-                      ? Icons.pause
-                      : Icons.play_arrow,
-                  size: 48,
-                  onTap: pc.onDoubleTapCenter,
-                )),
+            Obx(
+              () => _IconBtn(
+                icon: pc.playerStatus.value.isPlaying
+                    ? Icons.pause
+                    : Icons.play_arrow,
+                size: 48,
+                onTap: pc.onDoubleTapCenter,
+              ),
+            ),
             const SizedBox(width: 8),
             _IconBtn(
               icon: Icons.skip_next,
@@ -812,10 +827,12 @@ class _BottomBar extends StatelessWidget {
             ),
             const Spacer(),
             Obx(() {
-              final pos =
-                  DurationUtils.formatDuration(pc.positionSeconds.value);
-              final dur =
-                  DurationUtils.formatDuration(pc.duration.value.inSeconds);
+              final pos = DurationUtils.formatDuration(
+                pc.positionSeconds.value,
+              );
+              final dur = DurationUtils.formatDuration(
+                pc.duration.value.inSeconds,
+              );
               return Text(
                 '$pos / $dur',
                 style: const TextStyle(color: Colors.white, fontSize: 12),

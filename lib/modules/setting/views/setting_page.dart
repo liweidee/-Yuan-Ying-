@@ -206,6 +206,14 @@ class SettingPage extends StatelessWidget {
               onTap: () => Get.toNamed('/transfer'),
             ),
             const SizedBox(height: 8),
+            _buildSettingItem(
+              context: context,
+              icon: Icons.send_outlined,
+              title: '手机推送',
+              subtitle: '手机扫码后推送视频链接到本机播放',
+              onTap: () => Get.toNamed(AppPages.phonePush),
+            ),
+            const SizedBox(height: 8),
             // _buildSettingItem(
             //   context: context,
             //   icon: Icons.delete_outline,
@@ -227,7 +235,7 @@ class SettingPage extends StatelessWidget {
             _buildSettingItem(
               context: context,
               icon: Icons.info_outline,
-              title: '关于',
+              title: '关于与日志',
               subtitle: '应用版本信息与调试日志',
               onTap: () => Get.toNamed(AppPages.about), // 跳转到关于页面
             ),

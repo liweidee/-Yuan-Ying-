@@ -100,7 +100,8 @@ class MediaKitEngine implements IPlayerEngine {
 
   bool _isVertical = false;
   final Rx<VideoFitType> videoFit = Rx(VideoFitType.contain);
-  late final RxBool continuePlayInBackground = PlayerPref.continuePlayInBackground.obs;
+  late final RxBool continuePlayInBackground =
+      PlayerPref.continuePlayInBackground.obs;
   final RxBool isSliderMoving = false.obs;
 
   final RxBool onlyPlayAudio = false.obs;
@@ -268,14 +269,16 @@ class MediaKitEngine implements IPlayerEngine {
 
   @override
   int? get audioSampleRate {
-    final sr = _realAudioTrack?.samplerate ??
+    final sr =
+        _realAudioTrack?.samplerate ??
         _videoPlayerController?.state.audioParams.sampleRate;
     return (sr != null && sr > 0) ? sr : null;
   }
 
   @override
   int? get audioChannels {
-    final ch = _realAudioTrack?.channelscount ??
+    final ch =
+        _realAudioTrack?.channelscount ??
         _videoPlayerController?.state.audioParams.channelCount;
     return (ch != null && ch > 0) ? ch : null;
   }
@@ -396,7 +399,8 @@ class MediaKitEngine implements IPlayerEngine {
 
   TextStyle get subTitleStyle => TextStyle(
     height: 1.5,
-    fontSize: 30 * (isFullScreen.value ? subtitleFontScaleFS : subtitleFontScale),
+    fontSize:
+        30 * (isFullScreen.value ? subtitleFontScaleFS : subtitleFontScale),
     letterSpacing: 0.1,
     wordSpacing: 0.1,
     color: Colors.white,
@@ -449,7 +453,8 @@ class MediaKitEngine implements IPlayerEngine {
   late final showFSActionItem = PlayerPref.showFSActionItem;
   late final enableShrinkVideoSize = PlayerPref.enableShrinkVideoSize;
   late final darkVideoPage = PlayerPref.darkVideoPage;
-  late final enableSlideVolumeBrightness = PlayerPref.enableSlideVolumeBrightness;
+  late final enableSlideVolumeBrightness =
+      PlayerPref.enableSlideVolumeBrightness;
   late final enableSlideFS = PlayerPref.enableSlideFS;
   late final enableDragSubtitle = PlayerPref.enableDragSubtitle;
   late final fastForBackwardDuration = Duration(
@@ -476,7 +481,8 @@ class MediaKitEngine implements IPlayerEngine {
 
   final RxInt progressType = PlayerPref.btmProgressBehavior.obs;
   late final bool enableQuickDouble = PlayerPref.enableQuickDouble;
-  late final bool fullScreenGestureReverse = PlayerPref.fullScreenGestureReverse;
+  late final bool fullScreenGestureReverse =
+      PlayerPref.fullScreenGestureReverse;
 
   late final bool isRelative = PlayerPref.useRelativeSlide;
   late final num offset = isRelative
@@ -510,12 +516,14 @@ class MediaKitEngine implements IPlayerEngine {
 
   // ---- 方向监听 ----
   DeviceOrientation? _orientation;
-  late final checkIsAutoRotate = Platform.isAndroid && mode != FullScreenMode.gravity;
+  late final checkIsAutoRotate =
+      Platform.isAndroid && mode != FullScreenMode.gravity;
   StreamSubscription<OrientationParams>? _orientationListener;
   bool visible = true;
   double screenRatio = 0.0;
   bool isManualFS = true;
-  late final FullScreenMode mode = FullScreenMode.values[PlayerPref.fullScreenMode];
+  late final FullScreenMode mode =
+      FullScreenMode.values[PlayerPref.fullScreenMode];
   late final horizontalScreen = PlayerPref.horizontalScreen;
   late final removeSafeArea = PlayerPref.removeSafeArea;
 
@@ -626,7 +634,7 @@ class MediaKitEngine implements IPlayerEngine {
     if (dataSource is FileSource) {
       extras['cache'] = 'no';
     } else {
-      extras.addAll(_initBuffer());   // 直接调用，不复用缓存
+      extras.addAll(_initBuffer()); // 直接调用，不复用缓存
     }
 
     extras['video-sync'] = PlayerPref.videoSync;
@@ -641,7 +649,9 @@ class MediaKitEngine implements IPlayerEngine {
       extras['hwdec'] = hwdec!;
     }
 
-    final Map<String, String> httpHeaders = _sanitizeHeaders(dataSource.headers);
+    final Map<String, String> httpHeaders = _sanitizeHeaders(
+      dataSource.headers,
+    );
     if (httpHeaders.isNotEmpty) {
       _cachedHeaders = Map.from(httpHeaders);
     }
@@ -919,8 +929,8 @@ class MediaKitEngine implements IPlayerEngine {
       if (deltaSec > 0) {
         final deltaBytes =
             (buffered.value.inMilliseconds - _lastBuffered.inMilliseconds) *
-                1024 ~/
-                8;
+            1024 ~/
+            8;
         _downloadSpeed.value = deltaBytes / deltaSec;
       }
       _lastBuffered = buffered.value;
@@ -996,13 +1006,15 @@ class MediaKitEngine implements IPlayerEngine {
     required bool isVertical,
     DeviceOrientation? orientation,
   }) {
-    if (orientation == null && (mode == FullScreenMode.none || mode == FullScreenMode.gravity)) {
+    if (orientation == null &&
+        (mode == FullScreenMode.none || mode == FullScreenMode.gravity)) {
       return null;
     }
     if (orientation == null &&
         (mode == FullScreenMode.vertical ||
             (mode == FullScreenMode.auto && isVertical) ||
-            (mode == FullScreenMode.ratio && (isVertical || screenRatio < kScreenRatio)))) {
+            (mode == FullScreenMode.ratio &&
+                (isVertical || screenRatio < kScreenRatio)))) {
       return portraitUpMode();
     } else {
       if (Platform.isAndroid) {
@@ -1074,8 +1086,8 @@ class MediaKitEngine implements IPlayerEngine {
           if (total > 0 && event.inSeconds >= total - endSkip) {
             if (playerStatus.isPlaying) {
               _skipEndTriggered = true;
-              final nearEnd = Duration(seconds: total) -
-                  const Duration(milliseconds: 500);
+              final nearEnd =
+                  Duration(seconds: total) - const Duration(milliseconds: 500);
               if (event < nearEnd) {
                 seekTo(nearEnd, isSeek: false);
                 SmartDialog.showToast('已跳过片尾');
@@ -1171,7 +1183,7 @@ class MediaKitEngine implements IPlayerEngine {
       await init();
     }
 
-    _skipEndTriggered = false;   // 重置跳过片尾标志
+    _skipEndTriggered = false; // 重置跳过片尾标志
 
     // 切换源前先停止旧的网速监控
     _stopSpeedMonitor();
@@ -1209,7 +1221,8 @@ class MediaKitEngine implements IPlayerEngine {
         return;
       }
 
-      this.duration.value = duration ?? _videoPlayerController!.state.duration ?? Duration.zero;
+      this.duration.value =
+          duration ?? _videoPlayerController!.state.duration ?? Duration.zero;
       position = buffered.value = sliderPosition = seekTo ?? Duration.zero;
       updatePositionSecond();
       updateSliderPositionSecond();
@@ -1273,7 +1286,9 @@ class MediaKitEngine implements IPlayerEngine {
         debugPrint('[media_kit] refreshPlayer 使用缓存的 headers: $httpHeaders');
       } else {
         httpHeaders = _sanitizeHeaders(dataSource.headers);
-        debugPrint('[media_kit] refreshPlayer 使用 dataSource.headers: $httpHeaders');
+        debugPrint(
+          '[media_kit] refreshPlayer 使用 dataSource.headers: $httpHeaders',
+        );
       }
 
       final String? audioUrl = dataSource.audioSource;
@@ -1489,6 +1504,7 @@ class MediaKitEngine implements IPlayerEngine {
     this.isManualFS = isManualFS;
     try {
       if (status) {
+        enterAppFullscreen(FullscreenOwner.video);
         if (PlatformUtils.isMobile) {
           hideSystemBar(); // 先隐藏系统栏
           await changeOrientation(
@@ -1499,6 +1515,7 @@ class MediaKitEngine implements IPlayerEngine {
           await enterDesktopFullScreen(inAppFullScreen: inAppFullScreen);
         }
       } else {
+        exitAppFullscreen(FullscreenOwner.video);
         if (PlatformUtils.isMobile) {
           if (!removeSafeArea) {
             showSystemBar();
@@ -1774,7 +1791,10 @@ class MediaKitEngine implements IPlayerEngine {
   @override
   void onForwardBackward(Duration duration) {
     seekTo(
-      duration.clamp(Duration.zero, videoPlayerController!.state.duration ?? Duration.zero),
+      duration.clamp(
+        Duration.zero,
+        videoPlayerController!.state.duration ?? Duration.zero,
+      ),
       isSeek: false,
     ).whenComplete(play);
   }
@@ -2100,6 +2120,7 @@ class MediaKitEngine implements IPlayerEngine {
     if (removeSafeArea) {
       showSystemBar();
     }
+    exitAppFullscreen(FullscreenOwner.video);
     danmakuController = null;
     _stopOrientationListener();
 

@@ -8,6 +8,22 @@ import 'package:yuanying/models/common/bg_source_type.dart';
 /// 外观设置偏好管理
 abstract final class SettingPref {
   // ============================================================
+  // Windows 桌面关闭行为
+  // ============================================================
+
+  static bool get closeToTray =>
+      StorageManager.getSetting<bool>(SettingBoxKey.closeToTray) ?? false;
+
+  static set closeToTray(bool value) =>
+      StorageManager.setSetting(SettingBoxKey.closeToTray, value);
+
+  static bool get trayHintShown =>
+      StorageManager.getSetting<bool>(SettingBoxKey.trayHintShown) ?? false;
+
+  static set trayHintShown(bool value) =>
+      StorageManager.setSetting(SettingBoxKey.trayHintShown, value);
+
+  // ============================================================
   // 字体
   // ============================================================
 
@@ -300,6 +316,109 @@ abstract final class SettingPref {
       StorageManager.getSetting<bool>(SettingBoxKey.enableDebugLog) ?? false;
   static set enableDebugLog(bool v) =>
       StorageManager.setSetting(SettingBoxKey.enableDebugLog, v);
+
+  // ============================================================
+  // 悬浮日志
+  // ============================================================
+
+  static bool get floatingLogEnabled =>
+      StorageManager.getSetting<bool>(SettingBoxKey.floatingLogEnabled) ??
+      false;
+  static set floatingLogEnabled(bool v) {
+    StorageManager.setSetting(
+      SettingBoxKey.floatingLogEnabled,
+      v,
+    ).catchError((Object _) {});
+  }
+
+  static List<double>? get floatingLogFabPos {
+    final value = StorageManager.getSetting<List>(
+      SettingBoxKey.floatingLogFabPos,
+    );
+    if (value == null || value.length != 2) return null;
+    try {
+      return value.map((e) => (e as num).toDouble()).toList(growable: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static set floatingLogFabPos(List<double>? v) {
+    StorageManager.setSetting(
+      SettingBoxKey.floatingLogFabPos,
+      v,
+    ).catchError((Object _) {});
+  }
+
+  static List<double>? get floatingLogWinRect {
+    final value = StorageManager.getSetting<List>(
+      SettingBoxKey.floatingLogWinRect,
+    );
+    if (value == null || value.length != 4) return null;
+    try {
+      return value.map((e) => (e as num).toDouble()).toList(growable: false);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static set floatingLogWinRect(List<double>? v) {
+    StorageManager.setSetting(
+      SettingBoxKey.floatingLogWinRect,
+      v,
+    ).catchError((Object _) {});
+  }
+
+  static String get floatingLogWinPreset =>
+      StorageManager.getSetting<String>(
+        SettingBoxKey.floatingLogWinPreset,
+      ) ??
+      'half';
+  static set floatingLogWinPreset(String v) {
+    StorageManager.setSetting(
+      SettingBoxKey.floatingLogWinPreset,
+      v,
+    ).catchError((Object _) {});
+  }
+
+  static String get floatingLogWinMode =>
+      StorageManager.getSetting<String>(
+        SettingBoxKey.floatingLogWinMode,
+      ) ??
+      'pro';
+  static set floatingLogWinMode(String v) {
+    StorageManager.setSetting(
+      SettingBoxKey.floatingLogWinMode,
+      v,
+    ).catchError((Object _) {});
+  }
+
+  static int get floatingLogFontSize =>
+      StorageManager.getSetting<int>(SettingBoxKey.floatingLogFontSize) ?? 1;
+  static set floatingLogFontSize(int v) {
+    StorageManager.setSetting(
+      SettingBoxKey.floatingLogFontSize,
+      v,
+    ).catchError((Object _) {});
+  }
+
+  static int get floatingLogOpacity =>
+      StorageManager.getSetting<int>(SettingBoxKey.floatingLogOpacity) ?? 2;
+  static set floatingLogOpacity(int v) {
+    StorageManager.setSetting(
+      SettingBoxKey.floatingLogOpacity,
+      v,
+    ).catchError((Object _) {});
+  }
+
+  static int get floatingLogBuffer =>
+      StorageManager.getSetting<int>(SettingBoxKey.floatingLogBuffer) ?? 2;
+  static set floatingLogBuffer(int v) {
+    StorageManager.setSetting(
+      SettingBoxKey.floatingLogBuffer,
+      v,
+    ).catchError((Object _) {});
+  }
 
   // ============================================================
   // 弹幕API配置

@@ -11,6 +11,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/setting/controllers/site_config_controller.dart';
+import 'package:yuanying/modules/push/services/phone_push_pending_config.dart';
 import 'package:yuanying/t4/models/site.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/utils/storage.dart';
@@ -30,6 +31,19 @@ class SiteConfigPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = Get.put(SiteConfigController());
     final theme = Theme.of(context);
+    final phonePushPreset = PhonePushPendingConfig.peek();
+    if (phonePushPreset != null && ModalRoute.of(context)?.isCurrent == true) {
+      PhonePushPendingConfig.consume();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        _showAddDialog(
+          context,
+          controller,
+          initialName: phonePushPreset.$1,
+          initialApi: phonePushPreset.$2,
+        );
+      });
+    }
 
     return Scaffold(
       appBar: AppBar(

@@ -193,14 +193,16 @@ class VideoPlayerEngine implements IPlayerEngine {
   @override
   late final bool enableSlideFS = PlayerPref.enableSlideFS;
   @override
-  late final Duration fastForBackwardDuration =
-      Duration(seconds: PlayerPref.fastForBackwardDuration);
+  late final Duration fastForBackwardDuration = Duration(
+    seconds: PlayerPref.fastForBackwardDuration,
+  );
   @override
   late final bool showFsLockBtn = PlayerPref.showFsLockBtn;
   @override
   late final bool showFsScreenshotBtn = PlayerPref.showFsScreenshotBtn;
   @override
-  late final bool fullScreenGestureReverse = PlayerPref.fullScreenGestureReverse;
+  late final bool fullScreenGestureReverse =
+      PlayerPref.fullScreenGestureReverse;
   @override
   late final bool enableQuickDouble = PlayerPref.enableQuickDouble;
   @override
@@ -317,6 +319,7 @@ class VideoPlayerEngine implements IPlayerEngine {
       _controller!.setVolume(value ? 0 : _volume);
     }
   }
+
   @override
   bool get isPipMode => _isPipMode;
   @override
@@ -384,6 +387,7 @@ class VideoPlayerEngine implements IPlayerEngine {
   void dispose() {
     if (_isDisposed) return;
     _isDisposed = true;
+    exitAppFullscreen(FullscreenOwner.video);
 
     _batterySubscription?.cancel();
     _batterySubscription = null;
@@ -429,7 +433,9 @@ class VideoPlayerEngine implements IPlayerEngine {
     VoidCallback? onInit,
     bool autoFullScreenFlag = false,
   }) async {
-    debugPrint('[VideoPlayerEngine] setDataSource url=${dataSource.videoSource}');
+    debugPrint(
+      '[VideoPlayerEngine] setDataSource url=${dataSource.videoSource}',
+    );
     if (_isDisposed) await init();
 
     _skipEndTriggered = false;
@@ -631,6 +637,11 @@ class VideoPlayerEngine implements IPlayerEngine {
   }) async {
     if (isFullScreen.value == status) return;
 
+    if (status) {
+      enterAppFullscreen(FullscreenOwner.video);
+    } else {
+      exitAppFullscreen(FullscreenOwner.video);
+    }
     if (PlatformUtils.isMobile) {
       if (status) {
         hideSystemBar();
@@ -740,6 +751,7 @@ class VideoPlayerEngine implements IPlayerEngine {
     final newPos = position - duration;
     seekTo(newPos < Duration.zero ? Duration.zero : newPos);
   }
+
   @override
   void onForwardBackward(Duration duration) {
     final target = duration < Duration.zero

@@ -7,11 +7,11 @@
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
-  HWND hwnd = ::FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", L"yuanying");
+  HWND hwnd = ::FindWindow(L"YUANYING_FLUTTER_RUNNER_WIN32_WINDOW", nullptr);
   if (hwnd != NULL) {
-    ::ShowWindow(hwnd, SW_NORMAL);
+    ::ShowWindow(hwnd, SW_RESTORE);
     ::SetForegroundWindow(hwnd);
-    return EXIT_FAILURE;
+    return EXIT_SUCCESS;
   }
 
   // Attach to console when present (e.g., 'flutter run') or create a

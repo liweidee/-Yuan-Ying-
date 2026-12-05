@@ -138,6 +138,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
   bool _isMagnetDetailMode = false;
   bool _magnetRouteInFlight = false;
   bool _pipRestoreAutoPlay = false;
+  bool _phonePushAutoPlay = false;
 
   /// 是否为合并列表模式（懒加载：每集先 getDetail 再 getPlayUrl）
   bool _isMergeListMode = false;
@@ -991,6 +992,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     final args = Get.arguments;
     if (args is Map) {
       _pipRestoreAutoPlay = args['pipRestoreAutoPlay'] == true;
+      _phonePushAutoPlay = args['phonePushAutoPlay'] == true;
       // ---- 独立磁力详情页（优先于普通推送/详情消息） ----
       if (args['isMagnetMode'] == true) {
         _initMagnetMode(args);
@@ -1728,7 +1730,9 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
             }
 
             final bool autoPlay =
-                _pipRestoreAutoPlay || PlayerPref.autoPlayEnable;
+                _phonePushAutoPlay ||
+                _pipRestoreAutoPlay ||
+                PlayerPref.autoPlayEnable;
 
             // 非推送链接：根据自动播放开关决定是否自动播放
             if (autoPlay) {
@@ -1807,7 +1811,8 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     epIdx = epIdx.clamp(0, source.episodes.length - 1);
 
     final episode = source.episodes[epIdx];
-    final bool autoPlay = _pipRestoreAutoPlay || PlayerPref.autoPlayEnable;
+    final bool autoPlay =
+        _phonePushAutoPlay || _pipRestoreAutoPlay || PlayerPref.autoPlayEnable;
 
     // ---- 3. 同步 UI / 状态索引 ----
     introController.switchDisplaySource(sourceIdx);

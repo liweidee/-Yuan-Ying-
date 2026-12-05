@@ -16,7 +16,12 @@ import 'package:yuanying/modules/browser/widgets/browser_tab_host.dart';
 import 'package:yuanying/modules/browser/widgets/browser_toolbar.dart';
 import 'package:yuanying/modules/browser/widgets/find_in_page_bar.dart';
 import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
-    show hideSystemBar, showSystemBar;
+    show
+        FullscreenOwner,
+        enterAppFullscreen,
+        exitAppFullscreen,
+        hideSystemBar,
+        showSystemBar;
 import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/modules/browser/controllers/browser_chrome.dart';
 import 'package:yuanying/modules/browser/widgets/browser_background.dart';
@@ -85,6 +90,7 @@ class _BrowserPageState extends State<BrowserPage> with BrowserPageActions {
       BrowserChrome.pauseMediaHandler = null;
     }
     BrowserChrome.immersive.value = false;
+    exitAppFullscreen(FullscreenOwner.browser);
     if (_fullscreen) showSystemBar();
     if (Get.isRegistered<MainController>()) {
       Get.find<MainController>().setBrowserFullscreen(false);
@@ -234,8 +240,10 @@ class _BrowserPageState extends State<BrowserPage> with BrowserPageActions {
     setState(() => _fullscreen = value);
     BrowserChrome.immersive.value = value;
     if (value) {
+      enterAppFullscreen(FullscreenOwner.browser);
       hideSystemBar();
     } else {
+      exitAppFullscreen(FullscreenOwner.browser);
       showSystemBar();
     }
   }

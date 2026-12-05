@@ -389,8 +389,8 @@ srv.start(cfg.default || cfg).catch((e) => {
   }
 
   void _log(String msg) {
-    _logService.addLog(msg);
-    debugPrint(msg);
+    _logService.addLog(msg, mirrorToRuntime: false);
+    debugPrint('[CatVod] $msg');
   }
 
   @override

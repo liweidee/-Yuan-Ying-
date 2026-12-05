@@ -396,7 +396,10 @@ class MediaProxyBackend {
   void _log(String message) {
     debugPrint('[MediaProxyBackend] $message');
     if (Get.isRegistered<SystemLogService>()) {
-      Get.find<SystemLogService>().info('[MediaProxyBackend] $message');
+      Get.find<SystemLogService>().info(
+        '[MediaProxyBackend] $message',
+        mirrorToRuntime: false,
+      );
     }
   }
 }

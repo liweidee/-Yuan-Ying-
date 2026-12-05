@@ -4,7 +4,6 @@ import 'package:yuanying/http/init.dart';
 import 'package:yuanying/t4/models/play_url.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/t4/services/i_spider_service.dart';
-import 'package:yuanying/services/debug_log_service.dart';
 import 'package:yuanying/utils/error_formatter.dart';
 
 /// 苹果CMS标准协议服务
@@ -80,38 +79,17 @@ class AppCmsService implements ISpiderService {
           '(KHTML, like Gecko) Chrome/129.0.0.0 Safari/537.36',
     };
 
-    // 请求日志
-    DebugLogService.instance.logRequest(
-      method: 'GET',
-      url: url,
-      headers: headers,
-      source: 'appcms',
-    );
-
-    final startTime = DateTime.now();
-
     try {
       final response = await _dio.get(
         url,
         options: Options(
           headers: headers,
           responseType: ResponseType.plain,
+          extra: const {'source': 'appcms'},
         ),
       );
 
-      final duration = DateTime.now().difference(startTime).inMilliseconds;
       final raw = response.data?.toString() ?? '';
-
-      // 响应日志
-      DebugLogService.instance.logResponse(
-        url: url,
-        method: 'GET',
-        statusCode: response.statusCode,
-        responseBody: raw,
-        responseSize: raw.length,
-        source: 'appcms',
-        durationMs: duration,
-      );
 
       if (response.statusCode != 200) return null;
       if (raw.isEmpty) return null;
@@ -120,16 +98,6 @@ class AppCmsService implements ISpiderService {
       if (decoded is Map) return Map<String, dynamic>.from(decoded);
       return null;
     } catch (e) {
-      final duration = DateTime.now().difference(startTime).inMilliseconds;
-      // 异常日志
-      DebugLogService.instance.logResponse(
-        url: url,
-        method: 'GET',
-        statusCode: null,
-        responseBody: e.toString(),
-        source: 'appcms',
-        durationMs: duration,
-      );
       print('[AppCmsService] _getJson error: $e, url=$url');
       return null;
     }
@@ -194,7 +162,8 @@ class AppCmsService implements ISpiderService {
       'pg': page.toString(),
     };
     // 苹果CMS支持的筛选字段
-    if (filterMap['class'] != null && filterMap['class'].toString().isNotEmpty) {
+    if (filterMap['class'] != null &&
+        filterMap['class'].toString().isNotEmpty) {
       params['class'] = filterMap['class'].toString();
     }
     if (filterMap['area'] != null && filterMap['area'].toString().isNotEmpty) {
@@ -215,7 +184,10 @@ class AppCmsService implements ISpiderService {
     );
     // 注意：上面的 Uri 替换会丢掉原 query，这里手动拼接
     final query = params.entries
-        .map((e) => '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}')
+        .map(
+          (e) =>
+              '${Uri.encodeQueryComponent(e.key)}=${Uri.encodeQueryComponent(e.value)}',
+        )
         .join('&');
     final finalUrl = '${_apiBase}?$query';
 
@@ -328,7 +300,8 @@ class AppCmsService implements ISpiderService {
       }
     }
     if (tempBase.isEmpty) return {'list': []};
-    final url = '$tempBase/api.php/provide/vod/?ac=list'
+    final url =
+        '$tempBase/api.php/provide/vod/?ac=list'
         '&wd=${Uri.encodeComponent(wd)}&pg=$page';
     final json = await _getJson(url);
     if (json == null) {
@@ -357,7 +330,8 @@ class AppCmsService implements ISpiderService {
         result.add({
           'vod_id': m['vod_id']?.toString() ?? '',
           'vod_name': m['vod_name']?.toString() ?? '',
-          'vod_pic': m['vod_pic']?.toString() ?? m['vod_pic_thumb']?.toString() ?? '',
+          'vod_pic':
+              m['vod_pic']?.toString() ?? m['vod_pic_thumb']?.toString() ?? '',
           'vod_remarks': m['vod_remarks']?.toString() ?? '',
         });
       }

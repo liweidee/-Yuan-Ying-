@@ -118,6 +118,8 @@ abstract final class SettingBoxKey {
   static const String schemeVariant = 'schemeVariant';
   static const String windowSize = 'windowSize';
   static const String isWindowMaximized = 'isWindowMaximized';
+  static const String closeToTray = 'close_to_tray';
+  static const String trayHintShown = 'tray_hint_shown';
   static const String enableLog = 'enableLog';
   static const String badCertificateCallback = 'badCertificateCallback';
   static const String toastOpacity = 'toastOpacity';
@@ -178,6 +180,16 @@ abstract final class SettingBoxKey {
 
   // ===== 调试日志总开关 =====
   static const String enableDebugLog = 'enableDebugLog';
+
+  // ===== 悬浮日志 =====
+  static const String floatingLogEnabled = 'floatingLogEnabled';
+  static const String floatingLogFabPos = 'floatingLogFabPos';
+  static const String floatingLogWinRect = 'floatingLogWinRect';
+  static const String floatingLogWinPreset = 'floatingLogWinPreset';
+  static const String floatingLogWinMode = 'floatingLogWinMode';
+  static const String floatingLogFontSize = 'floatingLogFontSize';
+  static const String floatingLogOpacity = 'floatingLogOpacity';
+  static const String floatingLogBuffer = 'floatingLogBuffer';
 
   static const String lastSelectedSiteKey = 'last_selected_site_key';
 

@@ -4,7 +4,6 @@ import 'package:yuanying/http/init.dart';
 import 'package:yuanying/t4/models/play_url.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/t4/services/i_spider_service.dart';
-import 'package:yuanying/services/debug_log_service.dart';
 import 'package:yuanying/utils/error_formatter.dart';
 
 /// AppYsV2 服务
@@ -23,8 +22,8 @@ import 'package:yuanying/utils/error_formatter.dart';
 class AppYsV2Service implements ISpiderService {
   final String _siteKey;
   String _baseUrl = '';
-  String _apiPrefix = '';        // 例如：http://xxx.com/api.php/app
-  bool _isAppProtocol = true;    // true=/app/, false=/v1.vod/
+  String _apiPrefix = ''; // 例如：http://xxx.com/api.php/app
+  bool _isAppProtocol = true; // true=/app/, false=/v1.vod/
   String? _currentKey;
 
   late final Dio _dio;
@@ -91,38 +90,17 @@ class AppYsV2Service implements ISpiderService {
       'User-Agent': 'okhttp/3.12.11',
     };
 
-    // 请求日志
-    DebugLogService.instance.logRequest(
-      method: 'GET',
-      url: url,
-      headers: headers,
-      source: 'appysv2',
-    );
-
-    final startTime = DateTime.now();
-
     try {
       final response = await _dio.get(
         url,
         options: Options(
           headers: headers,
           responseType: ResponseType.plain,
+          extra: const {'source': 'appysv2'},
         ),
       );
 
-      final duration = DateTime.now().difference(startTime).inMilliseconds;
       final raw = response.data?.toString() ?? '';
-
-      // 响应日志
-      DebugLogService.instance.logResponse(
-        url: url,
-        method: 'GET',
-        statusCode: response.statusCode,
-        responseBody: raw,
-        responseSize: raw.length,
-        source: 'appysv2',
-        durationMs: duration,
-      );
 
       if (response.statusCode != 200) return null;
       if (raw.isEmpty) return null;
@@ -131,16 +109,6 @@ class AppYsV2Service implements ISpiderService {
       if (decoded is Map) return Map<String, dynamic>.from(decoded);
       return null;
     } catch (e) {
-      final duration = DateTime.now().difference(startTime).inMilliseconds;
-      // 异常日志
-      DebugLogService.instance.logResponse(
-        url: url,
-        method: 'GET',
-        statusCode: null,
-        responseBody: e.toString(),
-        source: 'appysv2',
-        durationMs: duration,
-      );
       print('[AppYsV2Service] _getJson error: $e, url=$url');
       return null;
     }
@@ -217,7 +185,8 @@ class AppYsV2Service implements ISpiderService {
             final m = _asStringMap(item);
             classes.add({
               'type_id': m['type_id']?.toString() ?? '',
-              'type_name': m['type_name']?.toString() ?? m['name']?.toString() ?? '',
+              'type_name':
+                  m['type_name']?.toString() ?? m['name']?.toString() ?? '',
             });
           }
         }
@@ -259,31 +228,43 @@ class AppYsV2Service implements ISpiderService {
     String url;
     if (_isAppProtocol) {
       final parts = <String>['tid=$cateId', 'pg=$page'];
-      if (filterMap['class'] != null && filterMap['class'].toString().isNotEmpty) {
-        parts.add('class=${Uri.encodeComponent(filterMap['class'].toString())}');
+      if (filterMap['class'] != null &&
+          filterMap['class'].toString().isNotEmpty) {
+        parts.add(
+          'class=${Uri.encodeComponent(filterMap['class'].toString())}',
+        );
       }
-      if (filterMap['area'] != null && filterMap['area'].toString().isNotEmpty) {
+      if (filterMap['area'] != null &&
+          filterMap['area'].toString().isNotEmpty) {
         parts.add('area=${Uri.encodeComponent(filterMap['area'].toString())}');
       }
-      if (filterMap['lang'] != null && filterMap['lang'].toString().isNotEmpty) {
+      if (filterMap['lang'] != null &&
+          filterMap['lang'].toString().isNotEmpty) {
         parts.add('lang=${Uri.encodeComponent(filterMap['lang'].toString())}');
       }
-      if (filterMap['year'] != null && filterMap['year'].toString().isNotEmpty) {
+      if (filterMap['year'] != null &&
+          filterMap['year'].toString().isNotEmpty) {
         parts.add('year=${Uri.encodeComponent(filterMap['year'].toString())}');
       }
       url = '$_apiPrefix/video?${parts.join('&')}';
     } else {
       final parts = <String>['ac=detail', 't=$cateId', 'pg=$page'];
-      if (filterMap['class'] != null && filterMap['class'].toString().isNotEmpty) {
-        parts.add('class=${Uri.encodeComponent(filterMap['class'].toString())}');
+      if (filterMap['class'] != null &&
+          filterMap['class'].toString().isNotEmpty) {
+        parts.add(
+          'class=${Uri.encodeComponent(filterMap['class'].toString())}',
+        );
       }
-      if (filterMap['area'] != null && filterMap['area'].toString().isNotEmpty) {
+      if (filterMap['area'] != null &&
+          filterMap['area'].toString().isNotEmpty) {
         parts.add('area=${Uri.encodeComponent(filterMap['area'].toString())}');
       }
-      if (filterMap['lang'] != null && filterMap['lang'].toString().isNotEmpty) {
+      if (filterMap['lang'] != null &&
+          filterMap['lang'].toString().isNotEmpty) {
         parts.add('lang=${Uri.encodeComponent(filterMap['lang'].toString())}');
       }
-      if (filterMap['year'] != null && filterMap['year'].toString().isNotEmpty) {
+      if (filterMap['year'] != null &&
+          filterMap['year'].toString().isNotEmpty) {
         parts.add('year=${Uri.encodeComponent(filterMap['year'].toString())}');
       }
       if (filterMap['by'] != null && filterMap['by'].toString().isNotEmpty) {
@@ -448,7 +429,8 @@ class AppYsV2Service implements ISpiderService {
           'vod_id': m['vod_id']?.toString() ?? m['nextlink']?.toString() ?? '',
           'vod_name': m['vod_name']?.toString() ?? m['title']?.toString() ?? '',
           'vod_pic': m['vod_pic']?.toString() ?? m['pic']?.toString() ?? '',
-          'vod_remarks': m['vod_remarks']?.toString() ?? m['state']?.toString() ?? '',
+          'vod_remarks':
+              m['vod_remarks']?.toString() ?? m['state']?.toString() ?? '',
         });
       }
     }

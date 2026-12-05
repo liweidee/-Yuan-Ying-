@@ -59,12 +59,14 @@ class Drpy3ApiService implements ISpiderService {
   final Map<int, Completer<List<dynamic>>> _proxyPending = {};
 
   // ===== Dio =====
-  final Dio _dio = Dio(BaseOptions(
-    connectTimeout: const Duration(seconds: 30),
-    receiveTimeout: const Duration(seconds: 30),
-    validateStatus: (_) => true,
-    responseType: ResponseType.bytes,
-  ));
+  final Dio _dio = Dio(
+    BaseOptions(
+      connectTimeout: const Duration(seconds: 30),
+      receiveTimeout: const Duration(seconds: 30),
+      validateStatus: (_) => true,
+      responseType: ResponseType.bytes,
+    ),
+  );
 
   // ===== 引擎文件加载顺序（顺序敏感） =====
   static const _assetDir = 'assets/js/lib/drpy3_fix/';
@@ -118,9 +120,11 @@ class Drpy3ApiService implements ISpiderService {
         final code = await rootBundle.loadString('$_assetDir$name');
         final t0 = DateTime.now();
         _rt!.evaluate(code);
-        debugPrint('[drpy3] loaded $name ('
-            '${code.length} chars, '
-            '${DateTime.now().difference(t0).inMilliseconds}ms)');
+        debugPrint(
+          '[drpy3] loaded $name ('
+          '${code.length} chars, '
+          '${DateTime.now().difference(t0).inMilliseconds}ms)',
+        );
       }
 
       // 注入全局 fetch，供随源 JS（如 emscripten 胶水）使用
@@ -136,7 +140,8 @@ class Drpy3ApiService implements ISpiderService {
 
       // 构造 Runtime（用普通字符串拼接，把 _proxyPort 注入到 getProxy 里）
       final proxyUrl = 'http://127.0.0.1:$_proxyPort/proxy?do=js';
-      final initJs = r'''
+      final initJs =
+          r'''
         (function () {
           try {
             if (typeof DRPY3 === 'undefined') {
@@ -173,7 +178,8 @@ class Drpy3ApiService implements ISpiderService {
             return JSON.stringify({ ok: false, err: String(e && e.message || e) });
           }
         })()
-      '''.replaceAll('__PROXY_URL__', proxyUrl);
+      '''
+              .replaceAll('__PROXY_URL__', proxyUrl);
 
       final initResult = _rt!.evaluate(initJs);
 
@@ -394,10 +400,12 @@ class Drpy3ApiService implements ISpiderService {
           final resp = await _doDioRequest(url, opts);
           final respJson = jsonEncode(resp);
           _rt?.evaluate(
-              'globalThis.__host_resolve($id, ${jsonEncode(respJson)})');
+            'globalThis.__host_resolve($id, ${jsonEncode(respJson)})',
+          );
         } catch (e) {
           _rt?.evaluate(
-              'globalThis.__host_reject($id, ${jsonEncode(e.toString())})');
+            'globalThis.__host_reject($id, ${jsonEncode(e.toString())})',
+          );
         }
       } catch (e) {
         debugPrint('[drpy3] req parse error: $e');
@@ -489,7 +497,8 @@ class Drpy3ApiService implements ISpiderService {
         if (p['ok'] == true) {
           final d = p['data'];
           c.complete(
-              d is Map ? d.cast<String, dynamic>() : <String, dynamic>{});
+            d is Map ? d.cast<String, dynamic>() : <String, dynamic>{},
+          );
         } else {
           c.complete({
             'success': false,
@@ -614,7 +623,9 @@ class Drpy3ApiService implements ISpiderService {
   // Dio 请求
   // ============================================================
   Future<Map<String, dynamic>> _doDioRequest(
-      String url, Map<String, dynamic> opts) async {
+    String url,
+    Map<String, dynamic> opts,
+  ) async {
     final method = (opts['method'] ?? 'GET').toString().toUpperCase();
 
     final headers = <String, String>{};
@@ -640,7 +651,7 @@ class Drpy3ApiService implements ISpiderService {
 
     final bufferType = opts['buffer'];
 
-    DebugLogService.instance.logRequest(
+    final requestId = DebugLogService.instance.logRequest(
       method: method,
       url: url,
       headers: headers,
@@ -649,18 +660,33 @@ class Drpy3ApiService implements ISpiderService {
     );
     final t0 = DateTime.now();
 
-    final resp = await _dio.request(
-      url,
-      options: Options(
+    late final Response<dynamic> resp;
+    try {
+      resp = await _dio.request(
+        url,
+        options: Options(
+          method: method,
+          headers: headers,
+          responseType: ResponseType.bytes,
+          followRedirects: true,
+          maxRedirects: 5,
+          validateStatus: (_) => true,
+        ),
+        data: body,
+      );
+    } catch (error) {
+      DebugLogService.instance.logResponse(
+        requestId: requestId,
+        url: url,
         method: method,
-        headers: headers,
-        responseType: ResponseType.bytes,
-        followRedirects: true,
-        maxRedirects: 5,
-        validateStatus: (_) => true,
-      ),
-      data: body,
-    );
+        statusCode: null,
+        responseBody: error.toString(),
+        error: error.toString(),
+        source: 'drpy3',
+        durationMs: DateTime.now().difference(t0).inMilliseconds,
+      );
+      rethrow;
+    }
 
     final bytes = (resp.data as List).cast<int>();
     String content;
@@ -677,11 +703,14 @@ class Drpy3ApiService implements ISpiderService {
     respHeaders['access-control-allow-origin'] = '*';
 
     DebugLogService.instance.logResponse(
+      requestId: requestId,
       url: url,
       method: method,
       statusCode: resp.statusCode,
-      responseBody:
-          content.length > 4096 ? content.substring(0, 4096) : content,
+      responseHeaders: respHeaders,
+      responseBody: content.length > 4096
+          ? content.substring(0, 4096)
+          : content,
       responseSize: content.length,
       source: 'drpy3',
       durationMs: DateTime.now().difference(t0).inMilliseconds,
@@ -763,8 +792,10 @@ class Drpy3ApiService implements ISpiderService {
         return {'success': false, 'error': 'timeout'};
       },
     );
-    debugPrint('[drpy3] _callSource $fn done in '
-        '${DateTime.now().difference(t0).inMilliseconds}ms');
+    debugPrint(
+      '[drpy3] _callSource $fn done in '
+      '${DateTime.now().difference(t0).inMilliseconds}ms',
+    );
 
     final normalized = _normalizeUrls(result);
 
@@ -775,8 +806,10 @@ class Drpy3ApiService implements ISpiderService {
       if (list is List) {
         debugPrint('[drpy3] _callSource $fn OK list.length=${list.length}');
       } else {
-        debugPrint('[drpy3] _callSource $fn OK keys='
-            '${normalized.keys.join(",")}  body=${_safeJson(normalized)}');
+        debugPrint(
+          '[drpy3] _callSource $fn OK keys='
+          '${normalized.keys.join(",")}  body=${_safeJson(normalized)}',
+        );
       }
     }
 
@@ -901,9 +934,11 @@ class Drpy3ApiService implements ISpiderService {
     final contentType = result[1]?.toString() ?? 'application/octet-stream';
     final content = result[2];
     final extraHeaders = result.length > 3 && result[3] is Map
-        ? Map<String, String>.from((result[3] as Map).map(
-            (k, v) => MapEntry(k.toString(), v.toString()),
-          ))
+        ? Map<String, String>.from(
+            (result[3] as Map).map(
+              (k, v) => MapEntry(k.toString(), v.toString()),
+            ),
+          )
         : <String, String>{};
     final toBytes = result.length > 4 ? result[4] : null;
 
@@ -1037,7 +1072,8 @@ class Drpy3ApiService implements ISpiderService {
 
     if (_stagePending.isNotEmpty) {
       debugPrint(
-          '[drpy3] switchSite 清空 ${_stagePending.length} 个 pending stage');
+        '[drpy3] switchSite 清空 ${_stagePending.length} 个 pending stage',
+      );
       for (final c in _stagePending.values) {
         if (!c.isCompleted) c.complete(<String, dynamic>{});
       }
@@ -1047,8 +1083,10 @@ class Drpy3ApiService implements ISpiderService {
     // 切站前触发一次 sweep
     _triggerSweepIfReady();
 
-    debugPrint('[drpy3] switchSite(v=$version): key=$siteKey, '
-        'ext=${_preview(ext is String ? ext : (ext?.toString() ?? ''))}');
+    debugPrint(
+      '[drpy3] switchSite(v=$version): key=$siteKey, '
+      'ext=${_preview(ext is String ? ext : (ext?.toString() ?? ''))}',
+    );
 
     _currentKey = siteKey;
     _pendingExt = ext is String ? ext : (ext?.toString() ?? '');
@@ -1079,8 +1117,10 @@ class Drpy3ApiService implements ISpiderService {
 
     try {
       final extStr = ext is String ? ext : (ext?.toString() ?? '');
-      debugPrint('[drpy3] _loadSource(v=$version): '
-          'apiUrl=$apiUrl, ext=${_preview(extStr)}');
+      debugPrint(
+        '[drpy3] _loadSource(v=$version): '
+        'apiUrl=$apiUrl, ext=${_preview(extStr)}',
+      );
 
       String? sourceUrl;
       String? inlineCode;
@@ -1119,23 +1159,52 @@ class Drpy3ApiService implements ISpiderService {
         // 内联源没有 URL 基址，清空（wasm.load 相对路径将失败并报清晰错误）
         _currentSourceBase = null;
       } else {
-        DebugLogService.instance.logRequest(
+        final startedAt = DateTime.now();
+        final requestId = DebugLogService.instance.logRequest(
           method: 'GET',
           url: sourceUrl!,
           source: 'drpy3',
         );
-        final resp = await _dio.get<List<int>>(
-          sourceUrl,
-          options: Options(responseType: ResponseType.bytes),
-        );
+        late final Response<List<int>> resp;
+        try {
+          resp = await _dio.get<List<int>>(
+            sourceUrl,
+            options: Options(responseType: ResponseType.bytes),
+          );
+          DebugLogService.instance.logResponse(
+            requestId: requestId,
+            method: 'GET',
+            url: sourceUrl,
+            source: 'drpy3',
+            statusCode: resp.statusCode,
+            responseHeaders: resp.headers.map.map(
+              (key, value) => MapEntry(key, value.join(',')),
+            ),
+            responseSize: resp.data?.length,
+            durationMs: DateTime.now().difference(startedAt).inMilliseconds,
+            responseBody: '[源码 ${resp.data?.length ?? 0} bytes]',
+          );
+        } catch (error) {
+          DebugLogService.instance.logResponse(
+            requestId: requestId,
+            method: 'GET',
+            url: sourceUrl,
+            source: 'drpy3',
+            error: error.toString(),
+            durationMs: DateTime.now().difference(startedAt).inMilliseconds,
+          );
+          rethrow;
+        }
         code = utf8.decode((resp.data ?? []), allowMalformed: true);
         // 记录当前源的 URL（含 query，如 ?pwd=xxx），
         // 供 loadAsset 解析相对路径 + 继承鉴权参数
         _currentSourceBase = sourceUrl;
       }
 
-      debugPrint('[drpy3] source code length=${code.length} from '
-          '${sourceUrl ?? "(inline)"}');
+      debugPrint(
+        '[drpy3] source code length=${code.length} from '
+        '${sourceUrl ?? "(inline)"}',
+      );
       debugPrint('[drpy3] source base = ${_currentSourceBase ?? "(none)"}');
 
       // 兼容 base64+gzip 加密源（可选）
@@ -1201,8 +1270,10 @@ class Drpy3ApiService implements ISpiderService {
 
   void _completeSiteReady(int version) {
     if (version != _siteVersion) {
-      debugPrint('[drpy3] _completeSiteReady(v=$version) 跳过 '
-          '(当前 v=$_siteVersion)');
+      debugPrint(
+        '[drpy3] _completeSiteReady(v=$version) 跳过 '
+        '(当前 v=$_siteVersion)',
+      );
       return;
     }
     final c = _siteReady;
@@ -1220,18 +1291,21 @@ class Drpy3ApiService implements ISpiderService {
       _callSource('home', [filter]);
 
   @override
-  Future<Map<String, dynamic>> fetchCate(String cateId, int page,
-          {String? ext}) =>
-      _callSource('category', [cateId, page, false, {}]);
+  Future<Map<String, dynamic>> fetchCate(
+    String cateId,
+    int page, {
+    String? ext,
+  }) => _callSource('category', [cateId, page, false, {}]);
 
   @override
-  Future<Map<String, dynamic>> search(String wd, int page,
-          {int quick = 0}) =>
+  Future<Map<String, dynamic>> search(String wd, int page, {int quick = 0}) =>
       _callSource('search', [wd, quick == 1, page]);
 
   @override
-  Future<VideoDetail?> getDetail(
-      {required String vodId, required String pwd}) async {
+  Future<VideoDetail?> getDetail({
+    required String vodId,
+    required String pwd,
+  }) async {
     final map = await _callSource('detail', [vodId]);
     final list = map['list'];
     if (list is! List || list.isEmpty) {
@@ -1269,8 +1343,7 @@ class Drpy3ApiService implements ISpiderService {
   }
 
   @override
-  Future<Map<String, dynamic>> fetchPlayUrl(String play,
-          {String? flag}) =>
+  Future<Map<String, dynamic>> fetchPlayUrl(String play, {String? flag}) =>
       _callSource('play', [flag ?? '', play, []]);
 
   @override
@@ -1280,8 +1353,7 @@ class Drpy3ApiService implements ISpiderService {
     required String wd,
     required int page,
     int quick = 0,
-  }) =>
-      search(wd, page, quick: quick);
+  }) => search(wd, page, quick: quick);
 
   List<PlaySource> _parsePlaySources(Map<String, dynamic> map) {
     final from = map['vod_play_from']?.toString() ?? '';

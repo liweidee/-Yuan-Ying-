@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter/foundation.dart';
+import 'package:yuanying/services/runtime_log/runtime_log_buffer.dart';
 
 class CatVodLogService extends GetxService {
   static const int maxLines = 2000;
@@ -49,7 +50,17 @@ class CatVodLogService extends GetxService {
     }
   }
 
-  Future<void> addLog(String message) async {
+  Future<void> addLog(
+    String message, {
+    bool mirrorToRuntime = true,
+  }) async {
+    if (mirrorToRuntime && RuntimeLogBuffer.instance.collecting) {
+      RuntimeLogBuffer.instance.log(
+        RuntimeLogBuffer.inferLevel(message),
+        'catvod',
+        message,
+      );
+    }
     final timestamp = DateTime.now().toIso8601String();
     final line = '[$timestamp] $message';
     logs.add(line);

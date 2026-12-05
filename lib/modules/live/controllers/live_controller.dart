@@ -92,8 +92,9 @@ class LiveController extends GetxController {
   String? _currentConfigKey;
 
   // ===== 全屏 MethodChannel（仅桌面端使用） =====
-  static const MethodChannel _mediaKitChannel =
-      MethodChannel('com.alexmercerind/media_kit_video');
+  static const MethodChannel _mediaKitChannel = MethodChannel(
+    'com.alexmercerind/media_kit_video',
+  );
 
   // ============================================================
   // EPG 相关
@@ -188,8 +189,17 @@ class LiveController extends GetxController {
       configuration: PlayerConfiguration(
         bufferSize: 64 * 1024 * 1024,
         protocolWhitelist: const [
-          'file', 'http', 'https', 'tcp', 'tls',
-          'crypto', 'hls', 'applehttp', 'udp', 'rtp', 'data'
+          'file',
+          'http',
+          'https',
+          'tcp',
+          'tls',
+          'crypto',
+          'hls',
+          'applehttp',
+          'udp',
+          'rtp',
+          'data',
         ],
         logLevel: MPVLogLevel.error,
       ),
@@ -438,7 +448,10 @@ class LiveController extends GetxController {
   }
 
   void resumeBySystem() {
-    if (_player != null && !isPlaying.value && !userPaused.value && currentChannel.value != null) {
+    if (_player != null &&
+        !isPlaying.value &&
+        !userPaused.value &&
+        currentChannel.value != null) {
       _player!.play();
       showControls();
     }
@@ -464,7 +477,9 @@ class LiveController extends GetxController {
     final clamped = value.clamp(0.0, 1.0);
     brightness.value = clamped;
     try {
-      await ScreenBrightnessPlatform.instance.setSystemScreenBrightness(clamped);
+      await ScreenBrightnessPlatform.instance.setSystemScreenBrightness(
+        clamped,
+      );
     } catch (_) {}
   }
 
@@ -497,8 +512,12 @@ class LiveController extends GetxController {
   ///   - true: 强制显示 loading（切换配置时使用）
   ///   - false: 如果有数据则静默刷新（切换 Tab 时使用）
   Future<void> _loadConfigAndChannels({bool forceLoading = false}) async {
-    final configKey = StorageManager.getSetting<String>(SettingBoxKey.liveCurrentKey);
-    final configs = StorageManager.getSetting<List<dynamic>>(SettingBoxKey.liveConfigs) ?? [];
+    final configKey = StorageManager.getSetting<String>(
+      SettingBoxKey.liveCurrentKey,
+    );
+    final configs =
+        StorageManager.getSetting<List<dynamic>>(SettingBoxKey.liveConfigs) ??
+        [];
 
     // ===== 获取目标配置 =====
     String? targetConfigKey;
@@ -515,7 +534,9 @@ class LiveController extends GetxController {
       }
     }
     if (targetConfigKey == null && configs.isNotEmpty) {
-      final first = LiveConfig.fromJson(Map<String, dynamic>.from(configs.first));
+      final first = LiveConfig.fromJson(
+        Map<String, dynamic>.from(configs.first),
+      );
       targetConfigKey = first.key;
       targetConfig = first;
     }
@@ -524,7 +545,9 @@ class LiveController extends GetxController {
 
     // ===== 检测配置内容是否变化（URL 变了也算） =====
     bool configContentChanged = false;
-    if (!configKeyChanged && currentConfig.value != null && targetConfig != null) {
+    if (!configKeyChanged &&
+        currentConfig.value != null &&
+        targetConfig != null) {
       configContentChanged = currentConfig.value!.url != targetConfig.url;
     }
 
@@ -532,9 +555,9 @@ class LiveController extends GetxController {
 
     // ===== 场景判断 =====
     // 1. 有数据 + 配置没变 + 无错误 + 不强制加载 → 静默刷新
-    if (channels.isNotEmpty && 
-        errorMessage.value.isEmpty && 
-        !configChanged && 
+    if (channels.isNotEmpty &&
+        errorMessage.value.isEmpty &&
+        !configChanged &&
         !forceLoading) {
       _silentRefreshChannels();
       return;
@@ -554,7 +577,7 @@ class LiveController extends GetxController {
       // ===== 配置变化时清空 EPG（下次加载新配置的 EPG） =====
       epgMap.clear();
       epgError.value = '';
-      _epgLoadDate = null;   // 同步清空加载日期
+      _epgLoadDate = null; // 同步清空加载日期
       _cancelEpgBoundaryTimer();
     }
 
@@ -581,7 +604,6 @@ class LiveController extends GetxController {
 
       currentConfig.value = found;
       await _loadChannelsFromRemote(found, showLoading: true);
-
     } catch (e) {
       errorMessage.value = '加载直播配置失败: $e';
       isLoading.value = false;
@@ -652,7 +674,10 @@ class LiveController extends GetxController {
     }
   }
 
-  Future<void> _loadChannelsFromRemote(LiveConfig config, {bool showLoading = true}) async {
+  Future<void> _loadChannelsFromRemote(
+    LiveConfig config, {
+    bool showLoading = true,
+  }) async {
     if (config.url.isEmpty) {
       errorMessage.value = '直播源地址为空，请检查配置';
       if (showLoading) isLoading.value = false;
@@ -669,7 +694,9 @@ class LiveController extends GetxController {
           receiveTimeout: const Duration(seconds: 30),
         ),
       );
-      final content = response.data is String ? response.data as String : response.data.toString();
+      final content = response.data is String
+          ? response.data as String
+          : response.data.toString();
       final parsed = LiveParserService.parse(content);
 
       if (parsed.isEmpty) {
@@ -695,7 +722,6 @@ class LiveController extends GetxController {
         // EPG 已缓存，重新调度定时器（切换配置后可能当前节目变了）
         _scheduleEpgBoundaryTimer();
       }
-
     } catch (e) {
       errorMessage.value = '加载直播源失败: $e';
       resetPlayer();
@@ -809,7 +835,6 @@ class LiveController extends GetxController {
       await Future.delayed(const Duration(milliseconds: 500));
       _player!.play();
       userPaused.value = false;
-
     } catch (e) {
       SmartDialog.showToast('播放失败: $e');
     } finally {
@@ -908,9 +933,10 @@ class LiveController extends GetxController {
     if (loaded == null) return;
 
     final now = DateTime.now();
-    final isCrossDay = loaded.year != now.year ||
-                       loaded.month != now.month ||
-                       loaded.day != now.day;
+    final isCrossDay =
+        loaded.year != now.year ||
+        loaded.month != now.month ||
+        loaded.day != now.day;
     if (!isCrossDay) return;
 
     final config = currentConfig.value;
@@ -962,6 +988,7 @@ class LiveController extends GetxController {
     }
 
     // ===== 先更新状态，再 push =====
+    enterAppFullscreen(FullscreenOwner.live);
     // 全屏页里的 LivePlayerView 读取 isFullScreen.value 判断
     // 是否显示锁屏/截图/旋转按钮，所以必须在 push 前设置
     isFullScreen.value = true;
@@ -1002,6 +1029,7 @@ class LiveController extends GetxController {
   ///   1. 立即置 isFullScreen = false（防止重入 exitFullScreen）
   ///   2. 恢复系统状态（系统栏 / 方向 / 桌面窗口）
   void onFullScreenPopped() {
+    exitAppFullscreen(FullscreenOwner.live);
     if (!isFullScreen.value) return;
 
     // 立即置位，防止 exitFullScreen 重入造成二次 pop

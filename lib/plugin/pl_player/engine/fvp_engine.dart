@@ -237,6 +237,7 @@ class FvpEngine implements IPlayerEngine {
   void toggleDanmaku() {
     enableShowDanmaku.value = !enableShowDanmaku.value;
   }
+
   void refreshDanmakuConfig() {}
 
   // ---- 播放模式 ----
@@ -247,7 +248,8 @@ class FvpEngine implements IPlayerEngine {
       ? const Duration(seconds: 30)
       : const Duration(seconds: 3);
   late final enableShrinkVideoSize = PlayerPref.enableShrinkVideoSize;
-  late final enableSlideVolumeBrightness = PlayerPref.enableSlideVolumeBrightness;
+  late final enableSlideVolumeBrightness =
+      PlayerPref.enableSlideVolumeBrightness;
   late final enableSlideFS = PlayerPref.enableSlideFS;
   late final fastForBackwardDuration = Duration(
     seconds: PlayerPref.fastForBackwardDuration,
@@ -256,7 +258,8 @@ class FvpEngine implements IPlayerEngine {
   late final showFsLockBtn = PlayerPref.showFsLockBtn;
   late final fullScreenGestureReverse = PlayerPref.fullScreenGestureReverse;
   late final enableQuickDouble = PlayerPref.enableQuickDouble;
-  late final FullScreenMode mode = FullScreenMode.values[PlayerPref.fullScreenMode];
+  late final FullScreenMode mode =
+      FullScreenMode.values[PlayerPref.fullScreenMode];
   late final bool horizontalScreen = PlayerPref.horizontalScreen;
   late final bool removeSafeArea = PlayerPref.removeSafeArea;
   late final bool autoEnterFullScreen = PlayerPref.autoEnterFullScreen;
@@ -325,6 +328,7 @@ class FvpEngine implements IPlayerEngine {
       _controller!.setVolume(value ? 0 : _volume);
     }
   }
+
   @override
   bool get isPipMode => _isPipMode;
   @override
@@ -417,6 +421,7 @@ class FvpEngine implements IPlayerEngine {
   void dispose() {
     if (_isDisposed) return;
     _isDisposed = true;
+    exitAppFullscreen(FullscreenOwner.video);
 
     _stopFpsPolling();
     _stopBatteryListener(); // 统一清理订阅 + 定时器，避免内存泄漏
@@ -482,13 +487,15 @@ class FvpEngine implements IPlayerEngine {
     VoidCallback? onInit,
     bool autoFullScreenFlag = false,
   }) async {
-    debugPrint('[FvpEngine] setDataSource called, url=${dataSource.videoSource}');
+    debugPrint(
+      '[FvpEngine] setDataSource called, url=${dataSource.videoSource}',
+    );
     if (_isDisposed) {
       debugPrint('[FvpEngine] setDataSource: engine disposed, re-initializing');
       await init();
     }
 
-    _skipEndTriggered = false;   // 重置跳过片尾标志
+    _skipEndTriggered = false; // 重置跳过片尾标志
 
     _processing = true;
     _vodId = vodId;
@@ -656,7 +663,6 @@ class FvpEngine implements IPlayerEngine {
       _height = _controller!.value.size?.height.toInt() ?? height;
 
       debugPrint('[FvpEngine] setDataSource completed successfully');
-
     } catch (e, stack) {
       debugPrint('[FvpEngine] setDataSource error: $e');
       debugPrint(stack.toString());
@@ -675,9 +681,13 @@ class FvpEngine implements IPlayerEngine {
 
   @override
   Future<void> play({bool repeat = false, bool hideControls = true}) async {
-    debugPrint('[FvpEngine] play() called, repeat=$repeat, current _isPlaying=$_isPlaying');
+    debugPrint(
+      '[FvpEngine] play() called, repeat=$repeat, current _isPlaying=$_isPlaying',
+    );
     if (_controller == null || !_isInitialized) {
-      debugPrint('[FvpEngine] play() skipped: controller=$_controller, isInitialized=$_isInitialized');
+      debugPrint(
+        '[FvpEngine] play() skipped: controller=$_controller, isInitialized=$_isInitialized',
+      );
       return;
     }
 
@@ -821,6 +831,11 @@ class FvpEngine implements IPlayerEngine {
     _fsProcessing = true;
 
     try {
+      if (status) {
+        enterAppFullscreen(FullscreenOwner.video);
+      } else {
+        exitAppFullscreen(FullscreenOwner.video);
+      }
       if (PlatformUtils.isMobile) {
         if (status) {
           hideSystemBar();
@@ -931,7 +946,9 @@ class FvpEngine implements IPlayerEngine {
           try {
             final m = stream.metadata;
             if (m is Map) {
-              frameCount = int.tryParse(m['NUMBER_OF_FRAMES']?.toString() ?? '');
+              frameCount = int.tryParse(
+                m['NUMBER_OF_FRAMES']?.toString() ?? '',
+              );
               byteCount = int.tryParse(m['NUMBER_OF_BYTES']?.toString() ?? '');
             }
           } catch (_) {}
@@ -940,8 +957,10 @@ class FvpEngine implements IPlayerEngine {
               (frameCount != null && frameCount < 2) ||
               (byteCount != null && byteCount < 100);
           if (isEmptyTrack) {
-            debugPrint('[FvpEngine] 跳过空占位音轨 '
-                'index=${stream.index} (frames=$frameCount, bytes=$byteCount)');
+            debugPrint(
+              '[FvpEngine] 跳过空占位音轨 '
+              'index=${stream.index} (frames=$frameCount, bytes=$byteCount)',
+            );
             continue;
           }
 
@@ -1015,7 +1034,9 @@ class FvpEngine implements IPlayerEngine {
           try {
             final m = stream.metadata;
             if (m is Map) {
-              frameCount = int.tryParse(m['NUMBER_OF_FRAMES']?.toString() ?? '');
+              frameCount = int.tryParse(
+                m['NUMBER_OF_FRAMES']?.toString() ?? '',
+              );
               byteCount = int.tryParse(m['NUMBER_OF_BYTES']?.toString() ?? '');
             }
           } catch (_) {}
@@ -1025,8 +1046,10 @@ class FvpEngine implements IPlayerEngine {
               (byteCount != null && byteCount < 100);
 
           if (isEmptyTrack) {
-            debugPrint('[FvpEngine] 跳过空占位字幕轨 '
-                'index=${stream.index} (frames=$frameCount, bytes=$byteCount)');
+            debugPrint(
+              '[FvpEngine] 跳过空占位字幕轨 '
+              'index=${stream.index} (frames=$frameCount, bytes=$byteCount)',
+            );
             continue;
           }
 
@@ -1053,7 +1076,12 @@ class FvpEngine implements IPlayerEngine {
           // 保证 id 连续（0,1,2...），与 setSubtitleTracks 的位置语义匹配。
           final pos = availableSubtitleTracks.length;
           availableSubtitleTracks.add(
-            SubtitleTrack('fvp_subtitle_$pos', buf.toString(), lang ?? '', uri: false),
+            SubtitleTrack(
+              'fvp_subtitle_$pos',
+              buf.toString(),
+              lang ?? '',
+              uri: false,
+            ),
           );
         }
       }
@@ -1074,7 +1102,12 @@ class FvpEngine implements IPlayerEngine {
           final active = _controller!.getActiveSubtitleTracks() ?? [];
           for (int i = 0; i < active.length; i++) {
             availableSubtitleTracks.add(
-              SubtitleTrack('fvp_subtitle_${active[i]}', '字幕 ${i + 1}', '', uri: false),
+              SubtitleTrack(
+                'fvp_subtitle_${active[i]}',
+                '字幕 ${i + 1}',
+                '',
+                uri: false,
+              ),
             );
           }
         }
@@ -1340,7 +1373,7 @@ class FvpEngine implements IPlayerEngine {
       final position = int.tryParse(id.substring('fvp_subtitle_'.length));
       if (position != null) {
         try {
-          _controller!.setExternalSubtitle('');   // 先卸载外挂
+          _controller!.setExternalSubtitle(''); // 先卸载外挂
         } catch (_) {}
         try {
           _controller!.setSubtitleTracks([position]);
@@ -1353,7 +1386,8 @@ class FvpEngine implements IPlayerEngine {
     }
 
     // 外部字幕文件
-    bool isExternal = track.uri ||
+    bool isExternal =
+        track.uri ||
         id.startsWith('http') ||
         id.startsWith('file://') ||
         id.startsWith('/') ||
@@ -1402,8 +1436,9 @@ class FvpEngine implements IPlayerEngine {
     SmartDialog.showToast('截图中');
 
     try {
-      final boundary = _screenshotKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
+      final boundary =
+          _screenshotKey.currentContext?.findRenderObject()
+              as RenderRepaintBoundary?;
       if (boundary == null) {
         SmartDialog.showToast('截图失败：界面未就绪');
         return;
@@ -1527,8 +1562,10 @@ class FvpEngine implements IPlayerEngine {
       // FVP 官方扩展：直接在 VideoPlayerController 上调用 setExternalAudio
       // 必须在 controller.initialize() 之后调用，此处 _isInitialized 已为 true
       _controller!.setExternalAudio(url);
-      debugPrint('[FvpEngine] setExternalAudio 调用成功: '
-          '${url.substring(0, url.length > 60 ? 60 : url.length)}...');
+      debugPrint(
+        '[FvpEngine] setExternalAudio 调用成功: '
+        '${url.substring(0, url.length > 60 ? 60 : url.length)}...',
+      );
     } catch (e) {
       debugPrint('[FvpEngine] setExternalAudio 失败: $e');
     }
@@ -1829,8 +1866,8 @@ class FvpEngine implements IPlayerEngine {
         if (total > 0 && value.position.inSeconds >= total - endSkip) {
           if (_isPlaying) {
             _skipEndTriggered = true;
-            final nearEnd = Duration(seconds: total) -
-                const Duration(milliseconds: 500);
+            final nearEnd =
+                Duration(seconds: total) - const Duration(milliseconds: 500);
             if (value.position < nearEnd) {
               seekTo(nearEnd, isSeek: false);
               SmartDialog.showToast('已跳过片尾');

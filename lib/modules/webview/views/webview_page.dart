@@ -8,6 +8,8 @@ import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:yuanying/main.dart';
 import 'package:yuanying/http/browser_ua.dart';
+import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
+    show FullscreenOwner, enterAppFullscreen, exitAppFullscreen;
 import 'package:yuanying/utils/cache_manager.dart';
 import 'package:yuanying/utils/page_utils.dart';
 import 'package:yuanying/utils/utils.dart';
@@ -26,8 +28,8 @@ class WebviewPage extends StatefulWidget {
   final String? url;
   final String? title;
   final String? userAgent;
-  final bool inApp;   // 是否在应用内处理链接
-  final bool off;     // 是否关闭当前页面
+  final bool inApp; // 是否在应用内处理链接
+  final bool off; // 是否关闭当前页面
 
   @override
   State<WebviewPage> createState() => _WebviewPageState();
@@ -81,17 +83,20 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
   // WindowListener：同步系统触发的全屏状态
   @override
   void onWindowEnterFullScreen() {
+    enterAppFullscreen(FullscreenOwner.webView);
     isFullscreen.value = true;
   }
 
   @override
   void onWindowLeaveFullScreen() {
+    exitAppFullscreen(FullscreenOwner.webView);
     isFullscreen.value = false;
   }
 
   /// 进入 Windows 真全屏（隐藏标题栏/边框/阴影，覆盖任务栏）
   Future<void> _enterFullscreen() async {
     if (!Platform.isWindows) return;
+    enterAppFullscreen(FullscreenOwner.webView);
 
     // 1. 记录进入前是否最大化
     _wasMaximizedBefore = await windowManager.isMaximized();
@@ -117,6 +122,7 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
   /// 退出全屏并恢复原样
   Future<void> _exitFullscreen() async {
     if (!Platform.isWindows) return;
+    exitAppFullscreen(FullscreenOwner.webView);
 
     // 1. 退出全屏
     await windowManager.setFullScreen(false);

@@ -1,0 +1,41 @@
+#!/bin/sh
+# 源影 AI 规则门禁：
+# 1. CLAUDE.md 是唯一真源，AGENTS.md 是提交时自动同步的镜像；
+# 2. 拒绝直接修改镜像；
+# 3. 对暂存的 Dart 文件运行 analyzer，问题即拒绝提交。
+
+set -e
+cd "$(git rev-parse --show-toplevel)"
+
+[ -f CLAUDE.md ] || exit 0
+
+claude_staged=$(git diff --cached --name-only -- CLAUDE.md)
+agents_staged=$(git diff --cached --name-only -- AGENTS.md)
+
+if [ ! -f AGENTS.md ] || ! cmp -s CLAUDE.md AGENTS.md; then
+  if [ -n "$agents_staged" ] && [ -z "$claude_staged" ]; then
+    {
+      echo ""
+      echo "✗ 拒绝提交：检测到直接修改 AGENTS.md。"
+      echo "  规则唯一真源是 CLAUDE.md；请把改动移到 CLAUDE.md。"
+      echo "  撤销镜像直改：git checkout -- AGENTS.md"
+    } >&2
+    exit 1
+  fi
+  cp CLAUDE.md AGENTS.md
+  git add AGENTS.md
+  echo "✓ pre-commit：已从 CLAUDE.md 同步 AGENTS.md"
+fi
+
+if [ -f tools/ai_check.ps1 ]; then
+  if command -v powershell >/dev/null 2>&1; then
+    powershell -NoProfile -ExecutionPolicy Bypass \
+      -File tools/ai_check.ps1 -Mode staged
+  elif command -v pwsh >/dev/null 2>&1; then
+    pwsh -NoProfile -ExecutionPolicy Bypass \
+      -File tools/ai_check.ps1 -Mode staged
+  else
+    echo "✗ 提交被拒：找不到 PowerShell，无法执行 AI 门禁。"
+    exit 1
+  fi
+fi

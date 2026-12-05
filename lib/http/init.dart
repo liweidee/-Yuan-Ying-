@@ -28,7 +28,10 @@ abstract final class HttpClientFactory {
 
     if (SettingPref.enableHttp2) {
       dio = Dio(baseOptions)
-        ..httpClientAdapter = Http2Adapter(connectionManager, fallbackAdapter: http11Adapter);
+        ..httpClientAdapter = Http2Adapter(
+          connectionManager,
+          fallbackAdapter: http11Adapter,
+        );
     } else {
       dio = Dio(baseOptions)..httpClientAdapter = http11Adapter;
     }
@@ -55,6 +58,7 @@ abstract final class HttpClientFactory {
     }
     // 调试日志拦截器（无论 debug 模式都添加，由开关控制是否记录）
     dio.interceptors.add(DebugLogInterceptor());
+    http11Dio.interceptors.add(DebugLogInterceptor());
   }
 
   static (IOHttpClientAdapter, ConnectionManager?) _createPool() {
@@ -80,7 +84,8 @@ abstract final class HttpClientFactory {
           : () => HttpClient()
               ..idleTimeout = const Duration(seconds: 15)
               ..autoUncompress = true
-              ..badCertificateCallback = (cert, host, port) => SettingPref.badCertificateCallback,
+              ..badCertificateCallback = (cert, host, port) =>
+                  SettingPref.badCertificateCallback,
     );
 
     final connectionManager = SettingPref.enableHttp2

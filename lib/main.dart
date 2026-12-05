@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
@@ -57,7 +56,6 @@ import 'package:yuanying/modules/novel/services/novel_font_service.dart';
 
 import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
 import 'package:audio_service/audio_service.dart';
-import 'package:yuanying/modules/music/services/audio_player_handler.dart';
 
 import 'package:yuanying/modules/emby/controllers/emby_server_controller.dart';
 import 'package:yuanying/modules/emby/controllers/emby_home_controller.dart';
@@ -77,9 +75,16 @@ import 'package:yuanying/services/tmdb_match_cache_service.dart';
 
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/services/proxy/proxy_contract.dart';
+import 'package:yuanying/modules/floating_log/views/floating_log_overlay_host.dart';
+import 'package:yuanying/services/runtime_log/floating_log_settings.dart';
+import 'package:yuanying/services/runtime_log/runtime_log_buffer.dart';
+import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
+    show exitAllAppFullscreen;
 
 import 'package:yuanying/modules/download/services/cache_service.dart';
 import 'package:yuanying/services/magnet/magnet_cache_manager.dart';
+import 'package:yuanying/services/desktop/desktop_close_coordinator.dart';
+import 'package:yuanying/services/desktop/desktop_tray_service.dart';
 
 import 'package:yuanying/core/constants/plugin_storage_keys.dart';
 import 'package:yuanying/modules/plugin_center/services/plugin_center_bootstrap.dart';
@@ -163,8 +168,14 @@ class _CustomHttpOverrides extends HttpOverrides {
 
 class _AppLifecycleObserver extends WidgetsBindingObserver {
   @override
+  Future<bool> didPopRoute() async {
+    return FloatingLogSettings.consumeBack();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.detached) {
+      exitAllAppFullscreen();
       PythonRuntime.dispose();
 
       // 停止 MediaProxy
@@ -384,6 +395,13 @@ void main() async {
     await windowManager.setPreventClose(true);
 
     windowManager.addListener(_WindowListener());
+    if (Platform.isWindows && SettingPref.closeToTray) {
+      final trayReady = await DesktopTrayService.instance.enable();
+      if (!trayReady) {
+        SettingPref.closeToTray = false;
+        debugPrint('[DesktopTray] startup fallback to normal close');
+      }
+    }
 
     if (Platform.isWindows) {
       final appSupportDir = await getApplicationSupportDirectory();
@@ -472,6 +490,7 @@ void main() async {
   Get.put(ActionRenderer(), permanent: true);
   Get.put(SearchFilterService(), permanent: true);
   Get.put(DebugLogService());
+  RuntimeLogBuffer.instance.install();
   Get.put(NovelTtsService(), permanent: true);
   await NovelFontService.init();
 
@@ -539,15 +558,18 @@ void main() async {
   // 插件启动包含最长 15 秒的探活，不应阻塞首屏；Web Tab 创建时会等待
   // MediaProxyBackend.start() 的同一个 Future。
   unawaited(
-    MediaProxyBackend.instance.start().then((_) {
-      debugPrint(
-        '[MediaProxy] 已启动: '
-        'http://127.0.0.1:${MediaProxyBackend.instance.port}'
-        '${ProxyContract.mediaProxyPath}',
-      );
-    }).catchError((Object e) {
-      debugPrint('[MediaProxy] 启动失败: $e');
-    }),
+    MediaProxyBackend.instance
+        .start()
+        .then((_) {
+          debugPrint(
+            '[MediaProxy] 已启动: '
+            'http://127.0.0.1:${MediaProxyBackend.instance.port}'
+            '${ProxyContract.mediaProxyPath}',
+          );
+        })
+        .catchError((Object e) {
+          debugPrint('[MediaProxy] 启动失败: $e');
+        }),
   );
 
   // ===== 沙盒服务管理器（全局单例，常驻）=====
@@ -578,9 +600,6 @@ void main() async {
 // WindowListener 实现
 // ============================================================================
 class _WindowListener extends WindowListener {
-  /// 防止用户快速点多次关闭按钮导致重复清理
-  bool _closing = false;
-
   @override
   void onWindowResized() {
     windowManager.getSize().then((size) {
@@ -610,49 +629,7 @@ class _WindowListener extends WindowListener {
 
   @override
   void onWindowClose() async {
-    // 防重入：用户快速点多次关闭按钮时，只在第一次执行清理
-    if (_closing) return;
-    _closing = true;
-
-    // ===== 第一步：立即隐藏窗口 + 移除任务栏图标 =====
-    // 用户点击关闭后 100ms 内视觉上"已关闭"，鼠标恢复正常，
-    // 不再出现"点击关闭卡住、鼠标转圈"的感觉。
-    try {
-      await windowManager.setSkipTaskbar(true);
-      await windowManager.hide();
-    } catch (e) {
-      debugPrint('[WindowListener] hide failed: $e');
-    }
-
-    // ===== 第二步：发停止信号，不等待（fire-and-forget）=====
-    // waitForExit: false → sigterm 立即发出，100ms 后兜底 sigkill，
-    // 主进程不阻塞等待子进程退出，实现"秒退"。
-    // 子进程收到 sigterm 后自行退出；不响应的会被 100ms 后的 sigkill 强杀。
-    // 极少数情况残留（100ms 内 isolate 被销毁）→ 下次启动时 PortCleaner 兜底。
-
-    try {
-      await NodeJSService.instance.shutdown();
-    } catch (_) {}
-
-    try {
-      await MediaProxyBackend.instance.stop();
-    } catch (_) {}
-
-    try {
-      await SandboxServiceManager.instance.shutdown();
-    } catch (_) {}
-
-    try {
-      await PluginCenterBootstrap.shutdown(waitForExit: false);
-    } catch (_) {}
-
-    // ===== 第三步：真正销毁窗口，进程退出 =====
-    try {
-      await windowManager.destroy();
-    } catch (e) {
-      debugPrint('[WindowListener] destroy failed: $e');
-      exit(0);
-    }
+    await DesktopCloseCoordinator.handleWindowClose();
   }
 
   @override
@@ -698,6 +675,9 @@ class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
   static void _onBack() {
+    if (FloatingLogSettings.consumeBack()) {
+      return;
+    }
     if (SmartDialog.checkExist()) {
       SmartDialog.dismiss();
       return;
@@ -734,7 +714,6 @@ class MyApp extends StatelessWidget {
         // 获取字体大小设置
         final textScale = SettingPref.defaultTextScale;
         // 获取界面缩放设置
-        final uiScale = SettingPref.uiScale;
 
         Widget app = FlutterSmartDialog.init(
           toastBuilder: CustomToast.new,
@@ -742,14 +721,14 @@ class MyApp extends StatelessWidget {
           notifyStyle: const FlutterSmartNotifyStyle(
             warningBuilder: NotifyWarning.new,
           ),
-        )(context, child)!;
+        )(context, child);
 
-        // 应用字体大小
+        // 应用字体大小；悬浮日志必须位于本层 MediaQuery 覆盖之内。
         app = MediaQuery(
           data: MediaQuery.of(context).copyWith(
             textScaler: TextScaler.linear(textScale),
           ),
-          child: app,
+          child: FloatingLogOverlayHost(child: app),
         );
 
         if (PlatformUtils.isDesktop) {

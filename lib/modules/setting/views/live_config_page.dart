@@ -7,6 +7,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/models/live/live_config.dart';
+import 'package:yuanying/modules/push/services/phone_push_pending_live_config.dart';
 import 'package:yuanying/modules/setting/controllers/live_config_controller.dart';
 import 'package:yuanying/modules/setting/widgets/setting_text_styles.dart';
 
@@ -17,6 +18,22 @@ class LiveConfigPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = Get.put(LiveConfigController());
     final theme = Theme.of(context);
+    final phonePushPreset = PhonePushPendingLiveConfig.peek();
+    if (phonePushPreset != null && ModalRoute.of(context)?.isCurrent == true) {
+      PhonePushPendingLiveConfig.consume();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!context.mounted) return;
+        _showAddDialog(
+          context,
+          controller,
+          initialName: phonePushPreset.name,
+          initialUrl: phonePushPreset.url,
+          initialUa: phonePushPreset.ua,
+          initialEpg: phonePushPreset.epg,
+          initialLogo: phonePushPreset.logo,
+        );
+      });
+    }
 
     return Scaffold(
       appBar: AppBar(
@@ -239,14 +256,22 @@ class LiveConfigPage extends StatelessWidget {
   }
 
   // ----- 添加对话框 -----
-  void _showAddDialog(BuildContext context, LiveConfigController controller) {
+  void _showAddDialog(
+    BuildContext context,
+    LiveConfigController controller, {
+    String? initialName,
+    String? initialUrl,
+    String? initialUa,
+    String? initialEpg,
+    String? initialLogo,
+  }) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final nameController = TextEditingController();
-    final urlController = TextEditingController();
-    final uaController = TextEditingController();
-    final epgController = TextEditingController();
-    final logoController = TextEditingController();
+    final nameController = TextEditingController(text: initialName ?? '');
+    final urlController = TextEditingController(text: initialUrl ?? '');
+    final uaController = TextEditingController(text: initialUa ?? '');
+    final epgController = TextEditingController(text: initialEpg ?? '');
+    final logoController = TextEditingController(text: initialLogo ?? '');
 
     showDialog(
       context: context,
