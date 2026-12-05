@@ -62,9 +62,11 @@ class _FloatingLogWindowState extends State<FloatingLogWindow> {
   @override
   void didUpdateWidget(covariant FloatingLogWindow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.screen != widget.screen &&
+    if ((oldWidget.screen != widget.screen ||
+            oldWidget.padding != widget.padding) &&
         controller.loaded &&
-        controller.lastScreen != widget.screen) {
+        (controller.lastScreen != widget.screen ||
+            oldWidget.padding != widget.padding)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) controller.remap(widget.screen, widget.padding);
       });
@@ -155,16 +157,20 @@ class _FloatingLogWindowState extends State<FloatingLogWindow> {
     controller.persist(widget.screen);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final rect = FloatingLogWindowController.clampRect(
+  Rect _currentRect(BuildContext context) {
+    return FloatingLogWindowController.clampRect(
       controller.rect,
       widget.screen,
       widget.padding,
       extraBottom: MediaQuery.viewInsetsOf(context).bottom,
       fullBleed: controller.mode == FloatingLogMode.simple,
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final rect = _currentRect(context);
     final duration = _interacting
         ? Duration.zero
         : const Duration(milliseconds: 160);
@@ -198,6 +204,11 @@ class _FloatingLogWindowState extends State<FloatingLogWindow> {
   }
 
   Widget _windowBody(BuildContext context) {
+    final rect = _currentRect(context);
+    final safeTop = widget.screen.height - widget.padding.bottom;
+    final statusBarBottomInset = (rect.bottom - safeTop)
+        .clamp(0.0, widget.padding.bottom)
+        .toDouble();
     return Stack(
       fit: StackFit.expand,
       children: [
@@ -220,6 +231,7 @@ class _FloatingLogWindowState extends State<FloatingLogWindow> {
                 onCopy: _copyCurrent,
                 onExport: _export,
                 onClear: _clear,
+                bottomSafeInset: statusBarBottomInset,
               ),
           ],
         ),
@@ -440,19 +452,21 @@ class _StatusBar extends StatelessWidget {
     required this.onCopy,
     required this.onExport,
     required this.onClear,
+    required this.bottomSafeInset,
   });
 
   final FloatingLogWindowController controller;
   final VoidCallback onCopy;
   final VoidCallback onExport;
   final VoidCallback onClear;
+  final double bottomSafeInset;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     return Container(
-      height: 24,
-      padding: const EdgeInsets.symmetric(horizontal: 7),
+      height: 24 + bottomSafeInset,
+      padding: EdgeInsets.fromLTRB(7, 0, 7, bottomSafeInset),
       color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
       child: Row(
         children: [

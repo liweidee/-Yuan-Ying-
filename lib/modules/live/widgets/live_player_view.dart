@@ -7,6 +7,8 @@ import 'package:flutter/gestures.dart';
 import 'package:get/get.dart';
 import 'package:media_kit_video/media_kit_video.dart' show NoVideoControls, Video;
 import 'package:yuanying/modules/live/controllers/live_controller.dart';
+import 'package:yuanying/modules/live/models/live_connection_status.dart';
+import 'package:yuanying/modules/live/widgets/live_connection_overlay.dart';
 import 'package:yuanying/utils/platform_utils.dart';
 import 'package:yuanying/plugin/pl_player/models/video_fit_type.dart';
 import 'package:yuanying/plugin/pl_player/widgets/common_btn.dart';
@@ -91,8 +93,20 @@ class _LivePlayerViewState extends State<LivePlayerView> {
               fit: ctrl.videoFit.value.boxFit,
             )),
 
+          // ===== 换台/起播连接状态 =====
+          Obx(() => LiveConnectionOverlay(
+            phase: ctrl.connectionPhase.value,
+            channelName: ctrl.connectionChannelName.value,
+            lineIndex: ctrl.connectionLineIndex.value,
+            lineCount: ctrl.connectionLineCount.value,
+          )),
+
           // ===== 加载/缓冲指示 =====
           Obx(() {
+            if (ctrl.connectionPhase.value != LiveConnectionPhase.idle &&
+                ctrl.connectionPhase.value != LiveConnectionPhase.playing) {
+              return const SizedBox.shrink();
+            }
             if (ctrl.isLoading.value || ctrl.isBuffering.value) {
               return const Center(
                 child: CircularProgressIndicator(color: Colors.white),
@@ -477,9 +491,15 @@ class _LivePlayerViewState extends State<LivePlayerView> {
         Obx(() {
           final channel = ctrl.currentChannel.value;
           if (channel == null) return const SizedBox.shrink();
+          final phase = ctrl.connectionPhase.value;
+          final showAttempt = phase == LiveConnectionPhase.connecting ||
+              phase == LiveConnectionPhase.switchingLine ||
+              phase == LiveConnectionPhase.failed;
           return LiveLineButton(
             channel: channel,
             onDark: true,
+            currentIndex:
+                showAttempt ? ctrl.connectionLineIndex.value : null,
             onSelected: ctrl.selectLine,
           );
         }),

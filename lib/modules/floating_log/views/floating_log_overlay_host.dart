@@ -137,7 +137,9 @@ class _FloatingLogOverlayState extends State<_FloatingLogOverlay> {
     return LayoutBuilder(
       builder: (context, constraints) {
         _screen = constraints.biggest;
-        _padding = MediaQuery.paddingOf(context);
+        // 使用 viewPadding：iOS 底部手势条在父级 removePadding 或键盘
+        // 消费 padding 后仍能作为悬浮层的稳定安全边界。
+        _padding = MediaQuery.viewPaddingOf(context);
         return Stack(
           fit: StackFit.passthrough,
           children: [

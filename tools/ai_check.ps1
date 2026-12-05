@@ -1,17 +1,86 @@
 ﻿[CmdletBinding()]
 param(
     [ValidateSet('staged', 'quick', 'full')]
-    [string]$Mode = 'quick'
+    [string]$Mode = 'quick',
+    [switch]$SelfTest
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
+$localPathPattern =
+    '(?i)(?:(?<![A-Za-z0-9_/\\.-])[A-Z]:\\|(?<![\w.])/(?:Users|home|root)/)'
 
 function Fail([string]$Message) {
     Write-Host ""
     Write-Host "✗ AI 门禁失败：$Message" -ForegroundColor Red
     exit 1
+}
+
+function Test-LocalAbsolutePath([string]$Text) {
+    return [regex]::IsMatch($Text, $localPathPattern)
+}
+
+function Invoke-AiCheckSelfTest {
+    $cases = @(
+        @{
+            Name = 'Dart package path'
+            Text = "import 'package:yuanying/modules/home/views/home_page.dart';"
+            Expected = $false
+        },
+        @{
+            Name = 'Application route'
+            Text = "static const String home = '/home';"
+            Expected = $false
+        },
+        @{
+            Name = 'URL path'
+            Text = "final url = 'https://example.com/home/views';"
+            Expected = $false
+        },
+        @{
+            Name = 'Windows user path'
+            Text = "final path = r'C:\Users\alice\demo.dart';"
+            Expected = $true
+        },
+        @{
+            Name = 'Windows drive path'
+            Text = "final path = 'D:\Media\video.mp4';"
+            Expected = $true
+        },
+        @{
+            Name = 'macOS user path'
+            Text = "final path = '/Users/alice/demo.dart';"
+            Expected = $true
+        },
+        @{
+            Name = 'Linux user path'
+            Text = "final path = '/home/alice/demo.dart';"
+            Expected = $true
+        },
+        @{
+            Name = 'Linux root path'
+            Text = "final path = '/root/demo.dart';"
+            Expected = $true
+        }
+    )
+
+    $failures = @()
+    foreach ($case in $cases) {
+        $actual = Test-LocalAbsolutePath $case.Text
+        if ($actual -ne $case.Expected) {
+            $failures += (
+                "$($case.Name): expected $($case.Expected), got $actual"
+            )
+        }
+    }
+
+    if ($failures.Count -gt 0) {
+        $failures | ForEach-Object { Write-Host "  ✗ $_" -ForegroundColor Red }
+        Fail '本机绝对路径识别自检失败'
+    }
+
+    Write-Host '✓ 本机绝对路径识别自检通过（8 个用例）' -ForegroundColor Green
 }
 
 function Get-GitOutput([string[]]$Arguments) {
@@ -226,6 +295,11 @@ function Invoke-AnalyzerRatchet {
 
 Write-Host "== 源影 AI 开发门禁（$Mode）==" -ForegroundColor Cyan
 
+if ($SelfTest) {
+    Invoke-AiCheckSelfTest
+    exit 0
+}
+
 if (-not (Test-Path 'CLAUDE.md')) {
     Fail '缺少 CLAUDE.md（规则唯一真源）'
 }
@@ -268,8 +342,6 @@ $forbiddenPatterns = @(
     @{ Name = 'Get.forceAppUpdate()'; Pattern = 'Get\.forceAppUpdate\s*\(' },
     @{ Name = 'performReassemble()'; Pattern = 'performReassemble\s*\(' }
 )
-$localPathPattern = '(?i)(?:[A-Z]:\\|/(?:Users|home)/)'
-
 $diffArguments = if ($Mode -eq 'staged') {
     @('diff', '--cached', '--unified=0', '--', '*.dart')
 } else {
@@ -294,7 +366,7 @@ foreach ($file in Get-NewDartFiles) {
             Fail "新增文件包含禁用项 $($item.Name)：$file"
         }
     }
-    if ($file -match '^lib/' -and $content -match $localPathPattern) {
+    if ($file -match '^lib/' -and (Test-LocalAbsolutePath $content)) {
         Fail "新增生产代码包含本机绝对路径：$file"
     }
 }

@@ -8,17 +8,22 @@ class LiveLineButton extends StatelessWidget {
   final LiveChannel channel;
   final bool onDark;
   final LiveLineSelected onSelected;
+  final int? currentIndex;
 
   const LiveLineButton({
     super.key,
     required this.channel,
     required this.onSelected,
     this.onDark = false,
+    this.currentIndex,
   });
 
   @override
   Widget build(BuildContext context) {
     if (channel.urls.length < 2) return const SizedBox.shrink();
+    final effectiveIndex = (currentIndex ?? channel.currentUrlIndex)
+        .clamp(0, channel.urls.length - 1)
+        .toInt();
     final colorScheme = Theme.of(context).colorScheme;
     final color = onDark ? Colors.white : colorScheme.primary;
     return TextButton.icon(
@@ -26,10 +31,11 @@ class LiveLineButton extends StatelessWidget {
         final selected = await showLiveLineSheet(
           context: context,
           channel: channel,
+          currentIndex: effectiveIndex,
         );
         if (!context.mounted ||
             selected == null ||
-            selected == channel.currentUrlIndex) {
+            selected == effectiveIndex) {
           return;
         }
         await onSelected(selected);
@@ -42,8 +48,7 @@ class LiveLineButton extends StatelessWidget {
       ),
       icon: const Icon(Icons.playlist_play_rounded, size: 18),
       label: Text(
-        '${channel.currentUrlIndex.clamp(0, channel.urls.length - 1) + 1}'
-        '/${channel.urls.length}',
+        '${effectiveIndex + 1}/${channel.urls.length}',
         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
       ),
     );
@@ -53,7 +58,11 @@ class LiveLineButton extends StatelessWidget {
 Future<int?> showLiveLineSheet({
   required BuildContext context,
   required LiveChannel channel,
+  int? currentIndex,
 }) {
+  final effectiveIndex = (currentIndex ?? channel.currentUrlIndex)
+      .clamp(0, channel.urls.length - 1)
+      .toInt();
   return showModalBottomSheet<int>(
     context: context,
     isScrollControlled: true,
@@ -87,7 +96,7 @@ Future<int?> showLiveLineSheet({
                   itemCount: channel.urls.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
-                    final selected = index == channel.currentUrlIndex;
+                    final selected = index == effectiveIndex;
                     return LiveSheetTile(
                       icon: selected
                           ? Icons.check_circle_rounded

@@ -62,6 +62,9 @@ flutter test --no-pub
 # AI 改动面门禁：规则镜像 + analyzer 棘轮 + 受影响测试
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/ai_check.ps1 -Mode quick
 
+# 门禁自身自检：绝对路径识别等静态规则
+powershell -NoProfile -ExecutionPolicy Bypass -File tools/ai_check.ps1 -SelfTest
+
 # 交付/提交前完整门禁：规则镜像 + 全仓 analyzer 棘轮 + 全量测试
 powershell -NoProfile -ExecutionPolicy Bypass -File tools/ai_check.ps1 -Mode full
 

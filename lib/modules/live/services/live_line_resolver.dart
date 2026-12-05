@@ -40,6 +40,7 @@ class LiveLineResolver {
     LiveChannel channel, {
     Map<String, String> headers = const {},
     bool Function()? isActive,
+    bool probeHttp = true,
   }) async {
     bool active() => isActive?.call() ?? true;
 
@@ -60,7 +61,7 @@ class LiveLineResolver {
           return LiveLineResolution(url: sniffed, headers: headers);
         }
       } else {
-        if (!candidate.startsWith('http')) {
+        if (!candidate.startsWith('http') || !probeHttp) {
           return LiveLineResolution(url: candidate, headers: headers);
         }
         var playable = false;
@@ -97,6 +98,7 @@ class LiveLineStartupRunner {
     required LiveLineOpenAttempt open,
     Map<String, String> headers = const {},
     bool Function()? isActive,
+    void Function(int zeroBasedLine, int totalLines)? onLineAttempt,
   }) async {
     bool active() => isActive?.call() ?? true;
 
@@ -105,8 +107,10 @@ class LiveLineStartupRunner {
         channel,
         headers: headers,
         isActive: isActive,
+        probeHttp: false,
       );
       if (!active() || resolution == null) return false;
+      onLineAttempt?.call(channel.currentUrlIndex, channel.urls.length);
 
       var started = false;
       try {
@@ -122,32 +126,94 @@ class LiveLineStartupRunner {
   }
 }
 
-/// 监听首次起播结果：首个 playing=true 为成功，首个 error 为失败。
-/// 调用方负责 dispose，使用完即释放两个流订阅。
+/// 监听首次起播结果。
+///
+/// 仅出现 `playing=true` 不能说明媒体真的可播放。必须同时观察到播放进度
+/// 或有效视频尺寸，并保持 [settleDuration] 的稳定就绪状态，才判定成功。
+///
+/// `stream.error` 可能来自旧媒体、瞬时重连或非致命错误，因此不能单独作为
+/// 换线依据。只有实际打开失败，或超时仍无法获得就绪信号，才判定线路失败。
+/// 调用方负责 dispose，使用完即释放全部流订阅和计时器。
 class LiveStartupMonitor {
   final Completer<bool> _completer = Completer<bool>();
+  final Duration settleDuration;
   bool? _result;
+  bool _armed = false;
+  bool _playing = false;
+  bool _playingReported = false;
+  bool _hasProgress = false;
+  bool _hasVideo = false;
+  Timer? _settleTimer;
   late final StreamSubscription<bool> _playingSubscription;
-  late final StreamSubscription<String> _errorSubscription;
+  late final StreamSubscription<Duration> _positionSubscription;
+  late final StreamSubscription<int?> _widthSubscription;
+  late final StreamSubscription<int?> _heightSubscription;
 
   LiveStartupMonitor({
     required Stream<bool> playing,
-    required Stream<String> errors,
-    void Function()? onStarted,
+    required Stream<Duration> position,
+    required Stream<int?> width,
+    required Stream<int?> height,
+    this.onPlaying,
+    this.onStarted,
+    this.settleDuration = const Duration(milliseconds: 1500),
   }) {
     _playingSubscription = playing.listen((value) {
-      if (value && !_completer.isCompleted) {
-        _result = true;
-        _completer.complete(true);
-        onStarted?.call();
+      if (!_armed || _completer.isCompleted) return;
+      _playing = value;
+      if (value && !_playingReported) {
+        _playingReported = true;
+        onPlaying?.call();
       }
-    });
-    _errorSubscription = errors.listen((_) {
-      if (!_completer.isCompleted) {
-        _result = false;
-        _completer.complete(false);
+      if (!value) {
+        _settleTimer?.cancel();
+        _settleTimer = null;
       }
+      _maybeConfirm();
     });
+    _positionSubscription = position.listen((value) {
+      if (!_armed || value <= Duration.zero) return;
+      _hasProgress = true;
+      _maybeConfirm();
+    });
+    _widthSubscription = width.listen((value) {
+      if (!_armed || value == null || value <= 0) return;
+      _hasVideo = true;
+      _maybeConfirm();
+    });
+    _heightSubscription = height.listen((value) {
+      if (!_armed || value == null || value <= 0) return;
+      _hasVideo = true;
+      _maybeConfirm();
+    });
+  }
+
+  final void Function()? onPlaying;
+  final void Function()? onStarted;
+
+  /// open 完成、调用 play 前启用就绪判定。
+  void arm({
+    bool? playing,
+    Duration? position,
+    int? width,
+    int? height,
+  }) {
+    if (_completer.isCompleted) return;
+    _armed = true;
+    if (playing == true) {
+      _playing = true;
+      if (!_playingReported) {
+        _playingReported = true;
+        onPlaying?.call();
+      }
+    }
+    if (position != null && position > Duration.zero) {
+      _hasProgress = true;
+    }
+    if ((width != null && width > 0) || (height != null && height > 0)) {
+      _hasVideo = true;
+    }
+    _maybeConfirm();
   }
 
   bool? get result => _result;
@@ -172,8 +238,31 @@ class LiveStartupMonitor {
   }
 
   void dispose() {
+    _settleTimer?.cancel();
     unawaited(_playingSubscription.cancel());
-    unawaited(_errorSubscription.cancel());
+    unawaited(_positionSubscription.cancel());
+    unawaited(_widthSubscription.cancel());
+    unawaited(_heightSubscription.cancel());
+  }
+
+  void _maybeConfirm() {
+    if (_completer.isCompleted ||
+        !_armed ||
+        !_playing ||
+        (!_hasProgress && !_hasVideo) ||
+        _settleTimer != null) {
+      return;
+    }
+    _settleTimer = Timer(settleDuration, () => _finish(true));
+  }
+
+  void _finish(bool success) {
+    if (_completer.isCompleted) return;
+    _settleTimer?.cancel();
+    _settleTimer = null;
+    _result = success;
+    _completer.complete(success);
+    if (success) onStarted?.call();
   }
 }
 

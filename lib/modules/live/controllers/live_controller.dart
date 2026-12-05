@@ -14,6 +14,7 @@ import 'package:screen_brightness_platform_interface/screen_brightness_platform_
 import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/models/live/live_config.dart';
 import 'package:yuanying/modules/live/models/live_channel.dart';
+import 'package:yuanying/modules/live/models/live_connection_status.dart';
 import 'package:yuanying/modules/live/models/epg_channel.dart';
 import 'package:yuanying/modules/live/models/epg_programme.dart';
 import 'package:yuanying/modules/live/services/live_parser_service.dart';
@@ -89,6 +90,11 @@ class LiveController extends GetxController {
   static const Duration _startupTimeout = Duration(seconds: 10);
   final List<StreamSubscription<dynamic>> _playerSubscriptions = [];
   int? _startupPlaySeq;
+
+  final Rx<LiveConnectionPhase> connectionPhase = LiveConnectionPhase.idle.obs;
+  final RxString connectionChannelName = ''.obs;
+  final RxInt connectionLineIndex = 0.obs;
+  final RxInt connectionLineCount = 0.obs;
 
   /// 播放代次：换台、换线和配置重载都会使旧异步任务失效。
   int _playSeq = 0;
@@ -515,6 +521,7 @@ class LiveController extends GetxController {
   void resetPlayer() {
     _playSeq++;
     _startupPlaySeq = null;
+    _resetConnectionState();
     if (_player != null) {
       _player!.stop();
     }
@@ -599,6 +606,7 @@ class LiveController extends GetxController {
       _currentConfigKey = targetConfigKey;
       _playSeq++;
       _startupPlaySeq = null;
+      _resetConnectionState();
       currentChannel.value = null;
       _player?.stop();
       isPlaying.value = false;
@@ -806,6 +814,7 @@ class LiveController extends GetxController {
     if (showLoading) {
       _playSeq++;
       _startupPlaySeq = null;
+      _resetConnectionState();
       _player?.stop();
       currentChannel.value = null;
       isPlaying.value = false;
@@ -859,15 +868,16 @@ class LiveController extends GetxController {
 
     currentChannel.value = channel;
     currentChannel.refresh();
+    connectionChannelName.value = channel.name;
+    connectionLineIndex.value = channel.currentUrlIndex;
+    connectionLineCount.value = channel.urls.length;
+    connectionPhase.value = LiveConnectionPhase.connecting;
 
     // ===== 切换频道时重新调度 EPG 边界定时器（不重新加载 EPG） =====
     _scheduleEpgBoundaryTimer();
     _startupPlaySeq = playSeq;
 
     try {
-      await _player!.stop();
-      if (playSeq != _playSeq) return;
-
       final config = currentConfig.value;
       final httpHeaders = <String, String>{};
       if (config?.ua != null && config!.ua!.isNotEmpty) {
@@ -886,10 +896,21 @@ class LiveController extends GetxController {
         extras['autosync'] = autosync;
       }
 
+      var attempt = 0;
       final started = await _startupRunner.run(
         channel,
         headers: httpHeaders,
         isActive: () => playSeq == _playSeq,
+        onLineAttempt: (lineIndex, lineCount) {
+          if (playSeq != _playSeq) return;
+          attempt++;
+          connectionLineIndex.value = lineIndex;
+          connectionLineCount.value = lineCount;
+          currentChannel.refresh();
+          if (attempt > 1) {
+            connectionPhase.value = LiveConnectionPhase.switchingLine;
+          }
+        },
         open: (resolution) => _openLiveResolution(
           resolution,
           extras: extras,
@@ -899,12 +920,15 @@ class LiveController extends GetxController {
       if (playSeq != _playSeq) return;
       currentChannel.refresh();
       if (!started) {
+        connectionPhase.value = LiveConnectionPhase.failed;
         SmartDialog.showToast('该频道不可用');
         return;
       }
+      connectionPhase.value = LiveConnectionPhase.playing;
       userPaused.value = false;
     } catch (e) {
       if (playSeq == _playSeq) {
+        connectionPhase.value = LiveConnectionPhase.failed;
         SmartDialog.showToast('播放失败: $e');
       }
     } finally {
@@ -922,10 +946,20 @@ class LiveController extends GetxController {
     final player = _player!;
     final monitor = LiveStartupMonitor(
       playing: player.stream.playing,
-      errors: player.stream.error,
+      position: player.stream.position,
+      width: player.stream.width,
+      height: player.stream.height,
+      onPlaying: () {
+        if (playSeq == _playSeq) {
+          connectionPhase.value = LiveConnectionPhase.playing;
+        }
+      },
       onStarted: () {
         if (_startupPlaySeq == playSeq) {
           _startupPlaySeq = null;
+        }
+        if (playSeq == _playSeq) {
+          connectionPhase.value = LiveConnectionPhase.playing;
         }
       },
     );
@@ -940,14 +974,18 @@ class LiveController extends GetxController {
       );
       if (playSeq != _playSeq) return false;
 
-      await Future.delayed(const Duration(milliseconds: 500));
-      if (playSeq != _playSeq) return false;
-
+      monitor.arm(
+        playing: player.state.playing,
+        position: player.state.position,
+        width: player.state.width,
+        height: player.state.height,
+      );
       final earlyResult = monitor.result;
       if (earlyResult != null) return earlyResult;
 
       await player.play();
       if (playSeq != _playSeq) return false;
+
       return await monitor.wait(
             _startupTimeout,
             isActive: () => playSeq == _playSeq,
@@ -958,6 +996,13 @@ class LiveController extends GetxController {
     } finally {
       monitor.dispose();
     }
+  }
+
+  void _resetConnectionState() {
+    connectionPhase.value = LiveConnectionPhase.idle;
+    connectionChannelName.value = '';
+    connectionLineIndex.value = 0;
+    connectionLineCount.value = 0;
   }
 
   // ============================================================

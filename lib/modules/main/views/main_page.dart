@@ -350,6 +350,8 @@ class _MainPageState extends State<MainPage> {
     required List<NavigationBarType> navigationBars,
   }) {
     final style = SettingPref.navigationBarStyle;
+    final inactiveBackground = Theme.of(context).canvasColor;
+    final inactiveShadow = Theme.of(context).shadowColor;
     final mobilePlan = style == NavigationBarStyle.floating
         ? null
         : resolveMobileNavPlan(
@@ -385,10 +387,13 @@ class _MainPageState extends State<MainPage> {
     }
 
     final baseNavigationBar = NavigationBar(
-      backgroundColor: SettingPref.bgActive ? Colors.transparent : null,
-      surfaceTintColor: SettingPref.bgActive ? Colors.transparent : null,
+      backgroundColor: SettingPref.bgActive
+          ? Colors.transparent
+          : inactiveBackground,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: SettingPref.bgActive ? Colors.transparent : inactiveShadow,
       height: 56,
-      elevation: SettingPref.bgActive ? 0 : null,
+      elevation: SettingPref.bgActive ? 0 : 8,
       selectedIndex: displaySelectedIndex,
       onDestinationSelected: onDestinationSelected,
       indicatorColor: Colors.transparent,
@@ -417,7 +422,9 @@ class _MainPageState extends State<MainPage> {
 
     Widget compactBottomBar = BottomNavigationBar(
       elevation: SettingPref.bgActive ? 0 : null,
-      backgroundColor: SettingPref.bgActive ? Colors.transparent : null,
+      backgroundColor: SettingPref.bgActive
+          ? Colors.transparent
+          : inactiveBackground,
       currentIndex: displaySelectedIndex,
       onTap: onDestinationSelected,
       type: BottomNavigationBarType.fixed,
@@ -430,10 +437,13 @@ class _MainPageState extends State<MainPage> {
     );
 
     final capsuleNavigationBar = NavigationBar(
-      backgroundColor: SettingPref.bgActive ? Colors.transparent : null,
-      surfaceTintColor: SettingPref.bgActive ? Colors.transparent : null,
+      backgroundColor: SettingPref.bgActive
+          ? Colors.transparent
+          : inactiveBackground,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: SettingPref.bgActive ? Colors.transparent : inactiveShadow,
       height: 70,
-      elevation: SettingPref.bgActive ? 0 : null,
+      elevation: SettingPref.bgActive ? 0 : 8,
       selectedIndex: displaySelectedIndex,
       onDestinationSelected: onDestinationSelected,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
@@ -459,10 +469,13 @@ class _MainPageState extends State<MainPage> {
     );
 
     final minimalNavigationBar = NavigationBar(
-      backgroundColor: SettingPref.bgActive ? Colors.transparent : null,
-      surfaceTintColor: SettingPref.bgActive ? Colors.transparent : null,
+      backgroundColor: SettingPref.bgActive
+          ? Colors.transparent
+          : inactiveBackground,
+      surfaceTintColor: Colors.transparent,
+      shadowColor: SettingPref.bgActive ? Colors.transparent : inactiveShadow,
       height: 48,
-      elevation: SettingPref.bgActive ? 0 : null,
+      elevation: SettingPref.bgActive ? 0 : 8,
       selectedIndex: displaySelectedIndex,
       onDestinationSelected: onDestinationSelected,
       indicatorColor: colorScheme.primaryContainer.withValues(alpha: 0.5),
@@ -487,9 +500,8 @@ class _MainPageState extends State<MainPage> {
         bottomBar = FloatingNavigationBar(
           selectedIndex: selectedIndex,
           onDestinationSelected: _controller.switchPage,
-          backgroundColor: SettingPref.bgActive
-              ? colorScheme.surface.withValues(alpha: 0.85)
-              : colorScheme.surface,
+          backgroundColor: colorScheme.surface,
+          surfaceTintColor: Colors.transparent,
           bottomPadding: 8.0,
           destinations: navigationBars
               .map(

@@ -2,6 +2,8 @@
 // Use of this source code is governed by a BSD-style license that can be
 // found in the LICENSE file.
 
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 
 const double _kMaxLabelTextScaleFactor = 1.3;
@@ -11,7 +13,9 @@ const _kIndicatorHeight = _kNavigationHeight - 2 * _kIndicatorPaddingInt;
 const _kIndicatorWidth = 86.0;
 const _kIndicatorPaddingInt = 4.0;
 const _kIndicatorPadding = EdgeInsets.all(_kIndicatorPaddingInt);
-const _kBorderRadius = BorderRadius.all(Radius.circular(_kNavigationHeight / 2));
+const _kBorderRadius = BorderRadius.all(
+  Radius.circular(_kNavigationHeight / 2),
+);
 const _kNavigationShape = RoundedSuperellipseBorder(
   borderRadius: _kBorderRadius,
 );
@@ -40,6 +44,8 @@ class FloatingNavigationBar extends StatefulWidget {
     this.bottomPadding = 8.0,
     // 每项宽度（默认沿用指示器宽度 86）
     this.itemWidth = _kIndicatorWidth,
+    this.glassEffect = true,
+    this.glassBlurSigma = 15,
   }) : assert(destinations.length >= 2),
        assert(0 <= selectedIndex && selectedIndex < destinations.length);
 
@@ -59,6 +65,8 @@ class FloatingNavigationBar extends StatefulWidget {
   final EdgeInsetsGeometry? labelPadding;
   final double bottomPadding;
   final double itemWidth;
+  final bool glassEffect;
+  final double glassBlurSigma;
 
   @override
   State<FloatingNavigationBar> createState() => _FloatingNavigationBarState();
@@ -70,8 +78,9 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => _ensureSelectedVisible());
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _ensureSelectedVisible(),
+    );
   }
 
   @override
@@ -134,11 +143,15 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar> {
     // 溢出：  宽度 = 屏幕可用宽 - 两侧留白（保证不贴边）
     final double screenWidth = MediaQuery.sizeOf(context).width;
     final double horizontalSafe = padding.left + padding.right;
-    final double usableWidth =
-        (screenWidth - horizontalSafe).clamp(0.0, double.infinity);
+    final double usableWidth = (screenWidth - horizontalSafe).clamp(
+      0.0,
+      double.infinity,
+    );
     final double contentWidth = destinations.length * itemWidth;
-    final double maxAllowedWidth =
-        (usableWidth - _kSideGap * 2).clamp(0.0, double.infinity);
+    final double maxAllowedWidth = (usableWidth - _kSideGap * 2).clamp(
+      0.0,
+      double.infinity,
+    );
     final bool needScroll = contentWidth > maxAllowedWidth;
     final double barWidth = needScroll ? maxAllowedWidth : contentWidth;
 
@@ -184,6 +197,55 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar> {
           )
         : row;
 
+    final Color sourceBackground =
+        widget.backgroundColor ??
+        navigationBarTheme.backgroundColor ??
+        defaults.backgroundColor!;
+    final Color tintedBackground = ElevationOverlay.applySurfaceTint(
+      sourceBackground,
+      widget.glassEffect
+          ? Colors.transparent
+          : widget.surfaceTintColor ??
+                navigationBarTheme.surfaceTintColor ??
+                defaults.surfaceTintColor,
+      widget.elevation ?? navigationBarTheme.elevation ?? defaults.elevation!,
+    );
+    final Color resolvedBackground = widget.glassEffect
+        ? tintedBackground.withValues(
+            alpha: Theme.of(context).brightness == Brightness.dark
+                ? 0.82
+                : 0.78,
+          )
+        : tintedBackground;
+    final ShapeBorder navigationShape = RoundedSuperellipseBorder(
+      side: defaults.borderSide,
+      borderRadius: _kBorderRadius,
+    );
+
+    Widget barSurface = DecoratedBox(
+      decoration: ShapeDecoration(
+        color: resolvedBackground,
+        shape: navigationShape,
+      ),
+      child: Padding(
+        padding: _kIndicatorPadding,
+        child: content,
+      ),
+    );
+    if (widget.glassEffect) {
+      barSurface = ClipPath(
+        clipper: ShapeBorderClipper(shape: navigationShape),
+        clipBehavior: Clip.antiAlias,
+        child: BackdropFilter(
+          filter: ui.ImageFilter.blur(
+            sigmaX: widget.glassBlurSigma,
+            sigmaY: widget.glassBlurSigma,
+          ),
+          child: barSurface,
+        ),
+      );
+    }
+
     return UnconstrainedBox(
       child: Padding(
         padding: EdgeInsets.fromLTRB(
@@ -195,29 +257,7 @@ class _FloatingNavigationBarState extends State<FloatingNavigationBar> {
         child: SizedBox(
           height: _kNavigationHeight,
           width: barWidth,
-          child: DecoratedBox(
-            decoration: ShapeDecoration(
-              color: ElevationOverlay.applySurfaceTint(
-                widget.backgroundColor ??
-                    navigationBarTheme.backgroundColor ??
-                    defaults.backgroundColor!,
-                widget.surfaceTintColor ??
-                    navigationBarTheme.surfaceTintColor ??
-                    defaults.surfaceTintColor,
-                widget.elevation ??
-                    navigationBarTheme.elevation ??
-                    defaults.elevation!,
-              ),
-              shape: RoundedSuperellipseBorder(
-                side: defaults.borderSide,
-                borderRadius: _kBorderRadius,
-              ),
-            ),
-            child: Padding(
-              padding: _kIndicatorPadding,
-              child: content,
-            ),
-          ),
+          child: barSurface,
         ),
       ),
     );
