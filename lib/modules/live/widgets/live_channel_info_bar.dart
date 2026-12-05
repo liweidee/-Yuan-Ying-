@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import '../controllers/live_controller.dart';
 import 'live_epg_sheet.dart';
 import 'channel_logo.dart';
+import 'package:yuanying/modules/live/widgets/live_config_selector.dart';
 
 class LiveChannelInfoBar extends StatelessWidget {
   const LiveChannelInfoBar({super.key});
@@ -81,6 +82,7 @@ class LiveChannelInfoBar extends StatelessWidget {
                         ],
                       ),
                     ),
+                    const LiveConfigButton(),
                     if (programme != null) ...[
                       const SizedBox(width: 8),
                       Icon(

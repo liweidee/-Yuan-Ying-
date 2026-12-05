@@ -17,6 +17,8 @@ import 'package:yuanying/modules/live/models/live_channel.dart';
 import 'package:yuanying/modules/live/models/epg_channel.dart';
 import 'package:yuanying/modules/live/models/epg_programme.dart';
 import 'package:yuanying/modules/live/services/live_parser_service.dart';
+import 'package:yuanying/modules/live/services/live_line_resolver.dart';
+import 'package:yuanying/modules/live/services/live_channel_state.dart';
 import 'package:yuanying/modules/live/services/live_epg_service.dart';
 import 'package:yuanying/modules/live/services/channel_logo_service.dart';
 import 'package:yuanying/modules/live/widgets/live_player_view.dart';
@@ -80,7 +82,16 @@ class LiveController extends GetxController {
 
   // ===== 内部标志 =====
   bool _isFirstLoad = true;
-  bool _isPlayingChannel = false;
+  static const LiveLineResolver _lineResolver = LiveLineResolver();
+  static const LiveLineStartupRunner _startupRunner = LiveLineStartupRunner(
+    _lineResolver,
+  );
+  static const Duration _startupTimeout = Duration(seconds: 10);
+  final List<StreamSubscription<dynamic>> _playerSubscriptions = [];
+  int? _startupPlaySeq;
+
+  /// 播放代次：换台、换线和配置重载都会使旧异步任务失效。
+  int _playSeq = 0;
 
   // 静默刷新令牌
   // 每次 _silentRefreshChannels 开始时自增，playChannel / _playChannelInternal
@@ -185,6 +196,11 @@ class LiveController extends GetxController {
   void _initPlayer() {
     if (_isPlayerInitialized) return;
 
+    for (final subscription in _playerSubscriptions) {
+      unawaited(subscription.cancel());
+    }
+    _playerSubscriptions.clear();
+
     _player = Player(
       configuration: PlayerConfiguration(
         bufferSize: 64 * 1024 * 1024,
@@ -199,37 +215,41 @@ class LiveController extends GetxController {
           'applehttp',
           'udp',
           'rtp',
+          'rtmp',
+          'rtsp',
+          'srt',
           'data',
         ],
         logLevel: MPVLogLevel.error,
       ),
     );
-    _videoController = VideoController(_player!);
+    final player = _player!;
+    _videoController = VideoController(player);
     _isPlayerInitialized = true;
 
-    _player!.stream.playing.listen((playing) {
-      isPlaying.value = playing;
-      if (playing) {
-        userPaused.value = false;
-        _resetHideTimer();
-      }
-    });
-
-    _player!.stream.buffering.listen((buffering) {
-      isBuffering.value = buffering;
-    });
-
-    _player!.stream.error.listen((error) {
-      SmartDialog.showToast('播放失败: $error');
-    });
-
-    _player!.stream.position.listen((pos) {
-      position.value = pos;
-    });
-
-    _player!.stream.duration.listen((dur) {
-      duration.value = dur;
-    });
+    _playerSubscriptions.addAll([
+      player.stream.playing.listen((playing) {
+        isPlaying.value = playing;
+        if (playing) {
+          userPaused.value = false;
+          _resetHideTimer();
+        }
+      }),
+      player.stream.buffering.listen((buffering) {
+        isBuffering.value = buffering;
+      }),
+      player.stream.error.listen((error) {
+        if (_startupPlaySeq == null) {
+          SmartDialog.showToast('播放失败: $error');
+        }
+      }),
+      player.stream.position.listen((pos) {
+        position.value = pos;
+      }),
+      player.stream.duration.listen((dur) {
+        duration.value = dur;
+      }),
+    ]);
   }
 
   void _initVolumeAndBrightness() async {
@@ -244,6 +264,11 @@ class LiveController extends GetxController {
   void onClose() {
     _hideControlsTimer?.cancel();
     _cancelEpgBoundaryTimer();
+    _startupPlaySeq = null;
+    for (final subscription in _playerSubscriptions) {
+      unawaited(subscription.cancel());
+    }
+    _playerSubscriptions.clear();
     // 清理截图预览 Overlay，避免悬浮残留
     _screenshotOverlay?.remove();
     _screenshotOverlay = null;
@@ -488,6 +513,8 @@ class LiveController extends GetxController {
   // ============================================================
 
   void resetPlayer() {
+    _playSeq++;
+    _startupPlaySeq = null;
     if (_player != null) {
       _player!.stop();
     }
@@ -570,6 +597,8 @@ class LiveController extends GetxController {
     // ===== 配置变化时，清空当前频道并停止播放 =====
     if (configChanged || forceLoading) {
       _currentConfigKey = targetConfigKey;
+      _playSeq++;
+      _startupPlaySeq = null;
       currentChannel.value = null;
       _player?.stop();
       isPlaying.value = false;
@@ -652,14 +681,25 @@ class LiveController extends GetxController {
       channels.assignAll(parsed);
       _updateGroups();
 
-      // 关键：Dio 返回后重新读取当前频道 URL，而不是用请求前记录的值
-      final currentUrl = currentChannel.value?.url;
-      if (currentUrl == null) return;
+      // 静默刷新不是换源：频道仍在时保留当前线路。
+      final current = currentChannel.value;
+      if (current == null) return;
+      final found = LiveChannelState.restoreAfterRefresh(current, parsed);
+      if (found != null) {
+        final shouldRestart = LiveChannelState.shouldRestartAfterRefresh(
+          current,
+          found,
+          wasPlaying: wasPlaying,
+          userPaused: userPaused.value,
+        );
+        currentChannel.value = found;
+        currentChannel.refresh();
 
-      final found = parsed.where((ch) => ch.url == currentUrl).toList();
-      if (found.isNotEmpty) {
-        // 用新列表里的同 URL 对象替换，保持引用一致
-        currentChannel.value = found.first;
+        if (shouldRestart) {
+          final seq = ++_playSeq;
+          unawaited(_playChannelInternal(found, seq: seq));
+          return;
+        }
 
         // 如果之前在播放且现在没在播，恢复播放
         if (wasPlaying && !isPlaying.value && !userPaused.value) {
@@ -764,6 +804,8 @@ class LiveController extends GetxController {
   Future<void> refreshChannels({bool showLoading = true}) async {
     // ===== 配置切换或手动刷新时，立即清除播放状态 =====
     if (showLoading) {
+      _playSeq++;
+      _startupPlaySeq = null;
       _player?.stop();
       currentChannel.value = null;
       isPlaying.value = false;
@@ -778,32 +820,53 @@ class LiveController extends GetxController {
 
   void playChannel(LiveChannel channel) {
     if (!_isPlayerInitialized) _initPlayer();
-    if (_isPlayingChannel) return;
     if (currentChannel.value?.url == channel.url && isPlaying.value) return;
 
     // 作废进行中的静默刷新，避免它返回后覆盖用户的新选择
     _refreshToken++;
 
     userPaused.value = false;
-    _playChannelInternal(channel);
+    final seq = ++_playSeq;
+    unawaited(_playChannelInternal(channel, seq: seq));
     showControls();
   }
 
-  Future<void> _playChannelInternal(LiveChannel channel) async {
+  /// 手动切换当前频道的线路并重新起播。
+  Future<void> selectLine(int index) async {
+    final channel = currentChannel.value;
+    if (channel == null || index < 0 || index >= channel.urls.length) return;
+    if (channel.currentUrlIndex == index && isPlaying.value) return;
+
+    channel.currentUrlIndex = index;
+    currentChannel.refresh();
+    _refreshToken++;
+    userPaused.value = false;
+    final seq = ++_playSeq;
+    await _playChannelInternal(channel, seq: seq);
+    showControls();
+  }
+
+  Future<void> _playChannelInternal(
+    LiveChannel channel, {
+    int? seq,
+  }) async {
     if (!_isPlayerInitialized) _initPlayer();
-    if (_isPlayingChannel) return;
+    if (channel.urls.isEmpty) return;
+    final playSeq = seq ?? ++_playSeq;
 
     // 作废进行中的静默刷新
     _refreshToken++;
 
-    _isPlayingChannel = true;
     currentChannel.value = channel;
+    currentChannel.refresh();
 
     // ===== 切换频道时重新调度 EPG 边界定时器（不重新加载 EPG） =====
     _scheduleEpgBoundaryTimer();
+    _startupPlaySeq = playSeq;
 
     try {
       await _player!.stop();
+      if (playSeq != _playSeq) return;
 
       final config = currentConfig.value;
       final httpHeaders = <String, String>{};
@@ -823,22 +886,77 @@ class LiveController extends GetxController {
         extras['autosync'] = autosync;
       }
 
-      await _player!.open(
+      final started = await _startupRunner.run(
+        channel,
+        headers: httpHeaders,
+        isActive: () => playSeq == _playSeq,
+        open: (resolution) => _openLiveResolution(
+          resolution,
+          extras: extras,
+          playSeq: playSeq,
+        ),
+      );
+      if (playSeq != _playSeq) return;
+      currentChannel.refresh();
+      if (!started) {
+        SmartDialog.showToast('该频道不可用');
+        return;
+      }
+      userPaused.value = false;
+    } catch (e) {
+      if (playSeq == _playSeq) {
+        SmartDialog.showToast('播放失败: $e');
+      }
+    } finally {
+      if (_startupPlaySeq == playSeq) {
+        _startupPlaySeq = null;
+      }
+    }
+  }
+
+  Future<bool> _openLiveResolution(
+    LiveLineResolution resolution, {
+    required Map<String, String> extras,
+    required int playSeq,
+  }) async {
+    final player = _player!;
+    final monitor = LiveStartupMonitor(
+      playing: player.stream.playing,
+      errors: player.stream.error,
+      onStarted: () {
+        if (_startupPlaySeq == playSeq) {
+          _startupPlaySeq = null;
+        }
+      },
+    );
+    try {
+      await player.open(
         Media(
-          channel.url,
-          httpHeaders: httpHeaders,
+          resolution.url,
+          httpHeaders: resolution.headers,
           extras: extras,
         ),
         play: false,
       );
+      if (playSeq != _playSeq) return false;
 
       await Future.delayed(const Duration(milliseconds: 500));
-      _player!.play();
-      userPaused.value = false;
-    } catch (e) {
-      SmartDialog.showToast('播放失败: $e');
+      if (playSeq != _playSeq) return false;
+
+      final earlyResult = monitor.result;
+      if (earlyResult != null) return earlyResult;
+
+      await player.play();
+      if (playSeq != _playSeq) return false;
+      return await monitor.wait(
+            _startupTimeout,
+            isActive: () => playSeq == _playSeq,
+          ) &&
+          playSeq == _playSeq;
+    } catch (_) {
+      return false;
     } finally {
-      _isPlayingChannel = false;
+      monitor.dispose();
     }
   }
 

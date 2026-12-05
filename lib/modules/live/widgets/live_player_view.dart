@@ -10,6 +10,7 @@ import 'package:yuanying/modules/live/controllers/live_controller.dart';
 import 'package:yuanying/utils/platform_utils.dart';
 import 'package:yuanying/plugin/pl_player/models/video_fit_type.dart';
 import 'package:yuanying/plugin/pl_player/widgets/common_btn.dart';
+import 'package:yuanying/modules/live/widgets/live_line_selector.dart';
 
 /// 手势类型
 enum _GestureType {
@@ -472,6 +473,16 @@ class _LivePlayerViewState extends State<LivePlayerView> {
             overflow: TextOverflow.ellipsis,
           ),
         )),
+
+        Obx(() {
+          final channel = ctrl.currentChannel.value;
+          if (channel == null) return const SizedBox.shrink();
+          return LiveLineButton(
+            channel: channel,
+            onDark: true,
+            onSelected: ctrl.selectLine,
+          );
+        }),
 
         // 画面比例下拉菜单
         //

@@ -446,6 +446,22 @@ abstract final class SettingPref {
       StorageManager.setSetting(SettingBoxKey.danmakuAutoMatch, v);
 
   // ============================================================
+  // 直播桌面布局
+  // ============================================================
+
+  static double get liveDesktopPlayerRatio {
+    final value =
+        StorageManager.getSetting<double>(
+          SettingBoxKey.liveDesktopPlayerRatio,
+        ) ??
+        0.62;
+    return value.isFinite ? value : 0.62;
+  }
+
+  static set liveDesktopPlayerRatio(double v) =>
+      StorageManager.setSetting(SettingBoxKey.liveDesktopPlayerRatio, v);
+
+  // ============================================================
   // TMDB 配置
   // ============================================================
 

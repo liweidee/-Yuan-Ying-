@@ -1,4 +1,6 @@
 // lib/modules/live/views/live_page.dart
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
@@ -8,7 +10,9 @@ import 'package:yuanying/modules/live/widgets/live_group_list.dart';
 import 'package:yuanying/modules/live/widgets/live_channel_list.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
 import 'package:yuanying/modules/live/widgets/live_channel_info_bar.dart';
-import 'package:yuanying/modules/live/widgets/live_epg_timeline.dart';
+import 'package:yuanying/modules/live/widgets/live_desktop_channel_panel.dart';
+import 'package:yuanying/modules/live/widgets/live_desktop_split_handle.dart';
+import 'package:yuanying/modules/live/utils/live_desktop_layout.dart';
 import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
 import 'package:yuanying/services/silence_keeper.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart'; 
@@ -23,10 +27,12 @@ class LivePage extends StatefulWidget {
 class _LivePageState extends State<LivePage> {
   late final LiveController controller;
   final GlobalKey _playerKey = GlobalKey();
+  double _desktopPlayerRatio = LiveDesktopLayout.defaultPlayerRatio;
 
   @override
   void initState() {
     super.initState();
+    _desktopPlayerRatio = SettingPref.liveDesktopPlayerRatio;
 
     // ===== 主动停止音乐播放，让直播独占音频会话 =====
     _stopMusicForLive();
@@ -72,6 +78,25 @@ class _LivePageState extends State<LivePage> {
   @override
   void dispose() {
     super.dispose();
+  }
+
+  void _updateDesktopPlayerRatio(double ratio, Size size) {
+    final clamped = LiveDesktopLayout.clampRatio(ratio, size);
+    if ((clamped - _desktopPlayerRatio).abs() < 0.0001) return;
+    setState(() => _desktopPlayerRatio = clamped);
+  }
+
+  void _saveDesktopPlayerRatio() {
+    SettingPref.liveDesktopPlayerRatio = _desktopPlayerRatio;
+  }
+
+  void _resetDesktopPlayerRatio(Size size) {
+    final ratio = LiveDesktopLayout.clampRatio(
+      LiveDesktopLayout.defaultPlayerRatio,
+      size,
+    );
+    setState(() => _desktopPlayerRatio = ratio);
+    SettingPref.liveDesktopPlayerRatio = ratio;
   }
 
   @override
@@ -373,19 +398,53 @@ class _LivePageState extends State<LivePage> {
             ],
           ),
         ),
-        // ===== 右侧：视频 + EPG 分层融合 =====
+        // ===== 右侧：16:9 播放器 + 频道节目面板 =====
         Expanded(
-          child: Column(
-            children: [
-              Expanded(
-                child: ColoredBox(
-                  // 兜底：视频未出帧时不留壁纸缝隙
-                  color: Colors.black,
-                  child: playerWidget,
-                ),
-              ),
-              const LiveEpgTimeline(),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final ratio = LiveDesktopLayout.clampRatio(
+                _desktopPlayerRatio,
+                constraints.biggest,
+              );
+              final playerHeight = constraints.maxHeight * ratio;
+              final playerWidth = math.min(
+                constraints.maxWidth,
+                playerHeight * 16 / 9,
+              );
+              return Column(
+                children: [
+                  SizedBox(
+                    height: playerHeight,
+                    child: ColoredBox(
+                      color: sideBarBg,
+                      child: Center(
+                        child: SizedBox(
+                          width: playerWidth,
+                          height: playerHeight,
+                          child: playerWidget,
+                        ),
+                      ),
+                    ),
+                  ),
+                  LiveDesktopSplitHandle(
+                    onDragDelta: (delta) => _updateDesktopPlayerRatio(
+                      ratio + delta / constraints.maxHeight,
+                      constraints.biggest,
+                    ),
+                    onDragEnd: _saveDesktopPlayerRatio,
+                    onReset: () => _resetDesktopPlayerRatio(
+                      constraints.biggest,
+                    ),
+                  ),
+                  Expanded(
+                    child: ColoredBox(
+                      color: sideBarBg,
+                      child: const LiveDesktopChannelPanel(),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ],

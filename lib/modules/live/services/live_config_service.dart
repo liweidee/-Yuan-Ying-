@@ -25,6 +25,19 @@ abstract final class LiveConfigService {
     ];
   }
 
+  static List<LiveConfig> configs() {
+    final raw =
+        StorageManager.getSetting<List<dynamic>>(SettingBoxKey.liveConfigs) ??
+        <dynamic>[];
+    return [
+      for (final item in raw)
+        if (item is Map) LiveConfig.fromJson(Map<String, dynamic>.from(item)),
+    ];
+  }
+
+  static String get currentKey =>
+      StorageManager.getSetting<String>(SettingBoxKey.liveCurrentKey) ?? '';
+
   static Future<LiveConfig> add({
     required String name,
     required String url,
@@ -85,11 +98,13 @@ abstract final class LiveConfigService {
   }
 
   static Future<void> select(String key) async {
-    final controller = _controller();
-    if (!controller.configs.any((item) => item.key == key)) {
+    if (!configs().any((item) => item.key == key)) {
       throw StateError('直播配置不存在：$key');
     }
-    await controller.switchConfig(key);
+    await StorageManager.setSetting(SettingBoxKey.liveCurrentKey, key);
+    if (Get.isRegistered<LiveConfigController>()) {
+      Get.find<LiveConfigController>().loadConfigs();
+    }
   }
 
   static LiveConfigController _controller() {

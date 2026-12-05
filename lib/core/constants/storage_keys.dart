@@ -214,6 +214,7 @@ abstract final class SettingBoxKey {
   // 直播配置
   static const String liveConfigs = 'live_configs';
   static const String liveCurrentKey = 'live_current_key';
+  static const String liveDesktopPlayerRatio = 'live_desktop_player_ratio';
 
   // 小说阅读器设置
   static const String novelFontSize = 'novelFontSize';
