@@ -374,16 +374,17 @@ abstract final class ManualSourceScanner {
     }
   }
 
-  /// 删除
-  /// - HTML 类型：删除同 basename 的 .web.json / .html / .js 文件组
-  /// - 其他类型：删除单文件
-  static Future<void> deleteFile(ManualSourceItem item) async {
-    if (!item.type.isFileBased) return;
+  /// 返回一个源对应的全部本地文件：
+  /// - HTML：同 basename 的 .web.json / .html / .js 文件组
+  /// - 其他类型：单文件
+  static Future<List<File>> filesForItem(ManualSourceItem item) async {
+    if (!item.type.isFileBased || item.path.isEmpty) return const [];
 
     if (item.type == ManualSourceType.html) {
-      final dir = item.path.isEmpty ? null : File(item.path).parent;
-      if (dir == null || !dir.existsSync()) return;
+      final dir = File(item.path).parent;
+      if (!dir.existsSync()) return const [];
       final base = _htmlBaseName(p.basename(item.path)).toLowerCase();
+      final files = <File>[];
       await for (final entity in dir.list(followLinks: false)) {
         if (entity is! File) continue;
         final name = p.basename(entity.path);
@@ -394,16 +395,24 @@ abstract final class ManualSourceScanner {
           continue;
         }
         if (_htmlBaseName(name).toLowerCase() == base) {
-          try {
-            await entity.delete();
-          } catch (_) {}
+          files.add(entity);
         }
       }
-      return;
+      files.sort((a, b) => a.path.compareTo(b.path));
+      return files;
     }
 
-    final f = File(item.path);
-    if (f.existsSync()) await f.delete();
+    final file = File(item.path);
+    return file.existsSync() ? [file] : const [];
+  }
+
+  /// 删除一个源对应的全部本地文件。
+  static Future<void> deleteFile(ManualSourceItem item) async {
+    for (final file in await filesForItem(item)) {
+      try {
+        await file.delete();
+      } catch (_) {}
+    }
   }
 
   static String _htmlBaseName(String fileName) {

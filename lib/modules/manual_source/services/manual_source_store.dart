@@ -76,4 +76,11 @@ abstract final class ManualSourceStore {
     await ensureOpen();
     await _orderBox.put(orderKey, ids);
   }
+
+  static Future<void> appendOrder(String id) async {
+    final order = readOrder();
+    if (order.contains(id)) return;
+    order.add(id);
+    await saveOrder(order);
+  }
 }

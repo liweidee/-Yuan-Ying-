@@ -11,6 +11,7 @@ import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
 import 'package:yuanying/modules/manual_source/models/online_source_draft.dart';
 import 'package:yuanying/modules/manual_source/services/manual_source_scanner.dart';
 import 'package:yuanying/modules/manual_source/services/manual_source_store.dart';
+import 'package:yuanying/modules/manual_source/services/manual_source_trash_service.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 
 /// 手动源的 AI/自动化安全门面。
@@ -254,13 +255,7 @@ abstract final class ManualSourceControlService {
 
   static Future<void> delete(String idOrKey) async {
     final item = await _resolve(idOrKey);
-    if (item.isLocalFile && item.type.isFileBased) {
-      await ManualSourceScanner.deleteFile(item);
-    }
-    await ManualSourceStore.remove(item.id);
-    if (item.type == ManualSourceType.html && item.isLocalFile) {
-      await ManualSourceStore.remove('manual_web_${item.name}');
-    }
+    await ManualSourceTrashService.moveToTrash(item);
     await _refreshControllerIfOpen();
   }
 

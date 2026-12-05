@@ -3,17 +3,24 @@
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
-import '../models/manual_source_import_plan.dart';
-import '../models/manual_source_item.dart';
-import '../models/online_source_draft.dart';
-import '../services/manual_source_scanner.dart';
-import '../services/manual_source_store.dart';
+import 'package:yuanying/modules/manual_source/models/manual_source_import_plan.dart';
+import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
+import 'package:yuanying/modules/manual_source/models/manual_source_trash_entry.dart';
+import 'package:yuanying/modules/manual_source/models/online_source_draft.dart';
+import 'package:yuanying/modules/manual_source/services/manual_source_scanner.dart';
+import 'package:yuanying/modules/manual_source/services/manual_source_store.dart';
+import 'package:yuanying/modules/manual_source/services/manual_source_trash_service.dart';
 
 class ManualSourceController extends GetxController {
   final RxList<ManualSourceItem> all = <ManualSourceItem>[].obs;
   final RxBool loading = false.obs;
   final RxBool uploading = false.obs;
   final RxString search = ''.obs;
+  final RxInt trashCount = 0.obs;
+  final RxBool trashLoading = false.obs;
+  final Rx<ManualSourceType?> activeTrashType = Rx<ManualSourceType?>(null);
+  final RxList<ManualSourceTrashEntry> trashEntries =
+      <ManualSourceTrashEntry>[].obs;
 
   final Rx<ManualSourceType?> filterType = Rx<ManualSourceType?>(null);
 
@@ -26,10 +33,12 @@ class ManualSourceController extends GetxController {
     refresh();
   }
 
+  @override
   Future<void> refresh() async {
     loading.value = true;
     try {
       all.assignAll(await ManualSourceScanner.scanAll());
+      trashCount.value = await ManualSourceTrashService.count();
       selectedIds.removeWhere((id) => !all.any((e) => e.id == id));
     } catch (e) {
       SmartDialog.showToast('扫描失败: $e');
@@ -214,18 +223,28 @@ class ManualSourceController extends GetxController {
     await refresh();
   }
 
-  // ===== 删除 =====
+  // ===== 回收站 =====
+  Future<void> loadTrash({ManualSourceType? type}) async {
+    trashLoading.value = true;
+    activeTrashType.value = type;
+    try {
+      trashEntries.assignAll(await ManualSourceTrashService.list(type: type));
+      trashCount.value = await ManualSourceTrashService.count();
+    } catch (e) {
+      SmartDialog.showToast('读取回收站失败: $e');
+    } finally {
+      trashLoading.value = false;
+    }
+  }
+
   Future<void> deleteItem(ManualSourceItem item) async {
-    if (item.isLocalFile && item.type.isFileBased) {
-      await ManualSourceScanner.deleteFile(item);
+    try {
+      await ManualSourceTrashService.moveToTrash(item);
+      await refresh();
+      SmartDialog.showToast('已将 ${item.name} 移入回收站');
+    } catch (e) {
+      SmartDialog.showToast('删除失败: $e');
     }
-    await ManualSourceStore.remove(item.id);
-    // 兼容清理旧 id
-    if (item.isLocalFile && item.type == ManualSourceType.html) {
-      await ManualSourceStore.remove('manual_web_${item.name}');
-    }
-    await refresh();
-    SmartDialog.showToast('已删除 ${item.name}');
   }
 
   Future<void> deleteSelected() async {
@@ -241,20 +260,53 @@ class ManualSourceController extends GetxController {
       }
       if (item == null) continue;
       try {
-        if (item.isLocalFile && item.type.isFileBased) {
-          await ManualSourceScanner.deleteFile(item);
-        }
-        await ManualSourceStore.remove(item.id);
-        if (item.isLocalFile && item.type == ManualSourceType.html) {
-          await ManualSourceStore.remove('manual_web_${item.name}');
-        }
+        await ManualSourceTrashService.moveToTrash(item);
         ok++;
-      } catch (_) {}
+      } catch (e) {
+        SmartDialog.showToast('${item.name} 删除失败: $e');
+      }
     }
     selectedIds.clear();
     selectionMode.value = false;
     await refresh();
-    SmartDialog.showToast('已删除 $ok 个源');
+    SmartDialog.showToast('已将 $ok 个源移入回收站');
+  }
+
+  Future<bool> restoreTrashEntry(ManualSourceTrashEntry entry) async {
+    try {
+      await ManualSourceTrashService.restore(entry);
+      await refresh();
+      await loadTrash(type: activeTrashType.value);
+      SmartDialog.showToast('已恢复 ${entry.name}');
+      return true;
+    } catch (e) {
+      SmartDialog.showToast('恢复失败: $e');
+      return false;
+    }
+  }
+
+  Future<bool> purgeTrashEntry(ManualSourceTrashEntry entry) async {
+    try {
+      await ManualSourceTrashService.purge(entry);
+      await loadTrash(type: activeTrashType.value);
+      SmartDialog.showToast('已彻底删除 ${entry.name}');
+      return true;
+    } catch (e) {
+      SmartDialog.showToast('彻底删除失败: $e');
+      return false;
+    }
+  }
+
+  Future<void> emptyTrash() async {
+    try {
+      final removed = await ManualSourceTrashService.empty(
+        type: activeTrashType.value,
+      );
+      await loadTrash(type: activeTrashType.value);
+      SmartDialog.showToast('已清空回收站（$removed 项）');
+    } catch (e) {
+      SmartDialog.showToast('清空回收站失败: $e');
+    }
   }
 
   Future<void> batchDisable(bool disabled) async {

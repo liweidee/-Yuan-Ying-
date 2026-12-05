@@ -6,15 +6,20 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
-import '../models/py_local_source.dart';
-import '../services/py_source_meta_store.dart';
-import '../services/py_source_scanner.dart';
+import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
+import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
+import 'package:yuanying/modules/manual_source/services/manual_source_trash_service.dart';
+import 'package:yuanying/modules/py_source/models/py_local_source.dart';
+import 'package:yuanying/modules/py_source/services/py_source_meta_store.dart';
+import 'package:yuanying/modules/py_source/services/py_source_scanner.dart';
+import 'package:yuanying/t4/services/source_manager.dart';
 
 class PySourceController extends GetxController {
   final RxList<PyLocalSource> sources = <PyLocalSource>[].obs;
   final RxBool loading = false.obs;
   final RxBool uploading = false.obs;
   final RxString search = ''.obs;
+  final RxInt trashCount = 0.obs;
 
   final RxBool selectionMode = false.obs;
   final RxSet<String> selectedNames = <String>{}.obs;
@@ -25,12 +30,16 @@ class PySourceController extends GetxController {
     refresh();
   }
 
+  @override
   Future<void> refresh() async {
     loading.value = true;
     try {
       await PySourceMetaStore.ensureOpen();
       final metas = PySourceMetaStore.readAll();
       sources.assignAll(await PySourceScanner.scan(metaMap: metas));
+      trashCount.value = await ManualSourceTrashService.count(
+        type: ManualSourceType.py,
+      );
       selectedNames.removeWhere(
         (n) => !sources.any((s) => s.name == n),
       );
@@ -77,10 +86,9 @@ class PySourceController extends GetxController {
 
   Future<void> deleteSource(PyLocalSource s) async {
     try {
-      await PySourceScanner.delete(s.path);
-      await PySourceMetaStore.remove(s.siteKey);
-      await refresh();
-      SmartDialog.showToast('已删除 ${s.name}.py');
+      await ManualSourceTrashService.moveToTrash(_toManualSource(s));
+      await _refreshAfterTrashChange();
+      SmartDialog.showToast('已将 ${s.effectiveName} 移入回收站');
     } catch (e) {
       SmartDialog.showToast('删除失败: $e');
     }
@@ -100,15 +108,43 @@ class PySourceController extends GetxController {
       }
       if (s == null) continue;
       try {
-        await PySourceScanner.delete(s.path);
-        await PySourceMetaStore.remove(s.siteKey);
+        await ManualSourceTrashService.moveToTrash(_toManualSource(s));
         ok++;
-      } catch (_) {}
+      } catch (e) {
+        SmartDialog.showToast('${s.effectiveName} 删除失败: $e');
+      }
     }
     selectedNames.clear();
     selectionMode.value = false;
+    await _refreshAfterTrashChange();
+    SmartDialog.showToast('已将 $ok 个源移入回收站');
+  }
+
+  Future<void> _refreshAfterTrashChange() async {
     await refresh();
-    SmartDialog.showToast('已删除 $ok 个源');
+    if (Get.isRegistered<SourceManager>()) {
+      await Get.find<SourceManager>().reloadManualSites();
+    } else if (Get.isRegistered<ManualSourceController>()) {
+      await Get.find<ManualSourceController>().refresh();
+    }
+  }
+
+  ManualSourceItem _toManualSource(PyLocalSource source) {
+    final sourceKey = 'manual_py_${source.name}';
+    return ManualSourceItem(
+      type: ManualSourceType.py,
+      name: source.name,
+      path: source.path,
+      size: source.size,
+      modified: source.modified,
+      storageId: sourceKey,
+      sourceKey: sourceKey,
+      searchable: source.effectiveSearchable,
+      filterable: source.effectiveFilterable,
+      quickSearch: source.effectiveQuickSearch,
+      ext: source.effectiveExt,
+      customDisplayName: source.effectiveName,
+    );
   }
 
   void toggleSelection(String name) {
@@ -146,7 +182,8 @@ class PySourceController extends GetxController {
     required bool filterable,
   }) async {
     for (final s in targets) {
-      final base = s.meta ??
+      final base =
+          s.meta ??
           PySourceMeta(
             name: s.name,
             title: s.header.title,

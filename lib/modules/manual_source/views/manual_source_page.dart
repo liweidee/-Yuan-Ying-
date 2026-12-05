@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
+import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
 import 'package:yuanying/modules/manual_source/models/manual_source_import_plan.dart';
@@ -69,6 +70,18 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
         style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
       ),
       actions: [
+        Obx(() {
+          final count = _ctrl.trashCount.value;
+          return Badge.count(
+            count: count,
+            isLabelVisible: count > 0,
+            child: IconButton(
+              tooltip: count > 0 ? '回收站 ($count)' : '回收站',
+              icon: const Icon(Icons.delete_outline, size: 22),
+              onPressed: _openTrash,
+            ),
+          );
+        }),
         Obx(
           () => _ctrl.loading.value
               ? const Padding(
@@ -478,7 +491,10 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
                       ),
                       const PopupMenuItem(
                         value: 'delete',
-                        child: Text('删除', style: TextStyle(color: Colors.red)),
+                        child: Text(
+                          '删除（进回收站）',
+                          style: TextStyle(color: Colors.red),
+                        ),
                       ),
                     ],
                   ),
@@ -559,6 +575,15 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
   }
 
   // ===== 添加入口 =====
+  Future<void> _openTrash() async {
+    await Get.toNamed(AppPages.manualSourceTrash);
+    if (!mounted) return;
+    await _ctrl.refresh();
+    if (Get.isRegistered<SourceManager>()) {
+      await Get.find<SourceManager>().reloadManualSites();
+    }
+  }
+
   void _showAddMenu() {
     showModalBottomSheet<void>(
       context: context,
@@ -930,12 +955,14 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
         title: const Text('删除源'),
         content: Text(
           item.online
-              ? '确定删除 ${item.name} 吗？此操作不会删除任何本地文件。'
+              ? '确定删除 ${item.name} 吗？将移入回收站，30 天内可恢复。'
               : item.type == ManualSourceType.html
-              ? '确定删除 ${item.name}（含 .web.json / .html 与配套 .js）吗？'
+              ? '确定删除 ${item.name} 吗？文件组（.web.json / .html 与配套 .js）'
+                    '将移入回收站，30 天内可恢复。'
               : item.type.isFileBased
               ? '确定删除 ${item.name}.${item.type.ext} 吗？'
-              : '确定删除 ${item.name} 吗？',
+                    '源文件将移入回收站，30 天内可恢复。'
+              : '确定删除 ${item.name} 吗？将移入回收站，30 天内可恢复。',
         ),
         actions: [
           TextButton(
@@ -966,7 +993,7 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
         shape: RoundedRectangleBorder(borderRadius: Style.mdRadius),
         backgroundColor: colorScheme.surface,
         title: Text('删除 $n 个源'),
-        content: Text('确定删除所选 $n 个源吗？'),
+        content: Text('确定删除所选 $n 个源吗？将移入回收站，30 天内可恢复。'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),

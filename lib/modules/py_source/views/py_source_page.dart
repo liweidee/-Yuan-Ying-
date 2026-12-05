@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
+import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
+import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
 import 'package:yuanying/modules/py_source/controllers/py_source_controller.dart';
 import 'package:yuanying/modules/py_source/models/py_local_source.dart';
 import 'package:yuanying/modules/py_source/widgets/batch_settings_dialog.dart';
@@ -36,7 +38,9 @@ class _PySourcePageState extends State<PySourcePage> {
     return Obx(() {
       final sel = _ctrl.selectionMode.value;
       return Scaffold(
-        appBar: sel ? _buildSelectionAppBar(colorScheme) : _buildAppBar(colorScheme),
+        appBar: sel
+            ? _buildSelectionAppBar(colorScheme)
+            : _buildAppBar(colorScheme),
         body: Column(
           children: [
             _buildDirBar(colorScheme),
@@ -53,37 +57,57 @@ class _PySourcePageState extends State<PySourcePage> {
   // ===== AppBar（默认） =====
   PreferredSizeWidget _buildAppBar(ColorScheme colorScheme) {
     return AppBar(
-      title: const Text('Python 爬虫源',
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+      title: const Text(
+        'Python 爬虫源',
+        style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+      ),
       centerTitle: false,
       elevation: 0,
       actions: [
-        Obx(() => _ctrl.loading.value
-            ? const Padding(
-                padding: EdgeInsets.all(14),
-                child: SizedBox(
+        Obx(() {
+          final count = _ctrl.trashCount.value;
+          return Badge.count(
+            count: count,
+            isLabelVisible: count > 0,
+            child: IconButton(
+              tooltip: count > 0 ? 'PY 源回收站 ($count)' : 'PY 源回收站',
+              icon: const Icon(Icons.delete_outline, size: 22),
+              onPressed: _openTrash,
+            ),
+          );
+        }),
+        Obx(
+          () => _ctrl.loading.value
+              ? const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2)),
-              )
-            : IconButton(
-                tooltip: '刷新',
-                icon: const Icon(Icons.refresh, size: 22),
-                onPressed: _ctrl.refresh,
-              )),
-        Obx(() => _ctrl.uploading.value
-            ? const Padding(
-                padding: EdgeInsets.all(14),
-                child: SizedBox(
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : IconButton(
+                  tooltip: '刷新',
+                  icon: const Icon(Icons.refresh, size: 22),
+                  onPressed: _ctrl.refresh,
+                ),
+        ),
+        Obx(
+          () => _ctrl.uploading.value
+              ? const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2)),
-              )
-            : IconButton(
-                tooltip: '上传 py 文件',
-                icon: const Icon(Icons.file_upload_outlined, size: 22),
-                onPressed: _ctrl.pickAndUpload,
-              )),
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                )
+              : IconButton(
+                  tooltip: '上传 py 文件',
+                  icon: const Icon(Icons.file_upload_outlined, size: 22),
+                  onPressed: _ctrl.pickAndUpload,
+                ),
+        ),
         IconButton(
           tooltip: '多选',
           icon: const Icon(Icons.checklist, size: 22),
@@ -105,8 +129,10 @@ class _PySourcePageState extends State<PySourcePage> {
         icon: const Icon(Icons.arrow_back),
         onPressed: _ctrl.exitSelection,
       ),
-      title: Text('已选 $n 项',
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+      title: Text(
+        '已选 $n 项',
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+      ),
       centerTitle: false,
       elevation: 0,
       actions: [
@@ -151,8 +177,10 @@ class _PySourcePageState extends State<PySourcePage> {
           hintText: '搜索本地源名称 / key',
           prefixIcon: const Icon(Icons.search, size: 18),
           border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
-          contentPadding:
-              const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 12,
+            vertical: 10,
+          ),
         ),
         onChanged: (v) => _ctrl.search.value = v,
       ),
@@ -167,14 +195,19 @@ class _PySourcePageState extends State<PySourcePage> {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
         child: Row(
           children: [
-            Text('本地源 (sdcard)',
-                style: TextStyle(fontSize: 12, color: colorScheme.outline)),
+            Text(
+              '本地源 (sdcard)',
+              style: TextStyle(fontSize: 12, color: colorScheme.outline),
+            ),
             const SizedBox(width: 8),
-            Text('$count 个',
-                style: TextStyle(
-                    fontSize: 12,
-                    color: colorScheme.outline,
-                    fontWeight: FontWeight.w600)),
+            Text(
+              '$count 个',
+              style: TextStyle(
+                fontSize: 12,
+                color: colorScheme.outline,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
         ),
       );
@@ -193,15 +226,18 @@ class _PySourcePageState extends State<PySourcePage> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.description_outlined,
-                  size: 64, color: colorScheme.outline),
+              Icon(
+                Icons.description_outlined,
+                size: 64,
+                color: colorScheme.outline,
+              ),
               const SizedBox(height: 16),
-              Text('暂无 .py 文件',
-                  style: TextStyle(color: colorScheme.outline)),
+              Text('暂无 .py 文件', style: TextStyle(color: colorScheme.outline)),
               const SizedBox(height: 8),
-              Text('点击右上角上传按钮添加',
-                  style:
-                      TextStyle(fontSize: 12, color: colorScheme.outline)),
+              Text(
+                '点击右上角上传按钮添加',
+                style: TextStyle(fontSize: 12, color: colorScheme.outline),
+              ),
             ],
           ),
         );
@@ -269,31 +305,45 @@ class _PySourcePageState extends State<PySourcePage> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(s.effectiveName,
-                        style: const TextStyle(
-                            fontSize: 15, fontWeight: FontWeight.w600),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
+                    Text(
+                      s.effectiveName,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     const SizedBox(height: 2),
-                    Text(s.tagLine,
-                        style: TextStyle(
-                            fontSize: 11, color: colorScheme.outline),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis),
+                    Text(
+                      s.tagLine,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: colorScheme.outline,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
                   ],
                 ),
               ),
               if (!sel) ...[
                 IconButton(
                   tooltip: '编辑',
-                  icon: Icon(Icons.edit_outlined,
-                      size: 20, color: colorScheme.outline),
+                  icon: Icon(
+                    Icons.edit_outlined,
+                    size: 20,
+                    color: colorScheme.outline,
+                  ),
                   onPressed: () => _onEdit(s),
                 ),
                 IconButton(
                   tooltip: '删除',
-                  icon: Icon(Icons.delete_outline,
-                      size: 20, color: colorScheme.error),
+                  icon: Icon(
+                    Icons.delete_outline,
+                    size: 20,
+                    color: colorScheme.error,
+                  ),
                   onPressed: () => _confirmDelete(s),
                 ),
               ],
@@ -313,8 +363,7 @@ class _PySourcePageState extends State<PySourcePage> {
         decoration: BoxDecoration(
           color: colorScheme.surface,
           border: Border(
-            top: BorderSide(
-                color: colorScheme.outline.withValues(alpha: 0.15)),
+            top: BorderSide(color: colorScheme.outline.withValues(alpha: 0.15)),
           ),
         ),
         child: Row(
@@ -336,10 +385,15 @@ class _PySourcePageState extends State<PySourcePage> {
             Expanded(
               child: TextButton.icon(
                 onPressed: n == 0 ? null : _onDeleteSelected,
-                icon: Icon(Icons.delete_outline,
-                    size: 18, color: colorScheme.error),
-                label: Text('删除($n)',
-                    style: TextStyle(color: colorScheme.error)),
+                icon: Icon(
+                  Icons.delete_outline,
+                  size: 18,
+                  color: colorScheme.error,
+                ),
+                label: Text(
+                  '删除($n)',
+                  style: TextStyle(color: colorScheme.error),
+                ),
               ),
             ),
           ],
@@ -349,6 +403,18 @@ class _PySourcePageState extends State<PySourcePage> {
   }
 
   // ===== 业务动作 =====
+
+  Future<void> _openTrash() async {
+    await Get.toNamed(
+      AppPages.manualSourceTrash,
+      arguments: ManualSourceType.py,
+    );
+    if (!mounted) return;
+    await _ctrl.refresh();
+    if (Get.isRegistered<SourceManager>()) {
+      await Get.find<SourceManager>().reloadManualSites();
+    }
+  }
 
   Future<void> _onTapSource(PyLocalSource s) async {
     final site = {
@@ -386,12 +452,16 @@ class _PySourcePageState extends State<PySourcePage> {
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: Style.mdRadius),
         backgroundColor: colorScheme.surface,
-        title: const Text('删除源文件'),
-        content: Text('确定删除 ${s.name}.py 吗？'),
+        title: const Text('删除 PY 源'),
+        content: Text(
+          '确定删除 ${s.effectiveName} 吗？源文件和元数据将移入回收站，'
+          '30 天内可恢复。',
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(
@@ -437,11 +507,12 @@ class _PySourcePageState extends State<PySourcePage> {
         shape: RoundedRectangleBorder(borderRadius: Style.mdRadius),
         backgroundColor: colorScheme.surface,
         title: Text('删除 $n 个源'),
-        content: Text('确定删除所选 $n 个 py 文件吗？'),
+        content: Text('确定删除所选 $n 个 PY 源吗？将移入回收站，30 天内可恢复。'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('取消')),
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: FilledButton.styleFrom(

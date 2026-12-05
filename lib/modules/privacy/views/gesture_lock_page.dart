@@ -69,7 +69,7 @@ class _GestureLockPageState extends State<GestureLockPage> {
     return PopScope(
       canPop: false,
       child: Scaffold(
-        backgroundColor: theme.scaffoldBackgroundColor,
+        backgroundColor: colorScheme.surface.withValues(alpha: 1),
         body: SafeArea(
           child: LayoutBuilder(
             builder: (context, constraints) {
