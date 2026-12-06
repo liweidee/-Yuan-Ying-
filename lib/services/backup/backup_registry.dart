@@ -22,12 +22,18 @@ abstract final class BackupRegistry {
       boxName: 'app_settings',
       category: BackupCategory.settings,
       displayName: '应用设置',
-      excludedKeys: <String>{
+      localOnlyKeys: <String>{
         EmbyStorageKeys.downloadList, // 'emby_download_list'
         JellyfinStorageKeys.downloadList, // 'jellyfin_download_list'
         AlistStorageKeys.downloadRecords, // 'alist_download_records'
         SettingBoxKey.localFileScanPaths, // 'local_file_scan_paths'
         SettingBoxKey.downloadPath, // 'downloadPath'（设备专属绝对路径）
+        SettingBoxKey.browserTabs,
+        SettingBoxKey.browserActiveTab,
+        SettingBoxKey.browserDownloads,
+        SettingBoxKey.floatingLogFabPos,
+        SettingBoxKey.floatingLogWinRect,
+        SettingBoxKey.webTabDsUuid,
       },
     ),
     BackupEntry(
@@ -46,9 +52,9 @@ abstract final class BackupRegistry {
       displayName: '沙盒偏好',
     ),
     BackupEntry(
-      boxName: 'web_ds_default',
+      boxName: StorageKeys.webTabDsBox,
       category: BackupCategory.settings,
-      displayName: 'Web Tab 默认值',
+      displayName: 'Web Tab 持久化',
     ),
 
     // ============================================================
@@ -127,6 +133,7 @@ abstract final class BackupRegistry {
       boxName: WebHomeStore.settingsBoxName,
       category: BackupCategory.sources,
       displayName: 'WebHome 扩展开关',
+      localOnlyKeys: <String>{WebHomeStore.extensionLogsKey},
     ),
     BackupEntry(
       boxName: 'py_source_meta',

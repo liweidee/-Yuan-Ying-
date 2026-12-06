@@ -41,8 +41,15 @@ class FnosServerConfigPage extends StatelessWidget {
           itemBuilder: (context, index) {
             final server = controller.servers[index];
             final hasToken = controller.getToken(server.id) != null;
+            final authExpired = controller.isAuthExpired(server.id);
             return _buildServerCard(
-                context, theme, controller, server, hasToken);
+              context,
+              theme,
+              controller,
+              server,
+              hasToken,
+              authExpired,
+            );
           },
         );
       }),
@@ -83,6 +90,7 @@ class FnosServerConfigPage extends StatelessWidget {
     FnosServerController controller,
     FnosServer server,
     bool hasToken,
+    bool authExpired,
   ) {
     final colorScheme = theme.colorScheme;
     return Card(
@@ -105,16 +113,15 @@ class FnosServerConfigPage extends StatelessWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!hasToken)
+            if (!hasToken || authExpired)
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: colorScheme.errorContainer,
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  '未登录',
+                  authExpired ? '已过期' : '未登录',
                   style: TextStyle(
                     fontSize: 10,
                     color: colorScheme.error,
@@ -127,7 +134,10 @@ class FnosServerConfigPage extends StatelessWidget {
               onSelected: (value) async {
                 if (value == 'login') {
                   final ok = await _showLoginDialog(
-                      context, controller, server.id);
+                    context,
+                    controller,
+                    server.id,
+                  );
                   if (ok && context.mounted) {
                     SmartDialog.showToast('登录成功');
                   }
@@ -136,8 +146,7 @@ class FnosServerConfigPage extends StatelessWidget {
                     context: context,
                     builder: (ctx) => AlertDialog(
                       title: const Text('删除服务器'),
-                      content: Text(
-                          '确认删除 "${server.name}" 吗？此操作不会影响服务器本身。'),
+                      content: Text('确认删除 "${server.name}" 吗？此操作不会影响服务器本身。'),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(ctx, false),
@@ -145,8 +154,10 @@ class FnosServerConfigPage extends StatelessWidget {
                         ),
                         TextButton(
                           onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('删除',
-                              style: TextStyle(color: Colors.red)),
+                          child: const Text(
+                            '删除',
+                            style: TextStyle(color: Colors.red),
+                          ),
                         ),
                       ],
                     ),
@@ -161,7 +172,8 @@ class FnosServerConfigPage extends StatelessWidget {
                     builder: (ctx) => AlertDialog(
                       title: const Text('退出登录'),
                       content: Text(
-                          '确认退出 "${server.username ?? server.name}" 的登录吗？'),
+                        '确认退出 "${server.username ?? server.name}" 的登录吗？',
+                      ),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(ctx, false),
@@ -169,8 +181,10 @@ class FnosServerConfigPage extends StatelessWidget {
                         ),
                         TextButton(
                           onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('退出',
-                              style: TextStyle(color: Colors.red)),
+                          child: const Text(
+                            '退出',
+                            style: TextStyle(color: Colors.red),
+                          ),
                         ),
                       ],
                     ),
@@ -182,13 +196,12 @@ class FnosServerConfigPage extends StatelessWidget {
                 }
               },
               itemBuilder: (_) => [
-                if (!hasToken)
+                if (!hasToken || authExpired)
                   const PopupMenuItem(value: 'login', child: Text('登录')),
                 if (hasToken)
                   const PopupMenuItem(
                     value: 'logout',
-                    child:
-                        Text('退出登录', style: TextStyle(color: Colors.orange)),
+                    child: Text('退出登录', style: TextStyle(color: Colors.orange)),
                   ),
                 const PopupMenuItem(
                   value: 'delete',
@@ -203,16 +216,14 @@ class FnosServerConfigPage extends StatelessWidget {
             _showLoginDialog(context, controller, server.id);
             return;
           }
-          Get.toNamed(AppPages.fnosMain,
-              arguments: {'serverId': server.id});
+          Get.toNamed(AppPages.fnosMain, arguments: {'serverId': server.id});
         },
       ),
     );
   }
 
   // ----- 添加对话框 -----
-  void _showAddDialog(
-      BuildContext context, FnosServerController controller) {
+  void _showAddDialog(BuildContext context, FnosServerController controller) {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final nameCtrl = TextEditingController();
@@ -263,8 +274,10 @@ class FnosServerConfigPage extends StatelessWidget {
                 children: [
                   TextButton(
                     onPressed: () => Navigator.pop(dialogContext),
-                    child: Text('取消',
-                        style: TextStyle(color: colorScheme.outline)),
+                    child: Text(
+                      '取消',
+                      style: TextStyle(color: colorScheme.outline),
+                    ),
                   ),
                   const SizedBox(width: 12),
                   TextButton(
@@ -315,8 +328,9 @@ class FnosServerConfigPage extends StatelessWidget {
       barrierDismissible: false,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setState) => Dialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           backgroundColor: colorScheme.surface,
           child: Container(
             padding: const EdgeInsets.all(24),
@@ -372,8 +386,10 @@ class FnosServerConfigPage extends StatelessWidget {
                       onPressed: loading
                           ? null
                           : () => Navigator.pop(dialogContext, false),
-                      child: Text('取消',
-                          style: TextStyle(color: colorScheme.outline)),
+                      child: Text(
+                        '取消',
+                        style: TextStyle(color: colorScheme.outline),
+                      ),
                     ),
                     const SizedBox(width: 12),
                     ElevatedButton(
@@ -416,8 +432,7 @@ class FnosServerConfigPage extends StatelessWidget {
                           ? const SizedBox(
                               width: 16,
                               height: 16,
-                              child:
-                                  CircularProgressIndicator(strokeWidth: 2),
+                              child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : const Text('登录'),
                     ),

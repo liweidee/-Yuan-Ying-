@@ -36,6 +36,7 @@ import 'package:yuanying/plugin/pl_player/models/play_repeat.dart';
 import 'package:yuanying/plugin/pl_player/models/play_status.dart';
 import 'package:yuanying/plugin/pl_player/models/video_fit_type.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
+import 'package:yuanying/plugin/pl_player/utils/battery_state_policy.dart';
 import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart';
 import 'package:yuanying/utils/device_utils.dart';
 import 'package:yuanying/utils/duration_utils.dart';
@@ -129,15 +130,31 @@ class MediaKitEngine implements IPlayerEngine {
   /// 电池图标只在 UI 层 `isFullScreen && PlayerPref.showBatteryLevel`
   /// 为真时展示，因此监听与轮询也只在该条件下运行，避免无谓开销。
   void _syncBatteryListener() {
-    final shouldRun = isFullScreen.value && PlayerPref.batteryPosition != 0;
+    final shouldRun = BatteryStatePolicy.shouldMonitor(
+      isFullScreen: isFullScreen.value,
+      batteryPosition: PlayerPref.batteryPosition,
+    );
     if (shouldRun) {
-      _startBatteryListener();
+      unawaited(_startBatteryListener());
     } else {
       _stopBatteryListener();
     }
   }
 
-  void _startBatteryListener() {
+  @override
+  Future<void> syncBatteryState() async {
+    final shouldRun = BatteryStatePolicy.shouldMonitor(
+      isFullScreen: isFullScreen.value,
+      batteryPosition: PlayerPref.batteryPosition,
+    );
+    if (shouldRun) {
+      await _startBatteryListener();
+    } else {
+      _stopBatteryListener();
+    }
+  }
+
+  Future<void> _startBatteryListener() async {
     // 幂等：已在运行时直接复用，避免重复订阅造成泄漏
     if (_batterySubscription == null) {
       _batterySubscription = _battery.onBatteryStateChanged.listen((_) {
@@ -145,7 +162,14 @@ class MediaKitEngine implements IPlayerEngine {
       });
     }
     // 立即刷新一次，避免等待 30s 才显示
-    _updateBatteryLevel();
+    await _updateBatteryLevel();
+    if (!BatteryStatePolicy.shouldMonitor(
+      isFullScreen: isFullScreen.value,
+      batteryPosition: PlayerPref.batteryPosition,
+    )) {
+      _stopBatteryListener();
+      return;
+    }
 
     // battery_plus 的 onBatteryStateChanged 不随电量百分比变化触发，
     // 必须定时轮询，否则电量数字永远停在首次读取值

@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'dart:convert';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
@@ -23,7 +22,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
   late final String itemGuid;
   late final String? _initialEpisodeGuid;
   late final FnosDetailController ctrl;
-  final FnosApiService api = FnosApiService();
+  FnosApiService get api => ctrl.serverController.apiService;
 
   final ScrollController _scrollController = ScrollController();
   double _appBarCollapse = 0;
@@ -71,8 +70,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
     final collapseDistance =
         _appBarExpandedHeight - kToolbarHeight - topPadding;
     if (collapseDistance <= 0) return;
-    final t =
-        (_scrollController.offset / collapseDistance).clamp(0.0, 1.0);
+    final t = (_scrollController.offset / collapseDistance).clamp(0.0, 1.0);
     if ((t - _appBarCollapse).abs() > 0.015) {
       setState(() => _appBarCollapse = t);
     }
@@ -145,7 +143,10 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
         final liveName = detailInfo?.title ?? channel.fileName;
         final posterUrl = detailInfo?.poster?.isNotEmpty == true
             ? FnosApiService.imageUrl(
-                server.baseUrl, detailInfo!.poster!, width: 600)
+                server.baseUrl,
+                detailInfo!.poster!,
+                width: 600,
+              )
             : '';
 
         debugPrint('=== 直播频道 ===');
@@ -215,10 +216,9 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
         // 云盘：直连 CDN
         int pickIdx = -1;
         for (var i = 0; i < stream.directLinkQualities.length; i++) {
-          if (stream.directLinkQualities[i]
-              .url
-              .toLowerCase()
-              .contains('.m3u8')) {
+          if (stream.directLinkQualities[i].url.toLowerCase().contains(
+                '.m3u8',
+              )) {
             pickIdx = i;
             break;
           }
@@ -382,18 +382,21 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
           return const Center(child: Text('无详情数据'));
         }
 
-        final server =
-            Get.find<FnosServerController>().currentServer!;
-        final token =
-            Get.find<FnosServerController>().getToken(server.id);
+        final server = Get.find<FnosServerController>().currentServer!;
+        final token = Get.find<FnosServerController>().getToken(server.id);
         final headers = api.imageHeaders(token: token);
-        
+
         return CustomScrollView(
           controller: _scrollController,
           slivers: [
             _buildSliverAppBar(detail, server.baseUrl, headers, colorScheme),
             SliverToBoxAdapter(
-              child: _buildNarrowBody(detail, server.baseUrl, headers, colorScheme),
+              child: _buildNarrowBody(
+                detail,
+                server.baseUrl,
+                headers,
+                colorScheme,
+              ),
             ),
             const SliverToBoxAdapter(child: SizedBox(height: 40)),
           ],
@@ -407,11 +410,9 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.error_outline,
-              color: colorScheme.error, size: 48),
+          Icon(Icons.error_outline, color: colorScheme.error, size: 48),
           const SizedBox(height: 16),
-          Text(ctrl.error.value,
-              style: TextStyle(color: colorScheme.error)),
+          Text(ctrl.error.value, style: TextStyle(color: colorScheme.error)),
           const SizedBox(height: 24),
           TextButton(
             onPressed: () {
@@ -419,8 +420,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
               ctrl.isLoading.value = true;
               ctrl.loadDetail();
             },
-            child: Text('重试',
-                style: TextStyle(color: colorScheme.primary)),
+            child: Text('重试', style: TextStyle(color: colorScheme.primary)),
           ),
         ],
       ),
@@ -441,8 +441,8 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
         ? FnosApiService.imageUrl(baseUrl, bgPath, width: 1280)
         : '';
     final logoUrl = detail.logo?.isNotEmpty == true
-      ? FnosApiService.imageUrl(baseUrl, detail.logo!, width: 500)
-      : '';
+        ? FnosApiService.imageUrl(baseUrl, detail.logo!, width: 500)
+        : '';
 
     return SliverAppBar(
       expandedHeight: _appBarExpandedHeight,
@@ -536,8 +536,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
   }) {
     if (logoUrl.isNotEmpty) {
       return ConstrainedBox(
-        constraints:
-            BoxConstraints(maxHeight: maxHeight, maxWidth: maxWidth),
+        constraints: BoxConstraints(maxHeight: maxHeight, maxWidth: maxWidth),
         child: CachedNetworkImage(
           imageUrl: logoUrl,
           httpHeaders: headers,
@@ -601,8 +600,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
               _buildPoster(detail, baseUrl, headers, colorScheme),
               const SizedBox(width: 14),
               Expanded(
-                child: _buildHeroInfoCard(detail, colorScheme,
-                    compact: true),
+                child: _buildHeroInfoCard(detail, colorScheme, compact: true),
               ),
             ],
           ),
@@ -620,8 +618,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // 简介（剧集在信息卡里已经隐藏，这里展开）
-              if (detail.overview != null &&
-                  detail.overview!.isNotEmpty)
+              if (detail.overview != null && detail.overview!.isNotEmpty)
                 _buildOverview(detail.overview!, colorScheme),
               _buildSeasonSelector(colorScheme),
               _buildEpisodeHeader(colorScheme),
@@ -634,8 +631,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
             // 非剧集：简介 & 演员
             return Column(
               children: [
-                if (detail.overview != null &&
-                    detail.overview!.isNotEmpty)
+                if (detail.overview != null && detail.overview!.isNotEmpty)
                   _buildOverview(detail.overview!, colorScheme),
                 _buildActorsSection(baseUrl, headers, colorScheme),
               ],
@@ -666,8 +662,14 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _buildPoster(detail, baseUrl, headers, colorScheme,
-                    width: 200, height: 286),
+                _buildPoster(
+                  detail,
+                  baseUrl,
+                  headers,
+                  colorScheme,
+                  width: 200,
+                  height: 286,
+                ),
                 const SizedBox(height: 16),
                 _buildHeroActions(colorScheme),
                 Obx(() {
@@ -744,14 +746,12 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                   Container(color: colorScheme.surfaceVariant),
               errorWidget: (_, __, ___) => Container(
                 color: colorScheme.surfaceVariant,
-                child: Icon(Icons.movie,
-                    color: colorScheme.outline, size: 32),
+                child: Icon(Icons.movie, color: colorScheme.outline, size: 32),
               ),
             )
           : Container(
               color: colorScheme.surfaceVariant,
-              child: Icon(Icons.movie,
-                  color: colorScheme.outline, size: 32),
+              child: Icon(Icons.movie, color: colorScheme.outline, size: 32),
             ),
     );
   }
@@ -817,8 +817,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
 
   Widget _buildMetaWrap(FnosItemInfo detail, ColorScheme colorScheme) {
     final parts = <String>[];
-    final year =
-        (detail.airDate ?? detail.releaseDate ?? '').split('-').first;
+    final year = (detail.airDate ?? detail.releaseDate ?? '').split('-').first;
     if (year.isNotEmpty) parts.add(year);
     if (detail.voteAverage != null && detail.voteAverage!.isNotEmpty) {
       parts.add('⭐ ${detail.voteAverage}');
@@ -841,21 +840,22 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
       spacing: 6,
       runSpacing: 4,
       children: parts
-          .map((p) => Container(
-                padding: const EdgeInsets.symmetric(
-                    horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: colorScheme.surfaceVariant.withOpacity(0.5),
-                  borderRadius: BorderRadius.circular(4),
+          .map(
+            (p) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: colorScheme.surfaceVariant.withOpacity(0.5),
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                p,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: colorScheme.onSurfaceVariant,
                 ),
-                child: Text(
-                  p,
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ))
+              ),
+            ),
+          )
           .toList(),
     );
   }
@@ -884,7 +884,9 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                     backgroundColor: colorScheme.primary,
                     foregroundColor: colorScheme.onPrimary,
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 4),
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
                     minimumSize: const Size(0, 52),
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     shape: RoundedRectangleBorder(
@@ -1024,8 +1026,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                 value: ctrl.watchProgress,
                 minHeight: 5,
                 backgroundColor: colorScheme.surfaceVariant,
-                valueColor:
-                    AlwaysStoppedAnimation(colorScheme.primary),
+                valueColor: AlwaysStoppedAnimation(colorScheme.primary),
               ),
             ),
           ],
@@ -1067,14 +1068,13 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
           ),
           if (needsExpand)
             GestureDetector(
-              onTap: () => setState(
-                  () => _overviewExpanded = !_overviewExpanded),
+              onTap: () =>
+                  setState(() => _overviewExpanded = !_overviewExpanded),
               child: Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
                   _overviewExpanded ? '收起' : '展开全部',
-                  style: TextStyle(
-                      fontSize: 13, color: colorScheme.primary),
+                  style: TextStyle(fontSize: 13, color: colorScheme.primary),
                 ),
               ),
             ),
@@ -1111,18 +1111,15 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                     color: active
                         ? colorScheme.onPrimary
                         : colorScheme.onSurfaceVariant,
-                    fontWeight:
-                        active ? FontWeight.w600 : FontWeight.normal,
+                    fontWeight: active ? FontWeight.w600 : FontWeight.normal,
                   ),
                 ),
                 selected: active,
                 selectedColor: colorScheme.primary,
-                backgroundColor:
-                    colorScheme.surfaceVariant.withOpacity(0.5),
+                backgroundColor: colorScheme.surfaceVariant.withOpacity(0.5),
                 side: BorderSide(
-                  color: active
-                      ? colorScheme.primary
-                      : colorScheme.surfaceVariant,
+                  color:
+                      active ? colorScheme.primary : colorScheme.surfaceVariant,
                 ),
                 showCheckmark: false,
                 onSelected: (_) => ctrl.selectSeason(i),
@@ -1222,8 +1219,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
     });
   }
 
-  Widget _viewModeBtn(
-      int mode, IconData icon, ColorScheme colorScheme) {
+  Widget _viewModeBtn(int mode, IconData icon, ColorScheme colorScheme) {
     return Obx(() {
       final active = ctrl.episodeViewMode.value == mode;
       return Tooltip(
@@ -1243,9 +1239,8 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
             child: Icon(
               icon,
               size: 18,
-              color: active
-                  ? colorScheme.primary
-                  : colorScheme.onSurfaceVariant,
+              color:
+                  active ? colorScheme.primary : colorScheme.onSurfaceVariant,
             ),
           ),
         ),
@@ -1310,17 +1305,15 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
           final thumbUrl = thumbPath.isNotEmpty
               ? FnosApiService.imageUrl(baseUrl, thumbPath, width: 200)
               : '';
-          final progress = ep.duration > 0
-              ? (ep.ts / ep.duration).clamp(0.0, 1.0)
-              : 0.0;
+          final progress =
+              ep.duration > 0 ? (ep.ts / ep.duration).clamp(0.0, 1.0) : 0.0;
           final isInitial = ep.guid == _initialEpisodeGuid;
           final isContinue = cont?.guid == ep.guid;
           final isWatched = ep.watched > 0;
           final epNum = ep.episodeNumber > 0 ? ep.episodeNumber : i + 1;
 
           return Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 5),
             child: Material(
               color: isContinue
                   ? colorScheme.primary.withOpacity(0.1)
@@ -1350,13 +1343,11 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                                     imageUrl: thumbUrl,
                                     httpHeaders: headers,
                                     fit: BoxFit.cover,
-                                    errorWidget: (_, __, ___) =>
-                                        Center(
+                                    errorWidget: (_, __, ___) => Center(
                                       child: Text(
                                         '$epNum',
                                         style: TextStyle(
-                                          color: colorScheme
-                                              .onSurfaceVariant,
+                                          color: colorScheme.onSurfaceVariant,
                                           fontSize: 18,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -1367,8 +1358,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                                     child: Text(
                                       '$epNum',
                                       style: TextStyle(
-                                        color: colorScheme
-                                            .onSurfaceVariant,
+                                        color: colorScheme.onSurfaceVariant,
                                         fontSize: 18,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -1377,8 +1367,9 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                           ),
                           Icon(
                             Icons.play_circle_fill_rounded,
-                            color: Colors.white
-                                .withOpacity(isContinue ? 0.9 : 0.65),
+                            color: Colors.white.withOpacity(
+                              isContinue ? 0.9 : 0.65,
+                            ),
                             size: 30,
                           ),
                           if (progress > 0)
@@ -1391,7 +1382,8 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                                 minHeight: 3,
                                 backgroundColor: Colors.black54,
                                 valueColor: AlwaysStoppedAnimation(
-                                    colorScheme.primary),
+                                  colorScheme.primary,
+                                ),
                               ),
                             ),
                         ],
@@ -1405,7 +1397,9 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                               children: [
                                 Container(
                                   padding: const EdgeInsets.symmetric(
-                                      horizontal: 6, vertical: 2),
+                                    horizontal: 6,
+                                    vertical: 2,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: isContinue
                                         ? colorScheme.primary
@@ -1506,8 +1500,8 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
               : constraints.maxWidth > 600
                   ? 4
                   : 3;
-          final itemW = (constraints.maxWidth - 32 - (crossCount - 1) * 8) /
-              crossCount;
+          final itemW =
+              (constraints.maxWidth - 32 - (crossCount - 1) * 8) / crossCount;
           final itemH = itemW * 9 / 16;
 
           return Padding(
@@ -1517,12 +1511,10 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
               runSpacing: 8,
               children: List.generate(episodes.length, (i) {
                 final ep = episodes[i];
-                final epNum =
-                    ep.episodeNumber > 0 ? ep.episodeNumber : i + 1;
+                final epNum = ep.episodeNumber > 0 ? ep.episodeNumber : i + 1;
                 final posterPath = ep.poster ?? '';
                 final posterUrl = posterPath.isNotEmpty
-                    ? FnosApiService.imageUrl(baseUrl, posterPath,
-                        width: 300)
+                    ? FnosApiService.imageUrl(baseUrl, posterPath, width: 300)
                     : '';
                 final hasProgress = ep.ts > 0 && ep.duration > 0;
                 final progress = hasProgress ? ep.ts / ep.duration : 0.0;
@@ -1553,8 +1545,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                                       child: Text(
                                         '$epNum',
                                         style: TextStyle(
-                                          color: colorScheme
-                                              .onSurfaceVariant,
+                                          color: colorScheme.onSurfaceVariant,
                                           fontSize: 20,
                                           fontWeight: FontWeight.bold,
                                         ),
@@ -1566,8 +1557,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                                     child: Text(
                                       '$epNum',
                                       style: TextStyle(
-                                        color: colorScheme
-                                            .onSurfaceVariant,
+                                        color: colorScheme.onSurfaceVariant,
                                         fontSize: 20,
                                         fontWeight: FontWeight.bold,
                                       ),
@@ -1576,8 +1566,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                                 Center(
                                   child: Icon(
                                     Icons.play_circle_fill_rounded,
-                                    color:
-                                        Colors.white.withOpacity(0.7),
+                                    color: Colors.white.withOpacity(0.7),
                                     size: 32,
                                   ),
                                 ),
@@ -1586,12 +1575,12 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                                   left: 4,
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 2),
+                                      horizontal: 6,
+                                      vertical: 2,
+                                    ),
                                     decoration: BoxDecoration(
-                                      color:
-                                          Colors.black.withOpacity(0.7),
-                                      borderRadius:
-                                          BorderRadius.circular(4),
+                                      color: Colors.black.withOpacity(0.7),
+                                      borderRadius: BorderRadius.circular(4),
                                     ),
                                     child: Text(
                                       '$epNum',
@@ -1611,9 +1600,9 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                                     child: LinearProgressIndicator(
                                       value: progress.clamp(0.0, 1.0),
                                       backgroundColor: Colors.black54,
-                                      valueColor:
-                                          AlwaysStoppedAnimation(
-                                              colorScheme.primary),
+                                      valueColor: AlwaysStoppedAnimation(
+                                        colorScheme.primary,
+                                      ),
                                       minHeight: 3,
                                     ),
                                   ),
@@ -1658,8 +1647,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                   ? 8
                   : 6;
           final btnSize =
-              (constraints.maxWidth - 32 - (crossCount - 1) * 8) /
-                  crossCount;
+              (constraints.maxWidth - 32 - (crossCount - 1) * 8) / crossCount;
 
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -1668,8 +1656,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
               runSpacing: 8,
               children: List.generate(episodes.length, (i) {
                 final ep = episodes[i];
-                final epNum =
-                    ep.episodeNumber > 0 ? ep.episodeNumber : i + 1;
+                final epNum = ep.episodeNumber > 0 ? ep.episodeNumber : i + 1;
                 final hasProgress = ep.ts > 0 && ep.duration > 0;
                 final isWatched = ep.watched > 0;
 
@@ -1719,11 +1706,11 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                             left: 6,
                             right: 6,
                             child: LinearProgressIndicator(
-                              value:
-                                  (ep.ts / ep.duration).clamp(0.0, 1.0),
+                              value: (ep.ts / ep.duration).clamp(0.0, 1.0),
                               backgroundColor: Colors.white12,
                               valueColor: AlwaysStoppedAnimation(
-                                  colorScheme.primary),
+                                colorScheme.primary,
+                              ),
                               minHeight: 2,
                             ),
                           ),
@@ -1780,8 +1767,7 @@ class _FnosDetailPageState extends State<FnosDetailPage> {
                 final role = p['role']?.toString() ?? '';
                 final profile = p['profile_path']?.toString() ?? '';
                 final imgUrl = profile.isNotEmpty
-                    ? FnosApiService.imageUrl(baseUrl, profile,
-                        width: 200)
+                    ? FnosApiService.imageUrl(baseUrl, profile, width: 200)
                     : '';
                 return Container(
                   width: 80,

@@ -9,7 +9,7 @@ import 'jellyfin_server_controller.dart';
 class JellyfinFavoriteController extends GetxController {
   final JellyfinServerController serverController =
       Get.find<JellyfinServerController>();
-  final JellyfinApiService api = JellyfinApiService();
+  JellyfinApiService get api => serverController.apiService;
 
   final RxList<JellyfinMediaItem> items = <JellyfinMediaItem>[].obs;
   final RxInt totalCount = 0.obs;
@@ -66,8 +66,9 @@ class JellyfinFavoriteController extends GetxController {
       );
 
       final list = (result['Items'] as List?)
-              ?.map((e) =>
-                  JellyfinMediaItem.fromJson(e as Map<String, dynamic>))
+              ?.map(
+                (e) => JellyfinMediaItem.fromJson(e as Map<String, dynamic>),
+              )
               .toList() ??
           [];
       final total = result['TotalRecordCount'] as int? ?? 0;

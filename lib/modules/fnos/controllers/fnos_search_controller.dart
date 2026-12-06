@@ -7,7 +7,7 @@ import 'fnos_server_controller.dart';
 class FnosSearchController extends GetxController {
   final FnosServerController serverController =
       Get.find<FnosServerController>();
-  final FnosApiService api = FnosApiService();
+  FnosApiService get api => serverController.apiService;
 
   /// 6 个分类 Tab（与 FlyNarwhal 对齐）
   static const List<String> tabs = [
@@ -58,7 +58,8 @@ class FnosSearchController extends GetxController {
   }
 
   /// 是否有已搜索（用于区分"初始态"和"无结果"）
-  bool get hasSearched => keyword.value.trim().isNotEmpty &&
+  bool get hasSearched =>
+      keyword.value.trim().isNotEmpty &&
       !isLoading.value &&
       error.value.isEmpty;
 

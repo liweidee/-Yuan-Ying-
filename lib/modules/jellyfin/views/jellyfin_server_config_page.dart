@@ -5,8 +5,6 @@ import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import '../controllers/jellyfin_server_controller.dart';
 import '../models/jellyfin_server_model.dart';
-import '../services/jellyfin_api_service.dart';
-import 'package:yuanying/modules/setting/models/setting_pref.dart';
 
 class JellyfinServerConfigPage extends StatelessWidget {
   const JellyfinServerConfigPage({super.key});
@@ -18,11 +16,13 @@ class JellyfinServerConfigPage extends StatelessWidget {
     }
     final controller = Get.find<JellyfinServerController>();
     final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Jellyfin 服务器', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+        title: const Text(
+          'Jellyfin 服务器',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+        ),
         actions: [
           IconButton(
             onPressed: () => _showAddDialog(context, controller),
@@ -40,16 +40,27 @@ class JellyfinServerConfigPage extends StatelessWidget {
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (context, index) {
             final server = controller.servers[index];
-            final isCurrent = controller.currentServerId.value == server.id;
             final hasToken = controller.getToken(server.id) != null;
-            return _buildServerCard(context, theme, controller, server, hasToken);
+            final authExpired = controller.isAuthExpired(server.id);
+            return _buildServerCard(
+              context,
+              theme,
+              controller,
+              server,
+              hasToken,
+              authExpired,
+            );
           },
         );
       }),
     );
   }
 
-  Widget _buildEmptyState(BuildContext context, ThemeData theme, JellyfinServerController controller) {
+  Widget _buildEmptyState(
+    BuildContext context,
+    ThemeData theme,
+    JellyfinServerController controller,
+  ) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -78,6 +89,7 @@ class JellyfinServerConfigPage extends StatelessWidget {
     JellyfinServerController controller,
     JellyfinServer server,
     bool hasToken,
+    bool authExpired,
   ) {
     return Card(
       color: theme.colorScheme.surface,
@@ -102,7 +114,7 @@ class JellyfinServerConfigPage extends StatelessWidget {
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (!hasToken)
+            if (!hasToken || authExpired)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
@@ -110,8 +122,11 @@ class JellyfinServerConfigPage extends StatelessWidget {
                   borderRadius: BorderRadius.circular(4),
                 ),
                 child: Text(
-                  '未登录',
-                  style: TextStyle(fontSize: 10, color: theme.colorScheme.error),
+                  authExpired ? '已过期' : '未登录',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: theme.colorScheme.error,
+                  ),
                 ),
               ),
             PopupMenuButton<String>(
@@ -119,7 +134,11 @@ class JellyfinServerConfigPage extends StatelessWidget {
               tooltip: '更多菜单',
               onSelected: (value) async {
                 if (value == 'login') {
-                  final logged = await _showLoginDialog(context, controller, server.id);
+                  final logged = await _showLoginDialog(
+                    context,
+                    controller,
+                    server.id,
+                  );
                   if (logged && context.mounted) {
                     SmartDialog.showToast('登录成功');
                   }
@@ -137,7 +156,10 @@ class JellyfinServerConfigPage extends StatelessWidget {
                         ),
                         TextButton(
                           onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('删除', style: TextStyle(color: Colors.red)),
+                          child: const Text(
+                            '删除',
+                            style: TextStyle(color: Colors.red),
+                          ),
                         ),
                       ],
                     ),
@@ -152,7 +174,9 @@ class JellyfinServerConfigPage extends StatelessWidget {
                     context: context,
                     builder: (ctx) => AlertDialog(
                       title: const Text('退出登录'),
-                      content: Text('确认退出 "${server.username ?? server.name}" 的登录吗？下次需要重新登录。'),
+                      content: Text(
+                        '确认退出 "${server.username ?? server.name}" 的登录吗？下次需要重新登录。',
+                      ),
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(ctx, false),
@@ -160,7 +184,10 @@ class JellyfinServerConfigPage extends StatelessWidget {
                         ),
                         TextButton(
                           onPressed: () => Navigator.pop(ctx, true),
-                          child: const Text('退出', style: TextStyle(color: Colors.red)),
+                          child: const Text(
+                            '退出',
+                            style: TextStyle(color: Colors.red),
+                          ),
                         ),
                       ],
                     ),
@@ -172,7 +199,7 @@ class JellyfinServerConfigPage extends StatelessWidget {
                 }
               },
               itemBuilder: (_) => [
-                if (!hasToken)
+                if (!hasToken || authExpired)
                   const PopupMenuItem(value: 'login', child: Text('登录')),
                 // 已登录时显示退出登录
                 if (hasToken)
@@ -193,19 +220,26 @@ class JellyfinServerConfigPage extends StatelessWidget {
             _showLoginDialog(context, controller, server.id);
             return;
           }
-          Get.toNamed(AppPages.jellyfinMain, arguments: {'serverId': server.id});
+          Get.toNamed(
+            AppPages.jellyfinMain,
+            arguments: {'serverId': server.id},
+          );
         },
       ),
     );
   }
 
   // ----- 添加对话框 -----
-  void _showAddDialog(BuildContext context, JellyfinServerController controller) {
+  void _showAddDialog(
+    BuildContext context,
+    JellyfinServerController controller,
+  ) {
     final theme = Theme.of(context);
     final nameCtrl = TextEditingController();
     final urlCtrl = TextEditingController();
 
-    showDialog(  // 使用 showDialog 替代 Get.dialog
+    showDialog(
+      // 使用 showDialog 替代 Get.dialog
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => Dialog(
@@ -218,17 +252,30 @@ class JellyfinServerConfigPage extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('添加 Jellyfin 服务器', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface)),
+              Text(
+                '添加 Jellyfin 服务器',
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: theme.colorScheme.onSurface,
+                ),
+              ),
               const SizedBox(height: 20),
               TextField(
                 controller: nameCtrl,
-                decoration: const InputDecoration(labelText: '名称 *', hintText: '例如：我的NAS'),
+                decoration: const InputDecoration(
+                  labelText: '名称 *',
+                  hintText: '例如：我的NAS',
+                ),
                 style: TextStyle(color: theme.colorScheme.onSurface),
               ),
               const SizedBox(height: 14),
               TextField(
                 controller: urlCtrl,
-                decoration: const InputDecoration(labelText: '地址 *', hintText: 'http://192.168.1.100:8096'),
+                decoration: const InputDecoration(
+                  labelText: '地址 *',
+                  hintText: 'http://192.168.1.100:8096',
+                ),
                 style: TextStyle(color: theme.colorScheme.onSurface),
               ),
               const SizedBox(height: 24),
@@ -237,7 +284,10 @@ class JellyfinServerConfigPage extends StatelessWidget {
                 children: [
                   TextButton(
                     onPressed: () => Navigator.pop(dialogContext),
-                    child: Text('取消', style: TextStyle(color: theme.colorScheme.outline)),
+                    child: Text(
+                      '取消',
+                      style: TextStyle(color: theme.colorScheme.outline),
+                    ),
                   ),
                   const SizedBox(width: 12),
                   TextButton(
@@ -276,93 +326,113 @@ class JellyfinServerConfigPage extends StatelessWidget {
     String serverId,
   ) async {
     final theme = Theme.of(context);
-    final api = JellyfinApiService();
     final userCtrl = TextEditingController();
     final pwdCtrl = TextEditingController();
     bool obscure = true;
     String error = '';
 
-    return await showDialog<bool>(  // 使用 showDialog 替代 Get.dialog
-      context: context,
-      barrierDismissible: false,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setState) => Dialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          backgroundColor: theme.colorScheme.surface,
-          child: Container(
-            padding: const EdgeInsets.all(24),
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('登录 Jellyfin', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: theme.colorScheme.onSurface)),
-                const SizedBox(height: 20),
-                TextField(
-                  controller: userCtrl,
-                  decoration: const InputDecoration(labelText: '用户名'),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: pwdCtrl,
-                  obscureText: obscure,
-                  decoration: InputDecoration(
-                    labelText: '密码',
-                    suffixIcon: IconButton(
-                      icon: Icon(obscure ? Icons.visibility_off : Icons.visibility),
-                      onPressed: () => setState(() => obscure = !obscure),
-                    ),
-                  ),
-                  style: TextStyle(color: theme.colorScheme.onSurface),
-                ),
-                if (error.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  Text(error, style: TextStyle(color: theme.colorScheme.error, fontSize: 13)),
-                ],
-                const SizedBox(height: 24),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+    return await showDialog<bool>(
+          // 使用 showDialog 替代 Get.dialog
+          context: context,
+          barrierDismissible: false,
+          builder: (dialogContext) => StatefulBuilder(
+            builder: (context, setState) => Dialog(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              backgroundColor: theme.colorScheme.surface,
+              child: Container(
+                padding: const EdgeInsets.all(24),
+                constraints: const BoxConstraints(maxWidth: 400),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(dialogContext, false),
-                      child: Text('取消', style: TextStyle(color: theme.colorScheme.outline)),
+                    Text(
+                      '登录 Jellyfin',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                        color: theme.colorScheme.onSurface,
+                      ),
                     ),
-                    const SizedBox(width: 12),
-                    ElevatedButton(
-                      onPressed: () async {
-                        final username = userCtrl.text.trim();
-                        final password = pwdCtrl.text;
-                        if (username.isEmpty || password.isEmpty) {
-                          setState(() => error = '请输入用户名和密码');
-                          return;
-                        }
-                        final server = controller.servers.firstWhere((s) => s.id == serverId);
-                        try {
-                          final result = await api.authenticateByName(
-                            baseUrl: server.baseUrl,
-                            username: username,
-                            password: password,
-                          );
-                          final token = result['AccessToken'] as String;
-                          final userId = (result['User'] as Map<String, dynamic>)['Id'] as String;
-                          final userName = (result['User'] as Map<String, dynamic>)['Name'] as String;
-                          await controller.saveToken(serverId, token);
-                          await controller.updateServerCredentials(serverId, userId, userName);
-                          if (context.mounted) Navigator.pop(dialogContext, true);
-                        } catch (e) {
-                          setState(() => error = '登录失败: $e');
-                        }
-                      },
-                      child: const Text('登录'),
+                    const SizedBox(height: 20),
+                    TextField(
+                      controller: userCtrl,
+                      decoration: const InputDecoration(labelText: '用户名'),
+                      style: TextStyle(color: theme.colorScheme.onSurface),
+                    ),
+                    const SizedBox(height: 14),
+                    TextField(
+                      controller: pwdCtrl,
+                      obscureText: obscure,
+                      decoration: InputDecoration(
+                        labelText: '密码',
+                        suffixIcon: IconButton(
+                          icon: Icon(
+                            obscure ? Icons.visibility_off : Icons.visibility,
+                          ),
+                          onPressed: () => setState(() => obscure = !obscure),
+                        ),
+                      ),
+                      style: TextStyle(color: theme.colorScheme.onSurface),
+                    ),
+                    if (error.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        error,
+                        style: TextStyle(
+                          color: theme.colorScheme.error,
+                          fontSize: 13,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 24),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext, false),
+                          child: Text(
+                            '取消',
+                            style: TextStyle(color: theme.colorScheme.outline),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        ElevatedButton(
+                          onPressed: () async {
+                            final username = userCtrl.text.trim();
+                            final password = pwdCtrl.text;
+                            if (username.isEmpty || password.isEmpty) {
+                              setState(() => error = '请输入用户名和密码');
+                              return;
+                            }
+                            try {
+                              final loggedIn = await controller.login(
+                                serverId: serverId,
+                                username: username,
+                                password: password,
+                              );
+                              if (!loggedIn) {
+                                setState(() => error = '登录失败，请检查账号或密码');
+                                return;
+                              }
+                              if (context.mounted)
+                                Navigator.pop(dialogContext, true);
+                            } catch (e) {
+                              setState(() => error = '登录失败: $e');
+                            }
+                          },
+                          child: const Text('登录'),
+                        ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
-      ),
-    ) == true;
+        ) ==
+        true;
   }
 }

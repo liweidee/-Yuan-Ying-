@@ -31,6 +31,7 @@ import '../player_pref.dart';
 import '../../../utils/feed_back.dart';
 import '../../../utils/platform_utils.dart';
 import 'i_player_engine.dart';
+import 'package:yuanying/plugin/pl_player/utils/battery_state_policy.dart';
 import '../utils/fullscreen.dart';
 
 class VideoPlayerEngine implements IPlayerEngine {
@@ -363,15 +364,31 @@ class VideoPlayerEngine implements IPlayerEngine {
   @override
   Future<void> init() async {
     _isDisposed = false;
-    _initBatteryListener();
+    await syncBatteryState();
   }
 
-  void _initBatteryListener() {
-    _batterySubscription?.cancel();
-    _batterySubscription = _battery.onBatteryStateChanged.listen((_) {
+  @override
+  Future<void> syncBatteryState() async {
+    final shouldRun = BatteryStatePolicy.shouldMonitor(
+      isFullScreen: isFullScreen.value,
+      batteryPosition: PlayerPref.batteryPosition,
+    );
+    if (!shouldRun) {
+      _batterySubscription?.cancel();
+      _batterySubscription = null;
+      return;
+    }
+    _batterySubscription ??= _battery.onBatteryStateChanged.listen((_) {
       _updateBatteryLevel();
     });
-    _updateBatteryLevel();
+    await _updateBatteryLevel();
+    if (!BatteryStatePolicy.shouldMonitor(
+      isFullScreen: isFullScreen.value,
+      batteryPosition: PlayerPref.batteryPosition,
+    )) {
+      _batterySubscription?.cancel();
+      _batterySubscription = null;
+    }
   }
 
   Future<void> _updateBatteryLevel() async {
@@ -671,6 +688,7 @@ class VideoPlayerEngine implements IPlayerEngine {
     }
 
     isFullScreen.value = status;
+    await syncBatteryState();
   }
 
   @override

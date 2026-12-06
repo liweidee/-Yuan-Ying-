@@ -1,10 +1,15 @@
 import 'dart:convert';
 import 'package:dio/dio.dart';
 import 'package:yuanying/http/init.dart';
-import '../models/fnos_media_item.dart';
-import 'fnos_auth_utils.dart';
+import 'package:yuanying/modules/fnos/models/fnos_media_item.dart';
+import 'package:yuanying/modules/fnos/services/fnos_auth_utils.dart';
+import 'package:yuanying/services/remote_media/remote_token_session.dart';
 
 class FnosApiService {
+  FnosApiService({this.onUnauthorized});
+
+  final RemoteTokenRefresher? onUnauthorized;
+
   /// 复用项目全局 Dio（含 HTTP2、代理等设置）
   Dio get _dio => HttpClientFactory.dio;
 
@@ -20,16 +25,14 @@ class FnosApiService {
     final h = <String, String>{
       'Authx': FnosAuthUtils.genAuthx(path, bodyStr, query: query),
       'Accept': 'application/json',
-      'User-Agent':
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
           'AppleWebKit/537.36 (KHTML, like Gecko) '
           'Chrome/143.0.0.0 Safari/537.36',
       // 飞牛服务端靠这两个头识别"新版 web 客户端"，
       // 缺失会导致媒体库列表不完整 / 直播库隐藏
       'x-trim-client': 'web',
       'x-trim-client-version': '616',
-      'Cookie':
-          (cookie != null && cookie.isNotEmpty) ? cookie : 'mode=relay',
+      'Cookie': (cookie != null && cookie.isNotEmpty) ? cookie : 'mode=relay',
     };
     if (!isImage) {
       h['Content-Type'] = 'application/json';
@@ -38,6 +41,38 @@ class FnosApiService {
       h['Authorization'] = token;
     }
     return h;
+  }
+
+  Future<Response<dynamic>> _request({
+    required String baseUrl,
+    required String path,
+    required String token,
+    required String method,
+    Map<String, dynamic>? query,
+    Object? data,
+    String? bodyStr,
+  }) {
+    final requestUrl = '$baseUrl$path';
+    return RemoteTokenSession.request<Response<dynamic>>(
+      token: token,
+      requestUrl: requestUrl,
+      onUnauthorized: onUnauthorized,
+      isUnauthorized: (response) => response.statusCode == 401,
+      send: (activeToken) => _dio.request(
+        requestUrl,
+        data: data,
+        queryParameters: query,
+        options: Options(
+          method: method,
+          headers: _headers(
+            path: path,
+            token: activeToken,
+            bodyStr: bodyStr,
+            query: query,
+          ),
+        ),
+      ),
+    );
   }
 
   // ============================================================
@@ -74,9 +109,11 @@ class FnosApiService {
     required String token,
   }) async {
     const path = '/v/api/v1/user/info';
-    final resp = await _dio.get(
-      '$baseUrl$path',
-      options: Options(headers: _headers(path: path, token: token)),
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'GET',
     );
     return Map<String, dynamic>.from(resp.data as Map);
   }
@@ -89,14 +126,18 @@ class FnosApiService {
     required String token,
   }) async {
     const path = '/v/api/v1/mediadb/list';
-    final resp = await _dio.get(
-      '$baseUrl$path',
-      options: Options(headers: _headers(path: path, token: token)),
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'GET',
     );
     final data = resp.data['data'];
     if (data is! List) return [];
     return data
-        .map((e) => FnosMediaDbItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => FnosMediaDbItem.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
         .toList();
   }
 
@@ -111,7 +152,13 @@ class FnosApiService {
     int pageSize = 40,
     String sortType = 'DESC',
     String sortColumn = 'create_time',
-    List<String> types = const ['Movie', 'TV', 'Directory', 'Video', 'LiveChannel'],
+    List<String> types = const [
+      'Movie',
+      'TV',
+      'Directory',
+      'Video',
+      'LiveChannel',
+    ],
     String? keyword,
   }) async {
     const path = '/v/api/v1/item/list';
@@ -128,20 +175,22 @@ class FnosApiService {
       body['keyword'] = keyword;
     }
     final bodyStr = jsonEncode(body);
-    final resp = await _dio.post(
-      '$baseUrl$path',
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'POST',
       data: body,
-      options: Options(
-        headers: _headers(path: path, token: token, bodyStr: bodyStr),
-      ),
+      bodyStr: bodyStr,
     );
     final data = resp.data['data'];
     if (data is! Map) return [];
     final list = data['list'];
     if (list is! List) return [];
     return list
-        .map((e) =>
-            FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
         .toList();
   }
 
@@ -156,12 +205,13 @@ class FnosApiService {
     const path = '/v/api/v1/play/info';
     final body = <String, dynamic>{'item_guid': itemGuid};
     final bodyStr = jsonEncode(body);
-    final resp = await _dio.post(
-      '$baseUrl$path',
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'POST',
       data: body,
-      options: Options(
-        headers: _headers(path: path, token: token, bodyStr: bodyStr),
-      ),
+      bodyStr: bodyStr,
     );
     if (resp.data['code'] != 0 || resp.data['data'] == null) {
       throw Exception('play/info 失败: ${resp.data['msg']}');
@@ -180,9 +230,11 @@ class FnosApiService {
     required String guid,
   }) async {
     final path = '/v/api/v1/item/$guid';
-    final resp = await _dio.get(
-      '$baseUrl$path',
-      options: Options(headers: _headers(path: path, token: token)),
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'GET',
     );
     return Map<String, dynamic>.from(resp.data as Map);
   }
@@ -198,20 +250,19 @@ class FnosApiService {
     final path = '/v/api/v1/person/list/$itemGuid';
     final body = <String, dynamic>{'page': 1, 'page_size': 200};
     final bodyStr = jsonEncode(body);
-    final resp = await _dio.post(
-      '$baseUrl$path',
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'POST',
       data: body,
-      options: Options(
-        headers: _headers(path: path, token: token, bodyStr: bodyStr),
-      ),
+      bodyStr: bodyStr,
     );
     final data = resp.data['data'];
     if (data is! Map) return [];
     final list = data['list'];
     if (list is! List) return [];
-    return list
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .toList();
+    return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
   }
 
   // ============================================================
@@ -223,15 +274,18 @@ class FnosApiService {
     required String tvGuid,
   }) async {
     final path = '/v/api/v1/season/list/$tvGuid';
-    final resp = await _dio.get(
-      '$baseUrl$path',
-      options: Options(headers: _headers(path: path, token: token)),
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'GET',
     );
     final data = resp.data['data'];
     if (data is! List) return [];
     return data
-        .map((e) =>
-            FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
         .toList();
   }
 
@@ -241,15 +295,18 @@ class FnosApiService {
     required String seasonGuid,
   }) async {
     final path = '/v/api/v1/episode/list/$seasonGuid';
-    final resp = await _dio.get(
-      '$baseUrl$path',
-      options: Options(headers: _headers(path: path, token: token)),
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'GET',
     );
     final data = resp.data['data'];
     if (data is! List) return [];
     return data
-        .map((e) =>
-            FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
         .toList();
   }
 
@@ -261,15 +318,18 @@ class FnosApiService {
     required String token,
   }) async {
     const path = '/v/api/v1/play/list';
-    final resp = await _dio.get(
-      '$baseUrl$path',
-      options: Options(headers: _headers(path: path, token: token)),
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'GET',
     );
     final data = resp.data['data'];
     if (data is! List) return [];
     return data
-        .map((e) =>
-            FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
         .toList();
   }
 
@@ -320,16 +380,16 @@ class FnosApiService {
       'media_guid': mediaGuid,
       'ip': accountMd5,
       'nonce':
-          (100000 + DateTime.now().millisecondsSinceEpoch % 900000)
-              .toString(),
+          (100000 + DateTime.now().millisecondsSinceEpoch % 900000).toString(),
     };
     final bodyStr = jsonEncode(body);
-    final resp = await _dio.post(
-      '$baseUrl$path',
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'POST',
       data: body,
-      options: Options(
-        headers: _headers(path: path, token: token, bodyStr: bodyStr),
-      ),
+      bodyStr: bodyStr,
     );
     if (resp.data['code'] != 0) {
       throw Exception('stream 失败: ${resp.data['msg']}');
@@ -373,12 +433,13 @@ class FnosApiService {
     };
     final bodyStr = jsonEncode(body);
 
-    final resp = await _dio.post(
-      '$baseUrl$path',
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'POST',
       data: body,
-      options: Options(
-        headers: _headers(path: path, token: token, bodyStr: bodyStr),
-      ),
+      bodyStr: bodyStr,
     );
 
     if (resp.data['code'] != 0 || resp.data['data'] == null) {
@@ -434,12 +495,13 @@ class FnosApiService {
     };
     final bodyStr = jsonEncode(body);
 
-    final resp = await _dio.post(
-      '$baseUrl$path',
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'POST',
       data: body,
-      options: Options(
-        headers: _headers(path: path, token: token, bodyStr: bodyStr),
-      ),
+      bodyStr: bodyStr,
     );
 
     // ignore: avoid_print
@@ -455,8 +517,9 @@ class FnosApiService {
     if (data is! Map) return [];
     final list = (data['list'] as List?) ?? [];
     return list
-        .map((e) =>
-            FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
         .toList();
   }
 
@@ -473,12 +536,13 @@ class FnosApiService {
     final body = <String, dynamic>{'item_guid': itemGuid};
     final bodyStr = jsonEncode(body);
 
-    final resp = await _dio.put(
-      '$baseUrl$path',
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'PUT',
       data: body,
-      options: Options(
-        headers: _headers(path: path, token: token, bodyStr: bodyStr),
-      ),
+      bodyStr: bodyStr,
     );
 
     return _isSuccessResponse(resp);
@@ -493,12 +557,13 @@ class FnosApiService {
     final body = <String, dynamic>{'item_guid': itemGuid};
     final bodyStr = jsonEncode(body);
 
-    final resp = await _dio.delete(
-      '$baseUrl$path',
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'DELETE',
       data: body,
-      options: Options(
-        headers: _headers(path: path, token: token, bodyStr: bodyStr),
-      ),
+      bodyStr: bodyStr,
     );
 
     return _isSuccessResponse(resp);
@@ -513,12 +578,13 @@ class FnosApiService {
     final body = <String, dynamic>{'item_guid': itemGuid};
     final bodyStr = jsonEncode(body);
 
-    final resp = await _dio.post(
-      '$baseUrl$path',
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'POST',
       data: body,
-      options: Options(
-        headers: _headers(path: path, token: token, bodyStr: bodyStr),
-      ),
+      bodyStr: bodyStr,
     );
 
     return _isSuccessResponse(resp);
@@ -533,12 +599,13 @@ class FnosApiService {
     final body = <String, dynamic>{'item_guid': itemGuid};
     final bodyStr = jsonEncode(body);
 
-    final resp = await _dio.delete(
-      '$baseUrl$path',
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'DELETE',
       data: body,
-      options: Options(
-        headers: _headers(path: path, token: token, bodyStr: bodyStr),
-      ),
+      bodyStr: bodyStr,
     );
 
     return _isSuccessResponse(resp);
@@ -596,16 +663,12 @@ class FnosApiService {
     // ignore: avoid_print
     print('=== search q=$keyword ===');
 
-    final resp = await _dio.get(
-      '$baseUrl$path',
-      queryParameters: query,
-      options: Options(
-        headers: _headers(
-          path: path,
-          token: token,
-          query: query,
-        ),
-      ),
+    final resp = await _request(
+      baseUrl: baseUrl,
+      path: path,
+      token: token,
+      method: 'GET',
+      query: query,
     );
 
     // ignore: avoid_print
@@ -617,8 +680,9 @@ class FnosApiService {
     final data = resp.data['data'];
     if (data is! List) return [];
     return data
-        .map((e) =>
-            FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .map(
+          (e) => FnosPlayListItem.fromJson(Map<String, dynamic>.from(e as Map)),
+        )
         .toList();
   }
 }

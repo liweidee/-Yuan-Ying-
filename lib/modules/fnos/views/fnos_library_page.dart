@@ -49,11 +49,13 @@ class FnosLibraryPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Obx(() => Text(
-              ctrl.isFolderMode.value
-                  ? ctrl.currentFolderName.value
-                  : libraryName,
-            )),
+        title: Obx(
+          () => Text(
+            ctrl.isFolderMode.value
+                ? ctrl.currentFolderName.value
+                : libraryName,
+          ),
+        ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           onPressed: () {
@@ -175,9 +177,8 @@ class FnosLibraryPage extends StatelessWidget {
           Icon(
             icon,
             size: 18,
-            color: selected
-                ? colorScheme.primary
-                : colorScheme.onSurfaceVariant,
+            color:
+                selected ? colorScheme.primary : colorScheme.onSurfaceVariant,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -186,8 +187,7 @@ class FnosLibraryPage extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 color: selected ? colorScheme.primary : colorScheme.onSurface,
-                fontWeight:
-                    selected ? FontWeight.w600 : FontWeight.normal,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
               ),
             ),
           ),
@@ -221,25 +221,29 @@ class _FnosLibraryGrid extends StatelessWidget {
       }
       if (ctrl.error.isNotEmpty && ctrl.items.isEmpty) {
         return Center(
-          child: Text(ctrl.error.value,
-              style: TextStyle(color: colorScheme.error)),
+          child: Text(
+            ctrl.error.value,
+            style: TextStyle(color: colorScheme.error),
+          ),
         );
       }
       if (ctrl.items.isEmpty) {
         return Center(
-          child: Text('暂无内容',
-              style: TextStyle(color: colorScheme.outline)),
+          child: Text('暂无内容', style: TextStyle(color: colorScheme.outline)),
         );
       }
 
       final serverCtrl = Get.find<FnosServerController>();
       final server = serverCtrl.currentServer!;
       final token = serverCtrl.getToken(server.id);
-      final headers = FnosApiService().imageHeaders(token: token);
+      final headers = serverCtrl.apiService.imageHeaders(token: token);
 
       final screenWidth = MediaQuery.of(context).size.width;
-      final crossAxisCount =
-          screenWidth > 800 ? 5 : screenWidth > 600 ? 4 : 3;
+      final crossAxisCount = screenWidth > 800
+          ? 5
+          : screenWidth > 600
+              ? 4
+              : 3;
 
       return GridView.builder(
         controller: ctrl.scrollController,
@@ -319,7 +323,7 @@ class _FnosLibraryListContent extends StatelessWidget {
     }
 
     return FutureBuilder(
-      future: FnosApiService().getMediaDbList(
+      future: serverCtrl.apiService.getMediaDbList(
         baseUrl: server.baseUrl,
         token: serverCtrl.getToken(server.id) ?? '',
       ),
@@ -330,8 +334,7 @@ class _FnosLibraryListContent extends StatelessWidget {
         final list = snap.data ?? [];
         if (list.isEmpty) {
           return Center(
-            child: Text('暂无媒体库',
-                style: TextStyle(color: colorScheme.outline)),
+            child: Text('暂无媒体库', style: TextStyle(color: colorScheme.outline)),
           );
         }
         return ListView.separated(
@@ -345,20 +348,16 @@ class _FnosLibraryListContent extends StatelessWidget {
             final lib = list[i];
             return Card(
               color: colorScheme.surface,
-              shape: RoundedRectangleBorder(
-                  borderRadius: Style.mdRadius),
+              shape: RoundedRectangleBorder(borderRadius: Style.mdRadius),
               child: ListTile(
                 leading: Icon(
-                  lib.category == 'TV'
-                      ? Icons.tv_rounded
-                      : Icons.movie_rounded,
+                  lib.category == 'TV' ? Icons.tv_rounded : Icons.movie_rounded,
                   color: colorScheme.primary,
                 ),
                 title: Text(lib.title),
                 subtitle: Text(
                   lib.category ?? '影视库',
-                  style: TextStyle(
-                      fontSize: 12, color: colorScheme.outline),
+                  style: TextStyle(fontSize: 12, color: colorScheme.outline),
                 ),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Get.toNamed(

@@ -1,12 +1,15 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:yuanying/http/init.dart';
-import '../models/emby_media_item.dart';
-import '../models/emby_playback_info.dart';
+import 'package:yuanying/modules/emby/models/emby_media_item.dart';
+import 'package:yuanying/services/remote_media/remote_token_session.dart';
 
 class EmbyApiService {
   static const String _clientInfo =
       'MediaBrowser Client="Emby Theater", Device="Flutter", DeviceId="emby_theater_flutter_001", Version="1.0.0"';
+
+  EmbyApiService({this.onUnauthorized});
+
+  final RemoteTokenRefresher? onUnauthorized;
 
   Dio get _dio => HttpClientFactory.dio;
 
@@ -28,10 +31,12 @@ class EmbyApiService {
   }) async {
     final response = await _dio.post(
       '$baseUrl/Users/AuthenticateByName',
-      options: Options(headers: {
-        'X-Emby-Authorization': _clientInfo,
-        'Content-Type': 'application/json',
-      }),
+      options: Options(
+        headers: {
+          'X-Emby-Authorization': _clientInfo,
+          'Content-Type': 'application/json',
+        },
+      ),
       data: {'Username': username, 'Pw': password},
     );
     return response.data as Map<String, dynamic>;
@@ -45,12 +50,20 @@ class EmbyApiService {
     String token, {
     Map<String, dynamic>? query,
   }) async {
-    final response = await _dio.get(
-      url,
-      options: Options(headers: {
-        'X-Emby-Authorization': '$_clientInfo, Token="$token"',
-      }),
-      queryParameters: query,
+    final response = await RemoteTokenSession.request<Response<dynamic>>(
+      token: token,
+      requestUrl: url,
+      onUnauthorized: onUnauthorized,
+      isUnauthorized: (response) => response.statusCode == 401,
+      send: (activeToken) => _dio.get(
+        url,
+        options: Options(
+          headers: {
+            'X-Emby-Authorization': '$_clientInfo, Token="$activeToken"',
+          },
+        ),
+        queryParameters: query,
+      ),
     );
     return response.data;
   }
@@ -61,14 +74,22 @@ class EmbyApiService {
     Map<String, dynamic>? query,
     dynamic data,
   }) async {
-    final response = await _dio.post(
-      url,
-      options: Options(headers: {
-        'X-Emby-Authorization': '$_clientInfo, Token="$token"',
-        'Content-Type': 'application/json',
-      }),
-      queryParameters: query,
-      data: data,
+    final response = await RemoteTokenSession.request<Response<dynamic>>(
+      token: token,
+      requestUrl: url,
+      onUnauthorized: onUnauthorized,
+      isUnauthorized: (response) => response.statusCode == 401,
+      send: (activeToken) => _dio.post(
+        url,
+        options: Options(
+          headers: {
+            'X-Emby-Authorization': '$_clientInfo, Token="$activeToken"',
+            'Content-Type': 'application/json',
+          },
+        ),
+        queryParameters: query,
+        data: data,
+      ),
     );
     return response.data;
   }
@@ -79,12 +100,20 @@ class EmbyApiService {
     String token, {
     Map<String, dynamic>? query,
   }) async {
-    final response = await _dio.delete(
-      url,
-      options: Options(headers: {
-        'X-Emby-Authorization': '$_clientInfo, Token="$token"',
-      }),
-      queryParameters: query,
+    final response = await RemoteTokenSession.request<Response<dynamic>>(
+      token: token,
+      requestUrl: url,
+      onUnauthorized: onUnauthorized,
+      isUnauthorized: (response) => response.statusCode == 401,
+      send: (activeToken) => _dio.delete(
+        url,
+        options: Options(
+          headers: {
+            'X-Emby-Authorization': '$_clientInfo, Token="$activeToken"',
+          },
+        ),
+        queryParameters: query,
+      ),
     );
     return response.data;
   }
@@ -269,8 +298,11 @@ class EmbyApiService {
     if (searchTerm != null && searchTerm.isNotEmpty) {
       query['SearchTerm'] = searchTerm;
     }
-    final data =
-        await _get('$baseUrl/Users/$userId/Items', token, query: query);
+    final data = await _get(
+      '$baseUrl/Users/$userId/Items',
+      token,
+      query: query,
+    );
     return data as Map<String, dynamic>;
   }
 
@@ -300,8 +332,11 @@ class EmbyApiService {
       'SortBy': sortBy,
       'SortOrder': sortOrder,
     };
-    final data =
-        await _get('$baseUrl/Users/$userId/Items', token, query: query);
+    final data = await _get(
+      '$baseUrl/Users/$userId/Items',
+      token,
+      query: query,
+    );
     return data as Map<String, dynamic>;
   }
 
@@ -332,8 +367,11 @@ class EmbyApiService {
       'SortBy': 'DatePlayed',
       'SortOrder': sortOrder,
     };
-    final data =
-        await _get('$baseUrl/Users/$userId/Items', token, query: query);
+    final data = await _get(
+      '$baseUrl/Users/$userId/Items',
+      token,
+      query: query,
+    );
     return data as Map<String, dynamic>;
   }
 
@@ -394,7 +432,7 @@ class EmbyApiService {
       '$baseUrl/Users/$userId/Items/$itemId',
       token,
       query: {
-          'Fields':
+        'Fields':
             'Overview,Genres,People,MediaSources,MediaStreams,MediaType,Container,Album,AlbumArtist,Artists,AlbumId,SeriesId,SeasonId,UserData',
       },
     );
@@ -539,12 +577,10 @@ class EmbyApiService {
   }) {
     // 有 Backdrop → 用 Backdrop
     if (item.hasBackdrop) {
-      return displayBackdrop(baseUrl, item,
-          maxWidth: maxWidth, apiKey: apiKey);
+      return displayBackdrop(baseUrl, item, maxWidth: maxWidth, apiKey: apiKey);
     }
     // 没 Backdrop → 用 Primary
-    return displayPoster(baseUrl, item,
-        maxWidth: maxWidth, apiKey: apiKey);
+    return displayPoster(baseUrl, item, maxWidth: maxWidth, apiKey: apiKey);
   }
 
   // ============================================================
@@ -561,20 +597,23 @@ class EmbyApiService {
     int maxWidth = 1280,
     String? apiKey,
   }) {
-    if (item.isEpisode &&
-        item.seriesId != null &&
-        item.seriesId!.isNotEmpty) {
-      return backdropImage(baseUrl, item.seriesId!,
-          maxWidth: maxWidth, apiKey: apiKey);
+    if (item.isEpisode && item.seriesId != null && item.seriesId!.isNotEmpty) {
+      return backdropImage(
+        baseUrl,
+        item.seriesId!,
+        maxWidth: maxWidth,
+        apiKey: apiKey,
+      );
     }
-    if (item.isAudio &&
-        item.albumId != null &&
-        item.albumId!.isNotEmpty) {
-      return backdropImage(baseUrl, item.albumId!,
-          maxWidth: maxWidth, apiKey: apiKey);
+    if (item.isAudio && item.albumId != null && item.albumId!.isNotEmpty) {
+      return backdropImage(
+        baseUrl,
+        item.albumId!,
+        maxWidth: maxWidth,
+        apiKey: apiKey,
+      );
     }
-    return backdropImage(baseUrl, item.id,
-        maxWidth: maxWidth, apiKey: apiKey);
+    return backdropImage(baseUrl, item.id, maxWidth: maxWidth, apiKey: apiKey);
   }
 
   // ============================================================
@@ -592,9 +631,7 @@ class EmbyApiService {
     String? apiKey,
   }) {
     // Episode → Series 海报
-    if (item.isEpisode &&
-        item.seriesId != null &&
-        item.seriesId!.isNotEmpty) {
+    if (item.isEpisode && item.seriesId != null && item.seriesId!.isNotEmpty) {
       return primaryImage(
         baseUrl,
         item.seriesId!,
@@ -603,9 +640,7 @@ class EmbyApiService {
       );
     }
     // Audio → Album 封面
-    if (item.isAudio &&
-        item.albumId != null &&
-        item.albumId!.isNotEmpty) {
+    if (item.isAudio && item.albumId != null && item.albumId!.isNotEmpty) {
       return primaryImage(
         baseUrl,
         item.albumId!,

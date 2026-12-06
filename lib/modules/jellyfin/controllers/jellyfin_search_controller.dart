@@ -4,8 +4,9 @@ import '../services/jellyfin_api_service.dart';
 import 'jellyfin_server_controller.dart';
 
 class JellyfinSearchController extends GetxController {
-  final JellyfinServerController serverController = Get.find<JellyfinServerController>();
-  final JellyfinApiService api = JellyfinApiService();
+  final JellyfinServerController serverController =
+      Get.find<JellyfinServerController>();
+  JellyfinApiService get api => serverController.apiService;
 
   final RxList<JellyfinMediaItem> results = <JellyfinMediaItem>[].obs;
   final RxBool isLoading = false.obs;
@@ -46,7 +47,12 @@ class JellyfinSearchController extends GetxController {
         limit: 50,
         startIndex: 0,
       );
-      final items = (data['Items'] as List?)?.map((e) => JellyfinMediaItem.fromJson(e as Map<String, dynamic>)).toList() ?? [];
+      final items = (data['Items'] as List?)
+              ?.map(
+                (e) => JellyfinMediaItem.fromJson(e as Map<String, dynamic>),
+              )
+              .toList() ??
+          [];
       results.value = items;
     } catch (e) {
       error.value = e.toString();

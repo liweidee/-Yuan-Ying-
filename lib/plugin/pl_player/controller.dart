@@ -630,6 +630,7 @@ class PlPlayerController {
   int? get height => _ensureEngine().height;
   bool get isCloseAll => _ensureEngine().isCloseAll;
   RxString get batteryLevel => _ensureEngine().batteryLevel;
+  Future<void> syncBatteryState() => _ensureEngine().syncBatteryState();
 
   // ============================================================
   // 25. 透传：功能标志

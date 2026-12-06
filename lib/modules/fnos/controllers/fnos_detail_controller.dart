@@ -26,7 +26,7 @@ class FnosDetailController extends GetxController {
 
   final FnosServerController serverController =
       Get.find<FnosServerController>();
-  final FnosApiService api = FnosApiService();
+  FnosApiService get api => serverController.apiService;
 
   final Rxn<FnosPlayInfoResponse> playInfo = Rxn();
   final Rxn<FnosItemInfo> item = Rxn();
@@ -136,8 +136,7 @@ class FnosDetailController extends GetxController {
     if (episodes.isEmpty) return 0;
     final total = episodes.length;
     final done = episodes.where((e) => e.watched > 0).length;
-    final partial =
-        episodes.where((e) => e.ts > 0 && e.watched == 0).length;
+    final partial = episodes.where((e) => e.ts > 0 && e.watched == 0).length;
     return ((done + partial * 0.3) / total).clamp(0.0, 1.0);
   }
 
@@ -146,9 +145,7 @@ class FnosDetailController extends GetxController {
     list.sort((a, b) {
       final an = a.episodeNumber > 0 ? a.episodeNumber : 9999;
       final bn = b.episodeNumber > 0 ? b.episodeNumber : 9999;
-      return episodeSortAscending.value
-          ? an.compareTo(bn)
-          : bn.compareTo(an);
+      return episodeSortAscending.value ? an.compareTo(bn) : bn.compareTo(an);
     });
     return list;
   }
@@ -294,8 +291,7 @@ class FnosDetailController extends GetxController {
 
       int idx = 0;
       if (currentSeasonGuid != null) {
-        final found =
-            list.indexWhere((s) => s.guid == currentSeasonGuid);
+        final found = list.indexWhere((s) => s.guid == currentSeasonGuid);
         if (found >= 0) idx = found;
       }
       selectedSeasonIndex.value = idx;
@@ -371,10 +367,8 @@ class FnosDetailController extends GetxController {
         parentTitle: info.parentTitle,
         overview: info.overview ?? data['overview']?.toString(),
         poster: info.poster ?? data['poster']?.toString(),
-        backdrops:
-            info.backdrops ?? data['backdrops']?.toString(),
-        logo: info.logo ??
-            (data['logos'] ?? data['logo'])?.toString(),
+        backdrops: info.backdrops ?? data['backdrops']?.toString(),
+        logo: info.logo ?? (data['logos'] ?? data['logo'])?.toString(),
         voteAverage: info.voteAverage,
         runtime: info.runtime,
         duration: info.duration,

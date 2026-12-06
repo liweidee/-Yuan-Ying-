@@ -21,7 +21,7 @@ class JellyfinPlaybackListener implements PlaybackEventListener {
   /// T4 侧 `Episode.name` → (itemId + mediaSourceId)
   final Map<String, JellyfinPlaybackTarget> nameToTarget;
 
-  final JellyfinApiService _api = JellyfinApiService();
+  final JellyfinApiService _api;
 
   String? _playSessionId;
 
@@ -29,15 +29,15 @@ class JellyfinPlaybackListener implements PlaybackEventListener {
     required this.server,
     required this.token,
     required this.nameToTarget,
-  });
+    JellyfinApiService? api,
+  }) : _api = api ?? JellyfinApiService();
 
   JellyfinPlaybackTarget? _resolveTarget(String episodeName) {
     if (episodeName.isEmpty) return null;
     return nameToTarget[episodeName];
   }
 
-  bool get _isReady =>
-      server.userId != null && server.userId!.isNotEmpty;
+  bool get _isReady => server.userId != null && server.userId!.isNotEmpty;
 
   String _generateSessionId() =>
       'yuanying_${DateTime.now().millisecondsSinceEpoch}';

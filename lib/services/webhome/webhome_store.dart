@@ -9,6 +9,7 @@ abstract final class WebHomeStore {
   static const configBoxName = 'webhome_config';
   static const userSourceBoxName = 'webhome_extension_sources';
   static const settingsBoxName = 'webhome_extension_settings';
+  static const extensionLogsKey = 'extension_logs';
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
 
   static Box get _config => Hive.box(configBoxName);
@@ -98,7 +99,7 @@ abstract final class WebHomeStore {
   }
 
   static List<Map<String, dynamic>> get extensionLogs {
-    final raw = _settings.get('extension_logs');
+    final raw = _settings.get(extensionLogsKey);
     if (raw is! List) return const [];
     return raw.whereType<Map>().map(_toMap).toList();
   }
@@ -113,12 +114,12 @@ abstract final class WebHomeStore {
       },
     ];
     final trimmed = logs.length > 300 ? logs.sublist(logs.length - 300) : logs;
-    await _settings.put('extension_logs', trimmed);
+    await _settings.put(extensionLogsKey, trimmed);
   }
 
   static Future<void> clearExtensionLogs() async {
     await ensureOpen();
-    await _settings.delete('extension_logs');
+    await _settings.delete(extensionLogsKey);
   }
 
   static Future<Directory> cacheDirectory() async {

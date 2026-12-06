@@ -1,10 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'package:yuanying/plugin/pl_player/controller.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
 
 /// 信息显示配置弹窗（全屏播放器右上角"更多设置" → 信息显示）
 class InfoDisplayDialog extends StatefulWidget {
-  const InfoDisplayDialog({super.key});
+  final Future<void> Function()? onBatteryPositionChanged;
+
+  const InfoDisplayDialog({
+    super.key,
+    this.onBatteryPositionChanged,
+  });
 
   @override
   State<InfoDisplayDialog> createState() => _InfoDisplayDialogState();
@@ -13,9 +21,24 @@ class InfoDisplayDialog extends StatefulWidget {
 class _InfoDisplayDialogState extends State<InfoDisplayDialog> {
   static const _positions = ['关', '左上', '右上', '左下', '右下'];
   static const _styles = ['无底', '黑底', '黑底+阴影'];
-  static const _insetPadding =
-      EdgeInsets.symmetric(horizontal: 20, vertical: 24);
+  static const _insetPadding = EdgeInsets.symmetric(
+    horizontal: 20,
+    vertical: 24,
+  );
   static const _borderRadius = 16.0;
+
+  Future<void> _setBatteryPosition(int value) async {
+    PlayerPref.batteryPosition = value;
+    if (mounted) setState(() {});
+    try {
+      final syncBatteryState =
+          widget.onBatteryPositionChanged ??
+          PlPlayerController.getInstance().syncBatteryState;
+      await syncBatteryState();
+    } catch (e) {
+      debugPrint('[InfoDisplayDialog] 同步电量状态失败: $e');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -84,8 +107,7 @@ class _InfoDisplayDialogState extends State<InfoDisplayDialog> {
                 child: Column(
                   children: [
                     _buildRow('电量', PlayerPref.batteryPosition, (v) {
-                      PlayerPref.batteryPosition = v;
-                      setState(() {});
+                      unawaited(_setBatteryPosition(v));
                     }),
                     _buildRow('当前时间', PlayerPref.infoTimePosition, (v) {
                       PlayerPref.infoTimePosition = v;

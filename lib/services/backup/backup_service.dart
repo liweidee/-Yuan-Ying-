@@ -105,7 +105,7 @@ abstract final class BackupService {
       final filtered = <String, dynamic>{};
       for (final e in raw.entries) {
         final key = e.key?.toString() ?? '';
-        if (entry.excludedKeys.contains(key)) continue;
+        if (entry.localOnlyKeys.contains(key)) continue;
         filtered[key] = e.value;
       }
 
@@ -343,12 +343,25 @@ abstract final class BackupService {
       }
     }
 
-    // -------- 4. 覆盖写入（任一失败全量回滚） --------
+    // -------- 4. 覆盖写入（本机键保留 + 任一失败全量回滚） --------
     try {
       for (final e in pending.entries) {
         final box = opened[e.key]!;
+        final entry = BackupRegistry.byName(e.key);
+        final incoming = Map<String, dynamic>.from(e.value);
+        final localValues = <dynamic, dynamic>{};
+        if (entry != null) {
+          incoming.removeWhere((key, _) => entry.localOnlyKeys.contains(key));
+          final snapshot = snapshots[e.key]!;
+          for (final key in entry.localOnlyKeys) {
+            if (snapshot.containsKey(key)) {
+              localValues[key] = snapshot[key];
+            }
+          }
+        }
         await box.clear();
-        await box.putAll(e.value);
+        await box.putAll(incoming);
+        if (localValues.isNotEmpty) await box.putAll(localValues);
       }
     } catch (e) {
       // 回滚

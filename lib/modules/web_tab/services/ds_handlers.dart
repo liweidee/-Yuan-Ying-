@@ -9,6 +9,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 
+import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/http/browser_ua.dart';
 import 'package:yuanying/http/init.dart';
@@ -16,6 +17,7 @@ import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
 import 'package:yuanying/modules/web_tab/models/webhome_extension.dart';
 import 'package:yuanying/modules/web_tab/services/web_media_link_utils.dart';
+import 'package:yuanying/modules/web_tab/services/web_tab_ds_store.dart';
 import 'package:yuanying/services/search_filter_service.dart';
 import 'package:yuanying/services/webhome/webhome_store.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
@@ -34,7 +36,6 @@ class DsHandlers {
   String _chromeMode;
   String _restoreChromeMode;
 
-  final _boxCache = <String, Future<Box>>{};
   final _inlineEpisodes = <String, Map<String, dynamic>>{};
   final _resolvedInlineUrls = <String, String>{};
 
@@ -573,17 +574,11 @@ class DsHandlers {
     return null;
   }
 
-  Future<Box> _boxOf(String ns) {
-    final name = 'web_ds_${ns.isEmpty ? 'default' : ns}';
-    return _boxCache.putIfAbsent(name, () => Hive.openBox(name));
-  }
-
   Future<dynamic> _storeGet(List a) async {
     final k = a.isNotEmpty ? a[0]?.toString() ?? '' : '';
     final ns = a.length > 1 ? a[1]?.toString() ?? '' : '';
     if (k.isEmpty) return null;
-    final box = await _boxOf(ns);
-    return box.get(k);
+    return WebTabDsStore.get(ns, k);
   }
 
   Future<bool> _storeSet(List a) async {
@@ -591,8 +586,7 @@ class DsHandlers {
     final v = a.length > 1 ? a[1] : null;
     final ns = a.length > 2 ? a[2]?.toString() ?? '' : '';
     if (k.isEmpty) return false;
-    final box = await _boxOf(ns);
-    await box.put(k, v);
+    await WebTabDsStore.set(ns, k, v);
     return true;
   }
 
@@ -600,8 +594,7 @@ class DsHandlers {
     final k = a.isNotEmpty ? a[0]?.toString() ?? '' : '';
     final ns = a.length > 1 ? a[1]?.toString() ?? '' : '';
     if (k.isEmpty) return false;
-    final box = await _boxOf(ns);
-    await box.delete(k);
+    await WebTabDsStore.delete(ns, k);
     return true;
   }
 
@@ -951,13 +944,13 @@ return await resolver(episode);
   String _stableUuid() {
     try {
       final box = Hive.box('app_settings');
-      final cached = box.get('web_ds_uuid') as String?;
+      final cached = box.get(SettingBoxKey.webTabDsUuid) as String?;
       if (cached != null && cached.length == 32) return cached;
       final generated = List.generate(
         32,
         (_) => '0123456789abcdef'[DateTime.now().microsecondsSinceEpoch % 16],
       ).join();
-      box.put('web_ds_uuid', generated);
+      box.put(SettingBoxKey.webTabDsUuid, generated);
       return generated;
     } catch (_) {
       return '00000000000000000000000000000000';

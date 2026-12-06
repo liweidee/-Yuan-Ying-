@@ -76,6 +76,7 @@ import 'package:yuanying/services/tmdb_match_cache_service.dart';
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/services/proxy/proxy_contract.dart';
 import 'package:yuanying/services/webhome/webhome_store.dart';
+import 'package:yuanying/modules/web_tab/services/web_tab_ds_store.dart';
 import 'package:yuanying/modules/floating_log/views/floating_log_overlay_host.dart';
 import 'package:yuanying/services/runtime_log/floating_log_settings.dart';
 import 'package:yuanying/services/runtime_log/runtime_log_buffer.dart';
@@ -234,7 +235,7 @@ void main() async {
   await Hive.openBox(GestureLockStorageKeys.box);
 
   // ===== Web Tab 桥接存储 =====
-  await Hive.openBox('web_ds_default');
+  await WebTabDsStore.ensureReady();
 
   // ===== 插件中心 Box =====
   await Hive.openBox(PluginStorageKeys.marketBox);

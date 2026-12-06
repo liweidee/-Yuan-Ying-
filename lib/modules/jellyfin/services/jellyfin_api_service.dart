@@ -1,8 +1,7 @@
 import 'package:dio/dio.dart';
-import 'package:flutter/foundation.dart';
 import 'package:yuanying/http/init.dart';
-import '../models/jellyfin_media_item.dart';
-import '../models/jellyfin_playback_info.dart';
+import 'package:yuanying/modules/jellyfin/models/jellyfin_media_item.dart';
+import 'package:yuanying/services/remote_media/remote_token_session.dart';
 
 class JellyfinApiService {
   static const String _clientName = 'YuanYing';
@@ -10,8 +9,12 @@ class JellyfinApiService {
   static const String _deviceId = 'yuanying_jellyfin_flutter_001';
   static const String _version = '1.0.0';
 
+  JellyfinApiService({this.onUnauthorized});
+
+  final RemoteTokenRefresher? onUnauthorized;
+
   static String _mediaBrowserHeader({String? token}) {
-    final base = 'MediaBrowser Client="$_clientName", '
+    const base = 'MediaBrowser Client="$_clientName", '
         'Device="$_deviceName", '
         'DeviceId="$_deviceId", '
         'Version="$_version"';
@@ -41,11 +44,13 @@ class JellyfinApiService {
   }) async {
     final response = await _dio.post(
       '$baseUrl/Users/AuthenticateByName',
-      options: Options(headers: {
-        'Authorization': _mediaBrowserHeader(),
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      }),
+      options: Options(
+        headers: {
+          'Authorization': _mediaBrowserHeader(),
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+        },
+      ),
       data: {'Username': username, 'Pw': password},
     );
     return response.data as Map<String, dynamic>;
@@ -59,13 +64,21 @@ class JellyfinApiService {
     String token, {
     Map<String, dynamic>? query,
   }) async {
-    final response = await _dio.get(
-      url,
-      options: Options(headers: {
-        'Authorization': _mediaBrowserHeader(token: token),
-        'Accept': 'application/json',
-      }),
-      queryParameters: query,
+    final response = await RemoteTokenSession.request<Response<dynamic>>(
+      token: token,
+      requestUrl: url,
+      onUnauthorized: onUnauthorized,
+      isUnauthorized: (response) => response.statusCode == 401,
+      send: (activeToken) => _dio.get(
+        url,
+        options: Options(
+          headers: {
+            'Authorization': _mediaBrowserHeader(token: activeToken),
+            'Accept': 'application/json',
+          },
+        ),
+        queryParameters: query,
+      ),
     );
     return response.data;
   }
@@ -76,15 +89,23 @@ class JellyfinApiService {
     Map<String, dynamic>? query,
     dynamic data,
   }) async {
-    final response = await _dio.post(
-      url,
-      options: Options(headers: {
-        'Authorization': _mediaBrowserHeader(token: token),
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      }),
-      queryParameters: query,
-      data: data,
+    final response = await RemoteTokenSession.request<Response<dynamic>>(
+      token: token,
+      requestUrl: url,
+      onUnauthorized: onUnauthorized,
+      isUnauthorized: (response) => response.statusCode == 401,
+      send: (activeToken) => _dio.post(
+        url,
+        options: Options(
+          headers: {
+            'Authorization': _mediaBrowserHeader(token: activeToken),
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+        ),
+        queryParameters: query,
+        data: data,
+      ),
     );
     return response.data;
   }
@@ -95,13 +116,21 @@ class JellyfinApiService {
     String token, {
     Map<String, dynamic>? query,
   }) async {
-    final response = await _dio.delete(
-      url,
-      options: Options(headers: {
-        'Authorization': _mediaBrowserHeader(token: token),
-        'Accept': 'application/json',
-      }),
-      queryParameters: query,
+    final response = await RemoteTokenSession.request<Response<dynamic>>(
+      token: token,
+      requestUrl: url,
+      onUnauthorized: onUnauthorized,
+      isUnauthorized: (response) => response.statusCode == 401,
+      send: (activeToken) => _dio.delete(
+        url,
+        options: Options(
+          headers: {
+            'Authorization': _mediaBrowserHeader(token: activeToken),
+            'Accept': 'application/json',
+          },
+        ),
+        queryParameters: query,
+      ),
     );
     return response.data;
   }
@@ -561,9 +590,7 @@ class JellyfinApiService {
     String? apiKey,
   }) {
     // Episode → Series 海报
-    if (item.isEpisode &&
-        item.seriesId != null &&
-        item.seriesId!.isNotEmpty) {
+    if (item.isEpisode && item.seriesId != null && item.seriesId!.isNotEmpty) {
       return primaryImage(
         baseUrl,
         item.seriesId!,
@@ -572,9 +599,7 @@ class JellyfinApiService {
       );
     }
     // Audio → Album 封面
-    if (item.isAudio &&
-        item.albumId != null &&
-        item.albumId!.isNotEmpty) {
+    if (item.isAudio && item.albumId != null && item.albumId!.isNotEmpty) {
       return primaryImage(
         baseUrl,
         item.albumId!,
@@ -618,12 +643,10 @@ class JellyfinApiService {
   }) {
     // 有 Backdrop → 用 Backdrop
     if (item.hasBackdrop) {
-      return displayBackdrop(baseUrl, item,
-          maxWidth: maxWidth, apiKey: apiKey);
+      return displayBackdrop(baseUrl, item, maxWidth: maxWidth, apiKey: apiKey);
     }
     // 没 Backdrop → 用 Primary
-    return displayPoster(baseUrl, item,
-        maxWidth: maxWidth, apiKey: apiKey);
+    return displayPoster(baseUrl, item, maxWidth: maxWidth, apiKey: apiKey);
   }
 
   // ============================================================
@@ -640,20 +663,23 @@ class JellyfinApiService {
     int maxWidth = 1280,
     String? apiKey,
   }) {
-    if (item.isEpisode &&
-        item.seriesId != null &&
-        item.seriesId!.isNotEmpty) {
-      return backdropImage(baseUrl, item.seriesId!,
-          maxWidth: maxWidth, apiKey: apiKey);
+    if (item.isEpisode && item.seriesId != null && item.seriesId!.isNotEmpty) {
+      return backdropImage(
+        baseUrl,
+        item.seriesId!,
+        maxWidth: maxWidth,
+        apiKey: apiKey,
+      );
     }
-    if (item.isAudio &&
-        item.albumId != null &&
-        item.albumId!.isNotEmpty) {
-      return backdropImage(baseUrl, item.albumId!,
-          maxWidth: maxWidth, apiKey: apiKey);
+    if (item.isAudio && item.albumId != null && item.albumId!.isNotEmpty) {
+      return backdropImage(
+        baseUrl,
+        item.albumId!,
+        maxWidth: maxWidth,
+        apiKey: apiKey,
+      );
     }
-    return backdropImage(baseUrl, item.id,
-        maxWidth: maxWidth, apiKey: apiKey);
+    return backdropImage(baseUrl, item.id, maxWidth: maxWidth, apiKey: apiKey);
   }
 
   static String albumCoverImage(

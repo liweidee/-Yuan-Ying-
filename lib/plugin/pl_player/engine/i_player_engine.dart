@@ -323,6 +323,7 @@ abstract class IPlayerEngine {
   int? get height;
   bool get isCloseAll;
   RxString get batteryLevel;
+  Future<void> syncBatteryState();
 
   // ============================================================
   // 22. 功能标志
@@ -366,6 +367,7 @@ abstract class IPlayerEngine {
   RxInt get videoWidth;
   RxInt get videoHeight;
   RxDouble get downloadSpeed;
+
   /// 视频帧率（fps）；0 表示未就绪 / 当前引擎不支持
   RxDouble get videoFps;
 

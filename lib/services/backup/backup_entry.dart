@@ -11,19 +11,17 @@ class BackupEntry {
   /// 用户可见名
   final String displayName;
 
-  /// 导出时需要从 Box 中过滤掉的键
+  /// 仅属于当前设备的键
   ///
-  /// 用于排除「跨设备失效」的数据，例如：
+  /// 这些键不会导出，恢复时也不会覆盖目标设备当前值。例如：
   /// - 下载记录（本地文件路径）
   /// - 本地扫描路径（用户设备专属）
-  ///
-  /// 导入时不做特殊处理（统一 clear + putAll）。
-  final Set<String> excludedKeys;
+  final Set<String> localOnlyKeys;
 
   const BackupEntry({
     required this.boxName,
     required this.category,
     required this.displayName,
-    this.excludedKeys = const {},
+    this.localOnlyKeys = const {},
   });
 }

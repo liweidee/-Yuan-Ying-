@@ -10,6 +10,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
 import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
+import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/http/browser_ua.dart';
@@ -50,7 +51,7 @@ class WebTabPage extends StatefulWidget {
 
 class _WebTabPageState extends State<WebTabPage>
     with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
-  static const String _currentIdKey = 'web_tab_current_id';
+  static const String _currentIdKey = SettingBoxKey.webTabCurrentId;
 
   String? _currentId;
   InAppWebViewController? _web;

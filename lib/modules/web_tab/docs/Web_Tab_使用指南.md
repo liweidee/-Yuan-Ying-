@@ -312,7 +312,8 @@ const v = await ds.store.get('key', 'myns');
 await ds.store.del('key', 'myns');
 ```
 
-- 默认命名空间 `'default'`，对应 Hive box `web_ds_default`
+- 所有命名空间统一保存在 Hive box `web_tab_ds_store`
+- 默认命名空间为 `'default'`
 - 建议用**源名**作 ns，避免源之间冲突，例如 `ds.store.set('token', x, 'wbbb1')`
 
 ### 3.8 信息查询（均为异步）

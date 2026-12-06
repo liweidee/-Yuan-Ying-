@@ -5,6 +5,8 @@ class FnosServer {
   final String baseUrl;
   final String? userId;
   final String? username;
+  final String? password;
+  final bool authExpired;
   bool isDefault;
 
   FnosServer({
@@ -13,6 +15,8 @@ class FnosServer {
     required this.baseUrl,
     this.userId,
     this.username,
+    this.password,
+    this.authExpired = false,
     this.isDefault = false,
   });
 
@@ -22,6 +26,8 @@ class FnosServer {
         'baseUrl': baseUrl,
         'userId': userId,
         'username': username,
+        'password': password,
+        'authExpired': authExpired,
         'isDefault': isDefault,
       };
 
@@ -31,12 +37,16 @@ class FnosServer {
         baseUrl: json['baseUrl'] as String,
         userId: json['userId'] as String?,
         username: json['username'] as String?,
+        password: json['password'] as String?,
+        authExpired: json['authExpired'] as bool? ?? false,
         isDefault: json['isDefault'] as bool? ?? false,
       );
 
   FnosServer copyWith({
     String? userId,
     String? username,
+    String? password,
+    bool? authExpired,
     bool? isDefault,
   }) =>
       FnosServer(
@@ -45,6 +55,8 @@ class FnosServer {
         baseUrl: baseUrl,
         userId: userId ?? this.userId,
         username: username ?? this.username,
+        password: password ?? this.password,
+        authExpired: authExpired ?? this.authExpired,
         isDefault: isDefault ?? this.isDefault,
       );
 }

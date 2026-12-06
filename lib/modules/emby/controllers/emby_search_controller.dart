@@ -4,8 +4,9 @@ import '../services/emby_api_service.dart';
 import 'emby_server_controller.dart';
 
 class EmbySearchController extends GetxController {
-  final EmbyServerController serverController = Get.find<EmbyServerController>();
-  final EmbyApiService api = EmbyApiService();
+  final EmbyServerController serverController =
+      Get.find<EmbyServerController>();
+  EmbyApiService get api => serverController.apiService;
 
   final RxList<EmbyMediaItem> results = <EmbyMediaItem>[].obs;
   final RxBool isLoading = false.obs;
@@ -46,7 +47,10 @@ class EmbySearchController extends GetxController {
         limit: 50,
         startIndex: 0,
       );
-      final items = (data['Items'] as List?)?.map((e) => EmbyMediaItem.fromJson(e as Map<String, dynamic>)).toList() ?? [];
+      final items = (data['Items'] as List?)
+              ?.map((e) => EmbyMediaItem.fromJson(e as Map<String, dynamic>))
+              .toList() ??
+          [];
       results.value = items;
     } catch (e) {
       error.value = e.toString();

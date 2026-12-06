@@ -9,7 +9,7 @@ import 'emby_server_controller.dart';
 class EmbyFavoriteController extends GetxController {
   final EmbyServerController serverController =
       Get.find<EmbyServerController>();
-  final EmbyApiService api = EmbyApiService();
+  EmbyApiService get api => serverController.apiService;
 
   final RxList<EmbyMediaItem> items = <EmbyMediaItem>[].obs;
   final RxInt totalCount = 0.obs;
@@ -66,8 +66,7 @@ class EmbyFavoriteController extends GetxController {
       );
 
       final list = (result['Items'] as List?)
-              ?.map((e) =>
-                  EmbyMediaItem.fromJson(e as Map<String, dynamic>))
+              ?.map((e) => EmbyMediaItem.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [];
       final total = result['TotalRecordCount'] as int? ?? 0;

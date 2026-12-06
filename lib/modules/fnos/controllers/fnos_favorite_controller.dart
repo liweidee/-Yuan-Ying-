@@ -6,7 +6,7 @@ import 'fnos_server_controller.dart';
 class FnosFavoriteController extends GetxController {
   final FnosServerController serverController =
       Get.find<FnosServerController>();
-  final FnosApiService api = FnosApiService();
+  FnosApiService get api => serverController.apiService;
 
   /// 6 个 Tab（与 FlyNarwhal 对齐）
   static const List<String> tabs = [
@@ -34,8 +34,13 @@ class FnosFavoriteController extends GetxController {
       case 0:
       default:
         return [
-          'Movie', 'TV', 'Season', 'Episode',
-          'Person', 'Directory', 'Video',
+          'Movie',
+          'TV',
+          'Season',
+          'Episode',
+          'Person',
+          'Directory',
+          'Video',
         ];
     }
   }
@@ -58,8 +63,7 @@ class FnosFavoriteController extends GetxController {
   }
 
   // ===== 状态访问（供 UI 使用）=====
-  List<FnosPlayListItem> itemsOf(int index) =>
-      _itemsMap[index] ?? const [];
+  List<FnosPlayListItem> itemsOf(int index) => _itemsMap[index] ?? const [];
 
   bool loadingOf(int index) => _loadingMap[index] ?? false;
 

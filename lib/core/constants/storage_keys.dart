@@ -3,6 +3,7 @@ abstract final class StorageKeys {
   static const String settingBox = 'app_settings';
   static const String cacheBox = 'app_cache';
   static const String tmdbMatchBox = 'tmdb_matches';
+  static const String webTabDsBox = 'web_tab_ds_store';
 
   // T4 相关
   static const String t4Sites = 't4_sites';
@@ -159,6 +160,10 @@ abstract final class SettingBoxKey {
   static const String browserPosterMode = 'browserPosterMode';
   static const String browserPosterHeightPercent = 'browserPosterHeightPercent';
   static const String browserDownloads = 'browserDownloads';
+
+  // ===== Web Tab =====
+  static const String webTabCurrentId = 'web_tab_current_id';
+  static const String webTabDsUuid = 'web_ds_uuid';
 
   // ===== 其它设置 =====
   static const String refreshDragPercentage = 'refreshDragPercentage';

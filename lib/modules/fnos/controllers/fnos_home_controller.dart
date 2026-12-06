@@ -6,7 +6,7 @@ import 'fnos_server_controller.dart';
 class FnosHomeController extends GetxController {
   final FnosServerController serverController =
       Get.find<FnosServerController>();
-  final FnosApiService api = FnosApiService();
+  FnosApiService get api => serverController.apiService;
 
   final RxList<FnosMediaDbItem> libraries = <FnosMediaDbItem>[].obs;
   final RxMap<String, List<FnosPlayListItem>> previews =
@@ -51,8 +51,7 @@ class FnosHomeController extends GetxController {
           baseUrl: server.baseUrl,
           token: token,
         );
-        resumeItems.value =
-            resume.where((e) => e.duration > 0).toList();
+        resumeItems.value = resume.where((e) => e.duration > 0).toList();
       } catch (_) {
         resumeItems.value = [];
       }

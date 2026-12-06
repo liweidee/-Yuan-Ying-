@@ -7,7 +7,7 @@ import 'emby_server_controller.dart';
 class EmbyHomeController extends GetxController {
   final EmbyServerController serverController =
       Get.find<EmbyServerController>();
-  final EmbyApiService api = EmbyApiService();
+  EmbyApiService get api => serverController.apiService;
 
   final RxList<EmbyMediaItem> libraries = <EmbyMediaItem>[].obs;
   final RxList<EmbyMediaItem> resumeItems = <EmbyMediaItem>[].obs;
@@ -16,8 +16,7 @@ class EmbyHomeController extends GetxController {
   final RxBool isLoading = false.obs;
   final RxString error = ''.obs;
 
-  final RxList<EmbyMediaItem> recentlyAddedItems =
-      <EmbyMediaItem>[].obs;
+  final RxList<EmbyMediaItem> recentlyAddedItems = <EmbyMediaItem>[].obs;
 
   @override
   void onInit() {
@@ -53,21 +52,31 @@ class EmbyHomeController extends GetxController {
 
     try {
       // 1. 获取所有媒体库（不过滤，音乐库也保留）
-      final libs =
-          await api.getUserViews(server.userId!, token, server.baseUrl);
+      final libs = await api.getUserViews(
+        server.userId!,
+        token,
+        server.baseUrl,
+      );
       debugPrint('媒体库数量: ${libs.length}');
       libraries.value = libs;
 
       // 2. 继续观看（只显示视频，排除音乐）
-      final resume =
-          await api.getResumeItems(server.userId!, token, server.baseUrl);
+      final resume = await api.getResumeItems(
+        server.userId!,
+        token,
+        server.baseUrl,
+      );
       final videoResume = resume.where((i) => !i.isAudio).toList();
       debugPrint('继续观看数量: ${videoResume.length}');
       resumeItems.value = videoResume;
 
       // 3. 最近添加（只显示视频，排除音乐）
-      final recent = await api.getRecentItems(server.userId!, token,
-          server.baseUrl, limit: 20);
+      final recent = await api.getRecentItems(
+        server.userId!,
+        token,
+        server.baseUrl,
+        limit: 20,
+      );
       final videoRecent = recent.where((i) => !i.isAudio).toList();
       recentlyAddedItems.value = videoRecent;
       debugPrint('最近添加数量: ${videoRecent.length}');
@@ -77,8 +86,12 @@ class EmbyHomeController extends GetxController {
       for (final lib in libs) {
         try {
           final items = await api.getLatestItems(
-              server.userId!, token, server.baseUrl, lib.id,
-              limit: 16);
+            server.userId!,
+            token,
+            server.baseUrl,
+            lib.id,
+            limit: 16,
+          );
           latestMap[lib.id] = items;
           debugPrint('${lib.name}: 最新 ${items.length} 个');
         } catch (e) {

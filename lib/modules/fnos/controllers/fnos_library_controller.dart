@@ -15,7 +15,7 @@ class FnosLibraryController extends GetxController {
 
   final FnosServerController serverController =
       Get.find<FnosServerController>();
-  final FnosApiService api = FnosApiService();
+  FnosApiService get api => serverController.apiService;
 
   final RxList<FnosPlayListItem> items = <FnosPlayListItem>[].obs;
   final RxBool isLoading = false.obs;

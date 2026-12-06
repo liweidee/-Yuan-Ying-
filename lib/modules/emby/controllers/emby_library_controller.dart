@@ -7,6 +7,7 @@ import 'emby_server_controller.dart';
 class EmbyLibraryController extends GetxController {
   final String libraryId;
   final String libraryName;
+
   /// 库类型：movies / tvshows / music / homevideos / ...
   final String? collectionType;
 
@@ -18,7 +19,7 @@ class EmbyLibraryController extends GetxController {
 
   final EmbyServerController serverController =
       Get.find<EmbyServerController>();
-  final EmbyApiService api = EmbyApiService();
+  EmbyApiService get api => serverController.apiService;
 
   final RxList<EmbyMediaItem> items = <EmbyMediaItem>[].obs;
   final RxInt totalCount = 0.obs;
@@ -69,8 +70,11 @@ class EmbyLibraryController extends GetxController {
         loadData(refresh: false);
       }
     });
-    debounce(searchKeyword, (_) => loadData(refresh: true),
-        time: const Duration(milliseconds: 500));
+    debounce(
+      searchKeyword,
+      (_) => loadData(refresh: true),
+      time: const Duration(milliseconds: 500),
+    );
   }
 
   @override
@@ -102,16 +106,13 @@ class EmbyLibraryController extends GetxController {
         parentId: libraryId,
         startIndex: startIndex.value,
         limit: 40,
-        searchTerm: searchKeyword.value.isNotEmpty
-            ? searchKeyword.value
-            : null,
+        searchTerm: searchKeyword.value.isNotEmpty ? searchKeyword.value : null,
         includeItemTypes: _includeItemTypes, // ← 动态类型
         sortBy: sortBy.value,
         sortOrder: sortOrder.value,
       );
       final list = (result['Items'] as List?)
-              ?.map((e) =>
-                  EmbyMediaItem.fromJson(e as Map<String, dynamic>))
+              ?.map((e) => EmbyMediaItem.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [];
       final total = result['TotalRecordCount'] as int? ?? 0;

@@ -1,14 +1,21 @@
 import 'package:get/get.dart';
 import 'package:uuid/uuid.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
+import 'package:yuanying/modules/fnos/models/fnos_server_model.dart';
+import 'package:yuanying/modules/fnos/services/fnos_api_service.dart';
 import 'package:yuanying/utils/storage_manager.dart';
-import '../models/fnos_server_model.dart';
-import '../services/fnos_api_service.dart';
 
 class FnosServerController extends GetxController {
   final RxList<FnosServer> servers = <FnosServer>[].obs;
   final RxString currentServerId = ''.obs;
-  final FnosApiService apiService = FnosApiService();
+  late final FnosApiService apiService;
+
+  final Map<String, Future<String?>> _refreshInFlight = {};
+  final Map<String, String> _supersededTokens = {};
+
+  FnosServerController() {
+    apiService = FnosApiService(onUnauthorized: refreshSessionForRequest);
+  }
 
   FnosServer? get currentServer {
     if (currentServerId.isNotEmpty &&
@@ -40,9 +47,11 @@ class FnosServerController extends GetxController {
           FnosStorageKeys.servers,
         ) ??
         [];
-    servers.assignAll(list.map((e) {
-      return FnosServer.fromJson(Map<String, dynamic>.from(e as Map));
-    }));
+    servers.assignAll(
+      list.map((e) {
+        return FnosServer.fromJson(Map<String, dynamic>.from(e as Map));
+      }),
+    );
 
     final savedId = StorageManager.getSetting<String>(
           FnosStorageKeys.currentServerId,
@@ -104,6 +113,8 @@ class FnosServerController extends GetxController {
     }
     servers.refresh();
     await StorageManager.deleteSetting('${FnosStorageKeys.tokenPrefix}$id');
+    _refreshInFlight.remove(id);
+    _supersededTokens.removeWhere((_, serverId) => serverId == id);
   }
 
   Future<void> setDefault(String id) async {
@@ -118,13 +129,16 @@ class FnosServerController extends GetxController {
 
   Future<void> updateServerCredentials(
     String id,
-    String username,
-  ) async {
+    String username, {
+    String? password,
+  }) async {
     final index = servers.indexWhere((s) => s.id == id);
     if (index != -1) {
       servers[index] = servers[index].copyWith(
         userId: username,
         username: username,
+        password: password,
+        authExpired: false,
       );
       _saveToStorage();
       servers.refresh();
@@ -155,6 +169,11 @@ class FnosServerController extends GetxController {
 
   bool isLoggedIn(String serverId) => getToken(serverId) != null;
 
+  bool isAuthExpired(String serverId) {
+    final index = servers.indexWhere((s) => s.id == serverId);
+    return index != -1 && servers[index].authExpired;
+  }
+
   // ============================================================
   // 登录 / 退出
   // ============================================================
@@ -180,8 +199,121 @@ class FnosServerController extends GetxController {
     if (token == null || token.isEmpty) return false;
 
     await saveToken(serverId, token);
-    await updateServerCredentials(serverId, username);
+    await updateServerCredentials(serverId, username, password: password);
     return true;
+  }
+
+  /// API 请求收到未授权时调用。同一账号的并发请求共享一次重新登录。
+  Future<String?> refreshSessionForRequest(
+    String requestUrl,
+    String rejectedToken,
+  ) async {
+    final serverId = _findServerId(requestUrl, rejectedToken);
+    if (serverId == null) return null;
+    _rememberSupersededToken(rejectedToken, serverId);
+
+    final currentToken = getToken(serverId);
+    if (currentToken != null &&
+        currentToken.isNotEmpty &&
+        currentToken != rejectedToken) {
+      return currentToken;
+    }
+
+    final running = _refreshInFlight[serverId];
+    if (running != null) return running;
+
+    final refresh = _reauthenticate(serverId, rejectedToken);
+    _refreshInFlight[serverId] = refresh;
+    try {
+      return await refresh;
+    } finally {
+      if (identical(_refreshInFlight[serverId], refresh)) {
+        _refreshInFlight.remove(serverId);
+      }
+    }
+  }
+
+  Future<String?> _reauthenticate(
+    String serverId,
+    String rejectedToken,
+  ) async {
+    final index = servers.indexWhere((s) => s.id == serverId);
+    if (index == -1) return null;
+    final server = servers[index];
+    final username = server.username?.trim();
+    final password = server.password;
+    if (username == null || username.isEmpty || password == null) {
+      await _markAuthExpired(serverId);
+      return null;
+    }
+
+    try {
+      final result = await apiService.login(
+        baseUrl: server.baseUrl,
+        username: username,
+        password: password,
+      );
+      final data = result['data'];
+      final token = data is Map ? data['token']?.toString() : null;
+      if (result['code'] != 0 || token == null || token.isEmpty) {
+        await _markAuthExpired(serverId);
+        return null;
+      }
+
+      await saveToken(serverId, token);
+      await updateServerCredentials(
+        serverId,
+        username,
+        password: password,
+      );
+      _rememberSupersededToken(rejectedToken, serverId);
+      return token;
+    } catch (_) {
+      await _markAuthExpired(serverId);
+      return null;
+    }
+  }
+
+  String? _findServerId(String requestUrl, String rejectedToken) {
+    final supersededBy = _supersededTokens[rejectedToken];
+    if (supersededBy != null &&
+        servers.any((server) => server.id == supersededBy)) {
+      return supersededBy;
+    }
+
+    for (final server in servers) {
+      if (getToken(server.id) == rejectedToken) return server.id;
+    }
+
+    final normalizedRequest = _withoutTrailingSlash(requestUrl);
+    final matching = servers.where((server) {
+      final baseUrl = _withoutTrailingSlash(server.baseUrl);
+      return normalizedRequest == baseUrl ||
+          normalizedRequest.startsWith('$baseUrl/');
+    }).toList();
+    return matching.length == 1 ? matching.single.id : null;
+  }
+
+  void _rememberSupersededToken(String rejectedToken, String serverId) {
+    _supersededTokens[rejectedToken] = serverId;
+    if (_supersededTokens.length > 32) {
+      _supersededTokens.remove(_supersededTokens.keys.first);
+    }
+  }
+
+  Future<void> _markAuthExpired(String serverId) async {
+    final index = servers.indexWhere((s) => s.id == serverId);
+    if (index == -1) return;
+    servers[index] = servers[index].copyWith(authExpired: true);
+    _saveToStorage();
+    servers.refresh();
+  }
+
+  String _withoutTrailingSlash(String value) {
+    final withoutQuery = value.split('#').first.split('?').first;
+    return withoutQuery.endsWith('/')
+        ? withoutQuery.substring(0, withoutQuery.length - 1)
+        : withoutQuery;
   }
 
   Future<void> logout(String serverId) async {
@@ -192,6 +324,7 @@ class FnosServerController extends GetxController {
         id: servers[index].id,
         name: servers[index].name,
         baseUrl: servers[index].baseUrl,
+        authExpired: false,
         isDefault: servers[index].isDefault,
       );
       _saveToStorage();

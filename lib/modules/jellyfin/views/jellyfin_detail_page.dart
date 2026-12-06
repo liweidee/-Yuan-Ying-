@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
-import 'package:yuanying/core/theme/style.dart';
 import '../controllers/jellyfin_server_controller.dart';
 import '../controllers/jellyfin_download_controller.dart';
 import '../controllers/jellyfin_favorite_controller.dart';
@@ -25,11 +24,12 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
   late final String itemId;
   final JellyfinServerController serverController =
       Get.find<JellyfinServerController>();
-  final JellyfinApiService api = JellyfinApiService();
+  JellyfinApiService get api => serverController.apiService;
 
   final Rx<JellyfinMediaItem?> item = Rx(null);
   final RxList<JellyfinMediaItem> seasons = <JellyfinMediaItem>[].obs;
   final RxList<JellyfinMediaItem> episodes = <JellyfinMediaItem>[].obs;
+
   /// 专辑曲目
   final RxList<JellyfinMediaItem> albumTracks = <JellyfinMediaItem>[].obs;
   final RxInt selectedSeasonIndex = 0.obs;
@@ -43,6 +43,7 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
 
   // 从历史/继续观看进来时定位的初始集
   String? _initialEpisodeId;
+
   /// 定位到的 Episode/Audio（用于"继续播放 E05"按钮 + 播放指定集）
   final Rxn<JellyfinMediaItem> initialEpisode = Rxn<JellyfinMediaItem>();
 
@@ -105,21 +106,36 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
     if (isAudio) {
       if (supportsDirectPlay) {
         return JellyfinApiService.audioDirectStreamUrl(
-          baseUrl, itemId, sourceId, token, container,
+          baseUrl,
+          itemId,
+          sourceId,
+          token,
+          container,
         );
       } else {
         return JellyfinApiService.audioUniversalStreamUrl(
-          baseUrl, itemId, sourceId, token, container: container,
+          baseUrl,
+          itemId,
+          sourceId,
+          token,
+          container: container,
         );
       }
     }
     if (supportsDirectPlay) {
       return JellyfinApiService.directStreamUrl(
-        baseUrl, itemId, sourceId, token, container,
+        baseUrl,
+        itemId,
+        sourceId,
+        token,
+        container,
       );
     } else {
       return JellyfinApiService.hlsStreamUrl(
-        baseUrl, itemId, sourceId, token,
+        baseUrl,
+        itemId,
+        sourceId,
+        token,
       );
     }
   }
@@ -192,7 +208,11 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
     isLoading.value = true;
     try {
       final detail = await api.getItemInfo(
-          server.userId!, token, server.baseUrl, itemId);
+        server.userId!,
+        token,
+        server.baseUrl,
+        itemId,
+      );
       item.value = detail;
 
       // 同步收藏状态
@@ -221,7 +241,10 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
     isLoadingSeasons.value = true;
     try {
       final seasonsList = await api.getSeasons(
-        server.userId!, token, server.baseUrl, itemId,
+        server.userId!,
+        token,
+        server.baseUrl,
+        itemId,
       );
       seasons.value = seasonsList;
       if (seasonsList.isNotEmpty) {
@@ -235,10 +258,17 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
   }
 
   Future<void> _loadEpisodes(
-      JellyfinServer server, String token, String seasonId) async {
+    JellyfinServer server,
+    String token,
+    String seasonId,
+  ) async {
     try {
       final episodesList = await api.getEpisodes(
-        server.userId!, token, server.baseUrl, itemId, seasonId,
+        server.userId!,
+        token,
+        server.baseUrl,
+        itemId,
+        seasonId,
       );
       episodes.value = episodesList;
     } catch (e) {
@@ -250,7 +280,10 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
   Future<void> _loadAlbumTracks(JellyfinServer server, String token) async {
     try {
       final tracks = await api.getAlbumTracks(
-        server.userId!, token, server.baseUrl, itemId,
+        server.userId!,
+        token,
+        server.baseUrl,
+        itemId,
       );
       albumTracks.value = tracks;
       debugPrint('专辑 ${item.value?.name} 加载了 ${tracks.length} 首曲目');
@@ -298,7 +331,11 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
       final season = seasons[i];
       try {
         final eps = await api.getEpisodes(
-          server.userId!, token, server.baseUrl, detail.id, season.id,
+          server.userId!,
+          token,
+          server.baseUrl,
+          detail.id,
+          season.id,
         );
         for (final ep in eps) {
           if (ep.id == eid) {
@@ -345,8 +382,11 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
     SmartDialog.showLoading(msg: '获取播放信息...');
     try {
       final baseUrl = server.baseUrl;
-      final posterUrl =
-          JellyfinApiService.primaryImage(baseUrl, detail.id, maxWidth: 400);
+      final posterUrl = JellyfinApiService.primaryImage(
+        baseUrl,
+        detail.id,
+        maxWidth: 400,
+      );
 
       List<PlaySource> playSources = [];
       String defaultStreamUrl = '';
@@ -356,13 +396,20 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
       if (detail.isSeries) {
         try {
           final seasonsList = await api.getSeasons(
-            server.userId!, token, baseUrl, detail.id,
+            server.userId!,
+            token,
+            baseUrl,
+            detail.id,
           );
           if (seasonsList.isNotEmpty) {
             final sourcesList = <PlaySource>[];
             for (final season in seasonsList) {
               final episodesList = await api.getEpisodes(
-                server.userId!, token, baseUrl, detail.id, season.id,
+                server.userId!,
+                token,
+                baseUrl,
+                detail.id,
+                season.id,
               );
               if (episodesList.isEmpty) continue;
 
@@ -390,25 +437,31 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
               }
 
               if (episodeEntries.isNotEmpty) {
-                sourcesList.add(PlaySource(
-                  name: season.name,
-                  episodes: episodeEntries,
-                ));
+                sourcesList.add(
+                  PlaySource(
+                    name: season.name,
+                    episodes: episodeEntries,
+                  ),
+                );
               }
             }
             if (sourcesList.isNotEmpty) {
               playSources = sourcesList;
               final firstEpisode = await api.getEpisodes(
-                server.userId!, token, baseUrl, detail.id,
+                server.userId!,
+                token,
+                baseUrl,
+                detail.id,
                 seasonsList.first.id,
               );
               if (firstEpisode.isNotEmpty) {
                 defaultStreamUrl = await _resolveStreamUrl(
-                  server: server,
-                  token: token,
-                  itemId: firstEpisode.first.id,
-                  isAudio: firstEpisode.first.isAudio,
-                ) ?? '';
+                      server: server,
+                      token: token,
+                      itemId: firstEpisode.first.id,
+                      isAudio: firstEpisode.first.isAudio,
+                    ) ??
+                    '';
               }
             }
           }
@@ -420,11 +473,12 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
       // 电影或剧集加载失败：当前 item
       if (defaultStreamUrl.isEmpty) {
         defaultStreamUrl = await _resolveStreamUrl(
-          server: server,
-          token: token,
-          itemId: detail.id,
-          isAudio: detail.isAudio,
-        ) ?? '';
+              server: server,
+              token: token,
+              itemId: detail.id,
+              isAudio: detail.isAudio,
+            ) ??
+            '';
       }
 
       if (defaultStreamUrl.isEmpty) {
@@ -483,7 +537,9 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
         server: server,
         token: token,
         nameToTarget: Map<String, JellyfinPlaybackTarget>.from(
-            _playbackNameToTarget),
+          _playbackNameToTarget,
+        ),
+        api: serverController.apiService,
       );
 
       Get.toNamed(
@@ -527,8 +583,11 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
     SmartDialog.showLoading(msg: '准备播放列表...');
     try {
       final baseUrl = server.baseUrl;
-      final posterUrl =
-          JellyfinApiService.primaryImage(baseUrl, album.id, maxWidth: 400);
+      final posterUrl = JellyfinApiService.primaryImage(
+        baseUrl,
+        album.id,
+        maxWidth: 400,
+      );
 
       final episodes = <Episode>[];
       String? startStreamUrl;
@@ -592,7 +651,9 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
         server: server,
         token: token,
         nameToTarget: Map<String, JellyfinPlaybackTarget>.from(
-            _playbackNameToTarget),
+          _playbackNameToTarget,
+        ),
+        api: serverController.apiService,
       );
 
       Get.toNamed(
@@ -703,7 +764,8 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
           allEpisodes.add(Episode(name: episode.name, url: url));
         }
 
-        final sourceName = (currentDetail.isSeries && seasons.isNotEmpty &&
+        final sourceName = (currentDetail.isSeries &&
+                seasons.isNotEmpty &&
                 selectedSeasonIndex.value < seasons.length)
             ? seasons[selectedSeasonIndex.value].name
             : (currentDetail.isSeries ? '剧集' : currentDetail.type);
@@ -712,7 +774,10 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
           vodId: currentDetail.id,
           vodName: _effectiveVodName(currentDetail),
           vodPic: JellyfinApiService.primaryImage(
-              server.baseUrl, currentDetail.id, maxWidth: 400),
+            server.baseUrl,
+            currentDetail.id,
+            maxWidth: 400,
+          ),
           vodContent: currentDetail.overview ?? '',
           vodYear: currentDetail.productionYear?.toString() ?? '',
           vodRemarks: currentDetail.genres.join(' · '),
@@ -728,7 +793,9 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
         server: server,
         token: token,
         nameToTarget: Map<String, JellyfinPlaybackTarget>.from(
-            _playbackNameToTarget),
+          _playbackNameToTarget,
+        ),
+        api: serverController.apiService,
       );
 
       Get.toNamed(
@@ -741,7 +808,10 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
           if (videoDetail != null) 'sourceName': server.name,
           if (videoDetail != null)
             'vodPic': JellyfinApiService.primaryImage(
-                server.baseUrl, currentDetail!.id, maxWidth: 400),
+              server.baseUrl,
+              currentDetail!.id,
+              maxWidth: 400,
+            ),
           'isDirectPushMode': true,
           'playbackEventListener': listener, // ★
         },
@@ -855,7 +925,10 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
       SmartDialog.showLoading(msg: '正在加载季列表...');
       try {
         seasonsList = await api.getSeasons(
-          server.userId!, token, server.baseUrl, series.id,
+          server.userId!,
+          token,
+          server.baseUrl,
+          series.id,
         );
       } catch (e) {
         SmartDialog.dismiss();
@@ -881,7 +954,11 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
       builder: (_) => _SeriesDownloadSheet(
         seasons: seasonsList,
         loadEpisodes: (seasonId) => api.getEpisodes(
-          server.userId!, token, server.baseUrl, series.id, seasonId,
+          server.userId!,
+          token,
+          server.baseUrl,
+          series.id,
+          seasonId,
         ),
       ),
     );
@@ -902,7 +979,10 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
       SmartDialog.showLoading(msg: '正在加载曲目列表...');
       try {
         tracks = await api.getAlbumTracks(
-          server.userId!, token, server.baseUrl, album.id,
+          server.userId!,
+          token,
+          server.baseUrl,
+          album.id,
         );
       } catch (e) {
         SmartDialog.dismiss();
@@ -991,9 +1071,7 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
     final List<JellyfinMediaItem> toDownload =
         identical(choice, _albumDownloadAllSentinel)
             ? tracks
-            : (choice is JellyfinMediaItem
-                ? [choice]
-                : <JellyfinMediaItem>[]);
+            : (choice is JellyfinMediaItem ? [choice] : <JellyfinMediaItem>[]);
 
     if (toDownload.isEmpty) return;
 
@@ -1013,18 +1091,21 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
 
     int added = 0;
     for (final item in items) {
-      if (downloadCtrl.items
-          .any((i) => i.id == item.id && i.serverId == server.id)) {
+      if (downloadCtrl.items.any(
+        (i) => i.id == item.id && i.serverId == server.id,
+      )) {
         continue;
       }
-      unawaited(downloadCtrl.addDownload(
-        itemId: item.id,
-        name: item.name,
-        imageTag: null,
-        serverId: server.id,
-        baseUrl: server.baseUrl,
-        token: token,
-      ));
+      unawaited(
+        downloadCtrl.addDownload(
+          itemId: item.id,
+          name: item.name,
+          imageTag: null,
+          serverId: server.id,
+          baseUrl: server.baseUrl,
+          token: token,
+        ),
+      );
       added++;
     }
 
@@ -1109,8 +1190,10 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
         }
         if (error.isNotEmpty) {
           return Center(
-            child: Text(error.value,
-                style: TextStyle(color: colorScheme.error)),
+            child: Text(
+              error.value,
+              style: TextStyle(color: colorScheme.error),
+            ),
           );
         }
         final detail = item.value!;
@@ -1122,13 +1205,17 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
         // 优先用 Backdrop；没有则用 Primary 当背景
         // （音乐专辑通常没有 Backdrop，只有 Primary）
         final backdropUrl = JellyfinApiService.displayBackdropOrPrimary(
-            server.baseUrl, detail,
-            maxWidth: 1280,
-            apiKey: serverController.getToken(server.id));
-        
+          server.baseUrl,
+          detail,
+          maxWidth: 1280,
+          apiKey: serverController.getToken(server.id),
+        );
+
         final posterUrl = JellyfinApiService.primaryImage(
-            server.baseUrl, detail.id,
-            maxWidth: 400);
+          server.baseUrl,
+          detail.id,
+          maxWidth: 400,
+        );
 
         return CustomScrollView(
           slivers: [
@@ -1153,19 +1240,19 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
                   width: 56,
                   height: 56,
                   child: Center(
-                    child: Obx(() => _overlayCircleButton(
-                          icon: isFavorite.value
-                              ? Icons.favorite
-                              : Icons.favorite_border,
-                          iconColor: isFavorite.value
-                              ? colorScheme.primary
-                              : Colors.white,
-                          onPressed: isFavoriteLoading.value
-                              ? null
-                              : _toggleFavorite,
-                          tooltip:
-                              isFavorite.value ? '取消收藏' : '收藏',
-                        )),
+                    child: Obx(
+                      () => _overlayCircleButton(
+                        icon: isFavorite.value
+                            ? Icons.favorite
+                            : Icons.favorite_border,
+                        iconColor: isFavorite.value
+                            ? colorScheme.primary
+                            : Colors.white,
+                        onPressed:
+                            isFavoriteLoading.value ? null : _toggleFavorite,
+                        tooltip: isFavorite.value ? '取消收藏' : '收藏',
+                      ),
+                    ),
                   ),
                 ),
                 const SizedBox(width: 4),
@@ -1179,8 +1266,11 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
                       fit: BoxFit.cover,
                       errorBuilder: (_, __, ___) => Container(
                         color: colorScheme.surfaceVariant,
-                        child: Icon(Icons.movie,
-                            size: 64, color: colorScheme.outline),
+                        child: Icon(
+                          Icons.movie,
+                          size: 64,
+                          color: colorScheme.outline,
+                        ),
                       ),
                     ),
                     DecoratedBox(
@@ -1223,19 +1313,24 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
                       children: [
                         if (detail.productionYear != null)
                           _buildMetaChip(
-                              '${detail.productionYear}', colorScheme),
+                            '${detail.productionYear}',
+                            colorScheme,
+                          ),
                         if (detail.communityRating != null)
                           _buildMetaChip(
-                              '⭐ ${detail.communityRating!.toStringAsFixed(1)}',
-                              colorScheme),
+                            '⭐ ${detail.communityRating!.toStringAsFixed(1)}',
+                            colorScheme,
+                          ),
                         if (detail.runtimeTicks != null)
                           _buildMetaChip(
-                              _formatDuration(detail.runtimeTicks!),
-                              colorScheme),
-                        if (detail.isMusicAlbum &&
-                            detail.artists.isNotEmpty)
+                            _formatDuration(detail.runtimeTicks!),
+                            colorScheme,
+                          ),
+                        if (detail.isMusicAlbum && detail.artists.isNotEmpty)
                           _buildMetaChip(
-                              detail.artists.join(' / '), colorScheme),
+                            detail.artists.join(' / '),
+                            colorScheme,
+                          ),
                       ],
                     ),
                     const SizedBox(height: 12),
@@ -1259,9 +1354,7 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
                       if (initEp != null) {
                         final epLabel = initEp.indexNumber != null
                             ? 'E${initEp.indexNumber!.toString().padLeft(2, '0')}'
-                            : (initEp.name.isNotEmpty
-                                ? initEp.name
-                                : '上一集');
+                            : (initEp.name.isNotEmpty ? initEp.name : '上一集');
                         primaryLabel = '继续播放 $epLabel';
                       } else if (detail.isMusicAlbum) {
                         primaryLabel = '播放专辑';
@@ -1283,7 +1376,8 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
                                 backgroundColor: colorScheme.primary,
                                 foregroundColor: colorScheme.onPrimary,
                                 padding: const EdgeInsets.symmetric(
-                                    vertical: 14),
+                                  vertical: 14,
+                                ),
                               ),
                             ),
                           ),
@@ -1295,10 +1389,10 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
                               label: const Text('下载'),
                               style: OutlinedButton.styleFrom(
                                 foregroundColor: colorScheme.primary,
-                                side:
-                                    BorderSide(color: colorScheme.primary),
+                                side: BorderSide(color: colorScheme.primary),
                                 padding: const EdgeInsets.symmetric(
-                                    vertical: 14),
+                                  vertical: 14,
+                                ),
                               ),
                             ),
                           ),
@@ -1327,7 +1421,6 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
                       ),
                       const SizedBox(height: 24),
                     ],
-
                     if (detail.isSeries) ...[
                       _buildSeasonsSection(
                         colorScheme: colorScheme,
@@ -1336,7 +1429,6 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
                       ),
                       const SizedBox(height: 24),
                     ],
-
                     if (detail.isMusicAlbum) ...[
                       _buildAlbumTracksSection(
                         colorScheme: colorScheme,
@@ -1344,7 +1436,6 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
                       ),
                       const SizedBox(height: 24),
                     ],
-
                     if (detail.people.isNotEmpty) ...[
                       Text(
                         '演员阵容',
@@ -1356,7 +1447,10 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
                       ),
                       const SizedBox(height: 8),
                       _buildCastSection(
-                          detail.people, server.baseUrl, colorScheme),
+                        detail.people,
+                        server.baseUrl,
+                        colorScheme,
+                      ),
                       const SizedBox(height: 24),
                     ],
                   ],
@@ -1498,8 +1592,11 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
               ),
             const SizedBox(width: 8),
             IconButton(
-              icon: Icon(Icons.download_outlined,
-                  color: colorScheme.outline, size: 18),
+              icon: Icon(
+                Icons.download_outlined,
+                color: colorScheme.outline,
+                size: 18,
+              ),
               tooltip: '下载此曲',
               onPressed: () => _downloadEpisodeQuick(track),
               padding: EdgeInsets.zero,
@@ -1536,33 +1633,35 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
         if (seasons.isNotEmpty)
           SizedBox(
             height: 36,
-            child: Obx(() => ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: seasons.length,
-                  itemBuilder: (ctx, i) {
-                    final season = seasons[i];
-                    final isSelected = i == selectedSeasonIndex.value;
-                    return Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(season.name),
-                        selected: isSelected,
-                        selectedColor: colorScheme.primary,
-                        backgroundColor: colorScheme.surfaceVariant,
-                        labelStyle: TextStyle(
-                          color: isSelected
-                              ? colorScheme.onPrimary
-                              : colorScheme.onSurfaceVariant,
-                          fontSize: 13,
-                        ),
-                        onSelected: (_) {
-                          selectedSeasonIndex.value = i;
-                          _loadEpisodes(server, token, season.id);
-                        },
+            child: Obx(
+              () => ListView.builder(
+                scrollDirection: Axis.horizontal,
+                itemCount: seasons.length,
+                itemBuilder: (ctx, i) {
+                  final season = seasons[i];
+                  final isSelected = i == selectedSeasonIndex.value;
+                  return Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(season.name),
+                      selected: isSelected,
+                      selectedColor: colorScheme.primary,
+                      backgroundColor: colorScheme.surfaceVariant,
+                      labelStyle: TextStyle(
+                        color: isSelected
+                            ? colorScheme.onPrimary
+                            : colorScheme.onSurfaceVariant,
+                        fontSize: 13,
                       ),
-                    );
-                  },
-                )),
+                      onSelected: (_) {
+                        selectedSeasonIndex.value = i;
+                        _loadEpisodes(server, token, season.id);
+                      },
+                    ),
+                  );
+                },
+              ),
+            ),
           ),
         const SizedBox(height: 8),
         Obx(() {
@@ -1583,8 +1682,7 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
           }
           return Column(
             children: episodes
-                .map((ep) =>
-                    _buildEpisodeItem(ep, server.baseUrl, colorScheme))
+                .map((ep) => _buildEpisodeItem(ep, server.baseUrl, colorScheme))
                 .toList(),
           );
         }),
@@ -1593,9 +1691,15 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
   }
 
   Widget _buildEpisodeItem(
-      JellyfinMediaItem episode, String baseUrl, ColorScheme colorScheme) {
-    final thumbUrl =
-        JellyfinApiService.primaryImage(baseUrl, episode.id, maxWidth: 300);
+    JellyfinMediaItem episode,
+    String baseUrl,
+    ColorScheme colorScheme,
+  ) {
+    final thumbUrl = JellyfinApiService.primaryImage(
+      baseUrl,
+      episode.id,
+      maxWidth: 300,
+    );
     final progress = episode.userData?.playedPercentage != null
         ? episode.userData!.playedPercentage! / 100
         : null;
@@ -1608,9 +1712,7 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
         padding: const EdgeInsets.symmetric(vertical: 6),
         decoration: BoxDecoration(
           // 高亮背景
-          color: isInitial
-              ? colorScheme.primary.withOpacity(0.08)
-              : null,
+          color: isInitial ? colorScheme.primary.withOpacity(0.08) : null,
           border: Border(
             bottom: BorderSide(
               color: colorScheme.surfaceVariant,
@@ -1634,8 +1736,10 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
                       height: 68,
                       errorBuilder: (_, __, ___) => Container(
                         color: colorScheme.surfaceVariant,
-                        child: Icon(Icons.play_circle_outline,
-                            color: colorScheme.outline),
+                        child: Icon(
+                          Icons.play_circle_outline,
+                          color: colorScheme.outline,
+                        ),
                       ),
                     ),
                     if (progress != null)
@@ -1683,8 +1787,11 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
               ),
             ),
             IconButton(
-              icon: Icon(Icons.download_outlined,
-                  color: colorScheme.outline, size: 20),
+              icon: Icon(
+                Icons.download_outlined,
+                color: colorScheme.outline,
+                size: 20,
+              ),
               tooltip: '下载此集',
               onPressed: () => _downloadEpisodeQuick(episode),
             ),
@@ -1698,7 +1805,10 @@ class _JellyfinDetailPageState extends State<JellyfinDetailPage> {
   // 演员
   // ============================================================
   Widget _buildCastSection(
-      List<JellyfinPerson> people, String baseUrl, ColorScheme colorScheme) {
+    List<JellyfinPerson> people,
+    String baseUrl,
+    ColorScheme colorScheme,
+  ) {
     final actors = people.where((p) => p.type == 'Actor').take(12).toList();
     if (actors.isEmpty) return const SizedBox.shrink();
 
@@ -1977,7 +2087,9 @@ class _SeriesDownloadSheetState extends State<_SeriesDownloadSheet> {
                         },
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                              horizontal: 16, vertical: 10),
+                            horizontal: 16,
+                            vertical: 10,
+                          ),
                           child: Row(
                             children: [
                               Icon(
@@ -2001,7 +2113,8 @@ class _SeriesDownloadSheetState extends State<_SeriesDownloadSheet> {
                                   width: 16,
                                   height: 16,
                                   child: CircularProgressIndicator(
-                                      strokeWidth: 2),
+                                    strokeWidth: 2,
+                                  ),
                                 )
                               else if (eps.isNotEmpty)
                                 Text(
@@ -2049,8 +2162,7 @@ class _SeriesDownloadSheetState extends State<_SeriesDownloadSheet> {
                               left: 56,
                               right: 16,
                             ),
-                            controlAffinity:
-                                ListTileControlAffinity.trailing,
+                            controlAffinity: ListTileControlAffinity.trailing,
                           ),
                         ),
                       const Divider(height: 1),

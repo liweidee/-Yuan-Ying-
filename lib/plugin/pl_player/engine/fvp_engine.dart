@@ -29,6 +29,7 @@ import '../player_pref.dart';
 import '../../../utils/feed_back.dart';
 import 'i_player_engine.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
+import 'package:yuanying/plugin/pl_player/utils/battery_state_policy.dart';
 import '../utils/fullscreen.dart';
 import '../../../utils/platform_utils.dart';
 import 'package:yuanying/utils/image_utils.dart';
@@ -378,21 +379,44 @@ class FvpEngine implements IPlayerEngine {
 
   /// 根据当前状态（是否全屏 + 是否显示电池图标）同步电池监听的启停。
   void _syncBatteryListener() {
-    final shouldRun = isFullScreen.value && PlayerPref.showBatteryLevel;
+    final shouldRun = BatteryStatePolicy.shouldMonitor(
+      isFullScreen: isFullScreen.value,
+      batteryPosition: PlayerPref.batteryPosition,
+    );
     if (shouldRun) {
-      _startBatteryListener();
+      unawaited(_startBatteryListener());
     } else {
       _stopBatteryListener();
     }
   }
 
-  void _startBatteryListener() {
+  @override
+  Future<void> syncBatteryState() async {
+    final shouldRun = BatteryStatePolicy.shouldMonitor(
+      isFullScreen: isFullScreen.value,
+      batteryPosition: PlayerPref.batteryPosition,
+    );
+    if (shouldRun) {
+      await _startBatteryListener();
+    } else {
+      _stopBatteryListener();
+    }
+  }
+
+  Future<void> _startBatteryListener() async {
     if (_batterySubscription == null) {
       _batterySubscription = _battery.onBatteryStateChanged.listen((_) {
         _updateBatteryLevel();
       });
     }
-    _updateBatteryLevel();
+    await _updateBatteryLevel();
+    if (!BatteryStatePolicy.shouldMonitor(
+      isFullScreen: isFullScreen.value,
+      batteryPosition: PlayerPref.batteryPosition,
+    )) {
+      _stopBatteryListener();
+      return;
+    }
     if (_batteryTimer == null) {
       _batteryTimer = Timer.periodic(const Duration(seconds: 30), (_) {
         _updateBatteryLevel();

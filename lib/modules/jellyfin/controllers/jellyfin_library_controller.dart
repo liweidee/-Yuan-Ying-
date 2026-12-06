@@ -7,6 +7,7 @@ import 'jellyfin_server_controller.dart';
 class JellyfinLibraryController extends GetxController {
   final String libraryId;
   final String libraryName;
+
   /// 库类型：movies / tvshows / music / homevideos / ...
   final String? collectionType;
 
@@ -18,7 +19,7 @@ class JellyfinLibraryController extends GetxController {
 
   final JellyfinServerController serverController =
       Get.find<JellyfinServerController>();
-  final JellyfinApiService api = JellyfinApiService();
+  JellyfinApiService get api => serverController.apiService;
 
   final RxList<JellyfinMediaItem> items = <JellyfinMediaItem>[].obs;
   final RxInt totalCount = 0.obs;
@@ -69,8 +70,11 @@ class JellyfinLibraryController extends GetxController {
         loadData(refresh: false);
       }
     });
-    debounce(searchKeyword, (_) => loadData(refresh: true),
-        time: const Duration(milliseconds: 500));
+    debounce(
+      searchKeyword,
+      (_) => loadData(refresh: true),
+      time: const Duration(milliseconds: 500),
+    );
   }
 
   @override
@@ -102,16 +106,15 @@ class JellyfinLibraryController extends GetxController {
         parentId: libraryId,
         startIndex: startIndex.value,
         limit: 40,
-        searchTerm: searchKeyword.value.isNotEmpty
-            ? searchKeyword.value
-            : null,
+        searchTerm: searchKeyword.value.isNotEmpty ? searchKeyword.value : null,
         includeItemTypes: _includeItemTypes, // ← 动态类型
         sortBy: sortBy.value,
         sortOrder: sortOrder.value,
       );
       final list = (result['Items'] as List?)
-              ?.map((e) =>
-                  JellyfinMediaItem.fromJson(e as Map<String, dynamic>))
+              ?.map(
+                (e) => JellyfinMediaItem.fromJson(e as Map<String, dynamic>),
+              )
               .toList() ??
           [];
       final total = result['TotalRecordCount'] as int? ?? 0;
