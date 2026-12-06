@@ -21,7 +21,7 @@ Future<T?> showAppSheetBox<T>(
   return showModalBottomSheet<T>(
     context: context,
     isScrollControlled: true,
-    showDragHandle: showDragHandle,
+    showDragHandle: false,
     constraints: BoxConstraints(
       maxWidth: 560,
       maxHeight: maxHeight.clamp(0.0, media.size.height),
@@ -35,9 +35,35 @@ Future<T?> showAppSheetBox<T>(
     ),
     builder: (sheetContext) => Material(
       type: MaterialType.transparency,
-      child: builder(sheetContext),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (showDragHandle) const BrowserSheetDragHandle(),
+          Flexible(child: builder(sheetContext)),
+        ],
+      ),
     ),
   );
+}
+
+/// Browser sheet handle, matching the home page's custom bottom sheets.
+class BrowserSheetDragHandle extends StatelessWidget {
+  const BrowserSheetDragHandle({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      key: const ValueKey('browser_sheet_drag_handle'),
+      margin: const EdgeInsets.only(top: 12),
+      width: 40,
+      height: 4,
+      decoration: BoxDecoration(
+        color: colorScheme.outline.withValues(alpha: 0.3),
+        borderRadius: BorderRadius.circular(2),
+      ),
+    );
+  }
 }
 
 Widget sheetScrollBody(BuildContext context, Widget child) {

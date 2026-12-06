@@ -72,7 +72,7 @@ Future<String?> showLiveConfigSheet({
   return showModalBottomSheet<String>(
     context: context,
     isScrollControlled: true,
-    showDragHandle: true,
+    showDragHandle: false,
     useSafeArea: true,
     constraints: const BoxConstraints(maxWidth: 560),
     backgroundColor: Theme.of(context).colorScheme.surface,
@@ -92,6 +92,9 @@ Future<String?> showLiveConfigSheet({
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const SizedBox(height: 8),
+              const LiveSheetDragHandle(),
+              const SizedBox(height: 10),
               LiveSheetHeader(
                 title: '直播配置',
                 countText: '${configs.length} 个',

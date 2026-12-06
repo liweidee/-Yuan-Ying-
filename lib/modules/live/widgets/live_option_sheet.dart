@@ -12,6 +12,23 @@ double liveSheetMaxHeight(
   );
 }
 
+class LiveSheetDragHandle extends StatelessWidget {
+  const LiveSheetDragHandle({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      width: 40,
+      height: 4,
+      decoration: BoxDecoration(
+        color: colorScheme.outline.withValues(alpha: 0.3),
+        borderRadius: BorderRadius.circular(2),
+      ),
+    );
+  }
+}
+
 class LiveSheetHeader extends StatelessWidget {
   final String title;
   final String countText;

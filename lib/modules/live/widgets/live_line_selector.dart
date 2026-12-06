@@ -66,7 +66,7 @@ Future<int?> showLiveLineSheet({
   return showModalBottomSheet<int>(
     context: context,
     isScrollControlled: true,
-    showDragHandle: true,
+    showDragHandle: false,
     useSafeArea: true,
     constraints: const BoxConstraints(maxWidth: 560),
     backgroundColor: Theme.of(context).colorScheme.surface,
@@ -85,6 +85,9 @@ Future<int?> showLiveLineSheet({
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              const SizedBox(height: 8),
+              const LiveSheetDragHandle(),
+              const SizedBox(height: 10),
               LiveSheetHeader(
                 title: '播放线路',
                 countText: '${channel.urls.length} 条',

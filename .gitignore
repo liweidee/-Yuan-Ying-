@@ -150,13 +150,12 @@ pili_release.json
 
 /dist
 
-test*
-!/test/
-!/test/modules/
-!/test/modules/push/
-!/test/modules/push/**
-!/test/services/
-!/test/services/desktop/
-!/test/services/desktop/**
+# Local-only tests
+/test/
+
+# Vendored plugin tests are local maintenance aids, not YuanYing CI tests.
+/third_party/flutter_inappwebview_windows/test/
+/third_party/flutter_inappwebview_windows/example/test/
+/third_party/flutter_inappwebview_windows/build/
 
 .venv_py*

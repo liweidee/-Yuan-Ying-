@@ -274,3 +274,29 @@ Windows 实机至少复测：
 - `windows/in_app_webview/in_app_webview.cpp`：WebView2 原生事件与异步回调
 - `windows/in_app_webview/webview_channel_delegate.cpp`：Dart/原生方法回调解码
 - `windows/types/base_callback_result.h`：回调结果 optional 基础类型
+
+## 11. 本地测试目录
+
+本目录的 `test/` 不纳入源影 Git 跟踪，也不属于项目默认 CI：
+
+- 它是 Fushi 插件的维护测试集，部分测试依赖“当前目录必须是插件包根目录”。
+- 其中 `flutter_inappwebview_windows_test.dart` 是上游模板，没有 `main()`，
+  不能作为有效测试文件。
+- 源影根目录的 `flutter test --no-pub` 默认只运行根 `test/`，不会自动执行这里。
+
+需要维护插件时可手动运行：
+
+```powershell
+Set-Location third_party/flutter_inappwebview_windows
+flutter test --no-pub test
+```
+
+测试生成的 `third_party/flutter_inappwebview_windows/build/` 是本地缓存，
+同样不纳入 Git 跟踪。
+
+`example/test/widget_test.dart` 是只有换行符的模板文件，既没有测试内容，
+也不参与插件构建，同样不纳入 Git 跟踪。`windows/test/` 则不能忽略：
+它被 Windows CMake 的测试目标实际引用。
+
+与元影业务行为相关、需要进入 CI 的回归测试应放在源影自己的 `test/` 下，
+而不是直接依赖这个 vendored 测试目录。

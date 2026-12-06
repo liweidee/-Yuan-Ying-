@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../models/epg_programme.dart';
+import 'package:yuanying/modules/live/widgets/live_option_sheet.dart';
 
 class LiveEpgSheet extends StatelessWidget {
   final String channelName;
@@ -32,15 +33,7 @@ class LiveEpgSheet extends StatelessWidget {
             // 头部（本次唯一改动区域）
             // ============================================================
             const SizedBox(height: 8),
-            // 拖拽把手：略微加宽加高，圆角更柔和
-            Container(
-              width: 44,
-              height: 5,
-              decoration: BoxDecoration(
-                color: colorScheme.outline.withOpacity(0.35),
-                borderRadius: BorderRadius.circular(3),
-              ),
-            ),
+            const LiveSheetDragHandle(),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
               child: Row(
@@ -71,21 +64,17 @@ class LiveEpgSheet extends StatelessWidget {
                       ],
                     ),
                   ),
-                  // 圆形半透明关闭按钮（比裸 IconButton 精致）
-                  Material(
-                    color: colorScheme.surfaceContainerHighest.withOpacity(0.6),
-                    shape: const CircleBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      onTap: () => Navigator.pop(context),
-                      child: Padding(
-                        padding: const EdgeInsets.all(6),
-                        child: Icon(
-                          Icons.close_rounded,
-                          size: 18,
-                          color: colorScheme.onSurfaceVariant,
-                        ),
-                      ),
+                  IconButton(
+                    tooltip: '关闭',
+                    onPressed: () => Navigator.pop(context),
+                    visualDensity: VisualDensity.compact,
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.transparent,
+                    ),
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ],
