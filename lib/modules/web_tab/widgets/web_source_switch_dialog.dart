@@ -8,12 +8,16 @@ class WebSourceSwitchDialog extends StatefulWidget {
   final String currentId;
   final List<ManualSourceItem> items;
   final void Function(ManualSourceItem) onSelect;
+  final VoidCallback? onAddWebHomeSource;
+  final VoidCallback? onManageExtensions;
 
   const WebSourceSwitchDialog({
     super.key,
     required this.currentId,
     required this.items,
     required this.onSelect,
+    this.onAddWebHomeSource,
+    this.onManageExtensions,
   });
 
   @override
@@ -65,9 +69,26 @@ class _WebSourceSwitchDialogState extends State<WebSourceSwitchDialog> {
                       ),
                     ),
                     const Spacer(),
-                    // 唯一入口：去手动源管理
+                    if (widget.onAddWebHomeSource != null)
+                      IconButton(
+                        tooltip: '添加 WebHome 源',
+                        icon: const Icon(Icons.add, size: 20),
+                        onPressed: () {
+                          Navigator.pop(context);
+                          widget.onAddWebHomeSource!();
+                        },
+                      ),
+                    if (widget.onManageExtensions != null)
+                      IconButton(
+                        tooltip: 'WebHome 扩展',
+                        icon: const Icon(Icons.extension_outlined, size: 20),
+                        onPressed: () {
+                          Navigator.pop(context);
+                          widget.onManageExtensions!();
+                        },
+                      ),
                     IconButton(
-                      tooltip: '管理',
+                      tooltip: '手动源管理',
                       icon: const Icon(Icons.settings_outlined, size: 20),
                       onPressed: () {
                         Navigator.pop(context);

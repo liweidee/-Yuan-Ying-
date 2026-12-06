@@ -6,6 +6,7 @@ import 'dart:convert';
 /// 代理之间复用。
 abstract final class ProxyContract {
   static const mediaProxyPath = '/mediaProxy';
+  static const webResourcePath = '/webResource';
   static const adBlockPath = '/adblock';
 
   static bool isLoopbackHost(String host) =>
@@ -16,7 +17,9 @@ abstract final class ProxyContract {
       final uri = Uri.parse(url);
       if (uri.scheme != 'http' || !isLoopbackHost(uri.host)) return null;
 
-      if (uri.path == mediaProxyPath) return uri;
+      if (uri.path == mediaProxyPath || uri.path == webResourcePath) {
+        return uri;
+      }
       if (uri.path != '/proxy') return null;
 
       // `/proxy` 只作为盘源生成 URL 的输入别名。AdBlock 使用 /adblock，
@@ -43,7 +46,7 @@ abstract final class ProxyContract {
       final uri = Uri.parse(url);
       return uri.scheme == 'http' &&
           isLoopbackHost(uri.host) &&
-          uri.path == mediaProxyPath;
+          (uri.path == mediaProxyPath || uri.path == webResourcePath);
     } catch (_) {
       return false;
     }

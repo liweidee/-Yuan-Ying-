@@ -4,6 +4,49 @@ import 'package:get/get.dart';
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/core/theme/style.dart';
 
+enum BarVisibilityChange { show, hide }
+
+/// 即时模式只在用户明确改变滚动方向时切换栏位。
+BarVisibilityChange? barVisibilityChangeForDirection(
+  ScrollDirection direction,
+) {
+  return switch (direction) {
+    ScrollDirection.forward => BarVisibilityChange.show,
+    ScrollDirection.reverse => BarVisibilityChange.hide,
+    ScrollDirection.idle => null,
+  };
+}
+
+/// 计算同步模式应用的通知偏移。
+///
+/// 只消费用户直接拖拽产生的更新；惯性滚动、弹簧回弹和控制器滚动均不驱动
+/// 栏位，避免边界处的非用户位移把已经隐藏的栏位重新带出来。
+double? syncBarOffsetAfterNotification({
+  required double currentOffset,
+  required double maxOffset,
+  required ScrollNotification notification,
+}) {
+  final metrics = notification.metrics;
+  if (metrics.axis == Axis.horizontal) return null;
+
+  if (notification is ScrollUpdateNotification) {
+    if (notification.dragDetails == null) return null;
+
+    final scrollDelta = notification.scrollDelta ?? 0;
+    if (metrics.pixels < 0.0 && scrollDelta > 0.0) return null;
+    return (currentOffset + scrollDelta).clamp(0.0, maxOffset).toDouble();
+  }
+
+  if (notification is OverscrollNotification) {
+    if (notification.dragDetails == null) return null;
+    return (currentOffset + notification.overscroll)
+        .clamp(0.0, maxOffset)
+        .toDouble();
+  }
+
+  return null;
+}
+
 /// 通用页面状态基类，负责处理顶部栏/底部栏的滚动隐藏逻辑
 /// 支持两种模式：
 /// - 同步模式（sync）：通过 barOffset 偏移量连续变化
@@ -58,26 +101,13 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T> {
     // if (!_mainController.useBottomNav.value) return false;
     if (notification.metrics.axis == Axis.horizontal) return false;
 
-    switch (notification.direction) {
-      case ScrollDirection.forward:   // 向上滚动（手指从下往上滑）→ 显示栏
-        _showTopBar?.value = true;
-        _showBottomBar?.value = true;
-        break;
-      case ScrollDirection.reverse:   // 向下滚动（手指从上往下滑）→ 隐藏栏
-        _showTopBar?.value = false;
-        _showBottomBar?.value = false;
-        break;
-      default:
-        break;
-    }
-    return false;
-  }
+    final change = barVisibilityChangeForDirection(notification.direction);
+    if (change == null) return false;
 
-  /// 同步模式偏移更新辅助方法
-  void _updateOffset(double scrollDelta) {
-    final oldValue = _barOffset!.value;
-    final newValue = (oldValue + scrollDelta).clamp(0.0, Style.topBarHeight);
-    _barOffset!.value = newValue;
+    final visible = change == BarVisibilityChange.show;
+    _showTopBar?.value = visible;
+    _showBottomBar?.value = visible;
+    return false;
   }
 
   /// 同步模式通知处理：根据滚动增量累计偏移量
@@ -88,19 +118,18 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T> {
     if (metrics.axis == Axis.horizontal) return false;
 
     if (notification is ScrollUpdateNotification) {
-      // 忽略非拖拽触发的滚动（例如惯性滚动）
-      // if (notification.dragDetails == null) return false;
-      // 如果是非拖拽事件（鼠标滚轮/惯性），且列表已在顶部或下拉过头，则忽略更新
-      if (notification.dragDetails == null && metrics.pixels <= 0) {
-        return false;
-      }
+      final newValue = syncBarOffsetAfterNotification(
+        currentOffset: _barOffset!.value,
+        maxOffset: Style.topBarHeight,
+        notification: notification,
+      );
+      if (newValue == null) return false;
+
       final pixel = metrics.pixels;
       final scrollDelta = notification.scrollDelta ?? 0;
-      if (pixel < 0.0 && scrollDelta > 0) return false;
 
       if (needsCorrection) {
         final oldValue = _barOffset!.value;
-        final newValue = (oldValue + scrollDelta).clamp(0.0, Style.topBarHeight);
         final correction = oldValue - newValue;
         if (correction != 0) {
           _barOffset!.value = newValue;
@@ -108,13 +137,20 @@ abstract class CommonPageState<T extends StatefulWidget> extends State<T> {
           Scrollable.of(notification.context!).position.correctBy(correction);
         }
       } else {
-        _updateOffset(scrollDelta);
+        _barOffset!.value = newValue;
       }
       return false;
     }
 
     if (notification is OverscrollNotification) {
-      _updateOffset(notification.overscroll);
+      final newValue = syncBarOffsetAfterNotification(
+        currentOffset: _barOffset!.value,
+        maxOffset: Style.topBarHeight,
+        notification: notification,
+      );
+      if (newValue != null) {
+        _barOffset!.value = newValue;
+      }
       return false;
     }
 

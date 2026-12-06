@@ -154,6 +154,11 @@ class ManualSourceItem {
 
   String get displayName => customDisplayName ?? '$name(${type.label})';
 
+  String get webHomeKey {
+    final configured = runtimeSite?['key']?.toString().trim() ?? '';
+    return configured.isNotEmpty ? configured : sourceKey ?? id;
+  }
+
   String get sizeText {
     if (online || !type.isFileBased) return '';
     if (size < 1024) return '${size}B';

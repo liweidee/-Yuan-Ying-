@@ -1,0 +1,15 @@
+{
+  "id": "yuanying-webhome-selftest-source",
+  "name": "源影 WebHome 自检",
+  "extensions": [
+    {
+      "id": "win-webhome-runtime-probe",
+      "name": "源影 WebHome 自检",
+      "version": "1.1.0",
+      "runAt": "document-end",
+      "js": [
+        "./probe.js"
+      ]
+    }
+  ]
+}

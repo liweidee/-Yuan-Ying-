@@ -14,7 +14,7 @@ class DsBridgeService {
         .replaceFirst('__ENV_PLACEHOLDER__', env.toJsonString())
         .replaceFirst(
           '__MEDIA_PROXY_PATH__',
-          ProxyContract.mediaProxyPath,
+          ProxyContract.webResourcePath,
         );
     return '$bridge\n$_sniffHook';
   }
@@ -34,7 +34,7 @@ class DsBridgeService {
   }
 
   // ============================================================
-  // 桥接骨架（保持不变）
+  // 桥接骨架
   // ============================================================
   static const String _template = r'''
 (function() {
@@ -73,17 +73,21 @@ class DsBridgeService {
   window.__dsDispatch = function(name, data) {
     if (name === 'dsbackground') {
       _lastBgTime = (data && data.time) || Date.now();
-      dispatch('fmpause', {});
+      dispatch('fmpause', { time: _lastBgTime });
       return;
     }
     if (name === 'dsforeground') {
       var t = (data && data.time) || Date.now();
       var pausedMs = _lastBgTime > 0 ? (t - _lastBgTime) : 0;
       _lastBgTime = 0;
-      dispatch('fmresume', { pausedMs: pausedMs });
+      dispatch('fmresume', { time: t, pausedMs: pausedMs });
       return;
     }
     if (name === 'dsviewport') {
+      if (data) {
+        data.width = window.innerWidth || data.width || 0;
+        data.height = window.innerHeight || data.height || 0;
+      }
       if (data && data.keyboardBottom != null)
         applyCssVars({ '--fm-keyboard-bottom': data.keyboardBottom + 'px' });
       if (data && data.statusBarHeight != null)
@@ -94,6 +98,12 @@ class DsBridgeService {
         applyCssVars({ '--fm-web-width': data.width + 'px' });
       if (data && data.height != null)
         applyCssVars({ '--fm-web-height': data.height + 'px' });
+      if (data && data.chromeMode != null)
+        applyCssVars({ '--fm-chrome-mode': String(data.chromeMode) });
+      if (data && data.systemBarsHidden != null)
+        applyCssVars({
+          '--fm-system-bars-hidden': data.systemBarsHidden ? '1' : '0'
+        });
       dispatch('dsviewport', data);
       dispatch('fmviewport', data);
       return;
@@ -111,13 +121,14 @@ class DsBridgeService {
     dispatch(name, data);
   };
 
-  window.ds = {
+  var runtime = {
     ready: false,
     env: ENV,
 
     req: function(url, opts) { return call('req', [url, opts]); },
     res: function(url, opts) {
       if (!url) return '';
+      if (!/^https?:\/\//i.test(String(url))) return '';
       var gw = (ENV && ENV.gwPort) || 5575;
       var s = 'http://127.0.0.1:' + gw + '__MEDIA_PROXY_PATH__?url=' + encodeURIComponent(url);
       if (ENV && ENV.gwAuth) {
@@ -138,16 +149,19 @@ class DsBridgeService {
     replay: function() { return call('replay', []); },
 
     openVod: function(vod) { return call('openVod', [vod]); },
+    openSite: function() { return call('openVod', []); },
     openLive: function() { return call('openLive', []); },
     openKeep: function() { return call('openKeep', []); },
     openSetting: function() { return call('openSetting', []); },
     search: function(kw, opts) { return call('search', [kw, opts]); },
-    vod: function(siteKey, id, name, pic) {
-      return call('vod', [siteKey, id, name, pic]);
+    vod: function(siteKey, id, name, pic, options) {
+      return call('vod', [siteKey, id, name, pic, options || {}]);
     },
 
-    play: function(url, t) { return call('play', [url, t]); },
-    vodInline: function(vod) { return call('openVod', [vod]); },
+    play: function(url, title, options) {
+      return call('play', [url, title, options || {}]);
+    },
+    vodInline: function(vod) { return call('vodInline', [vod]); },
 
     on: function(name, cb) {
       (listeners[name] = listeners[name] || []).push(cb);
@@ -188,13 +202,17 @@ class DsBridgeService {
     }
   };
 
-  window.ds.cache = window.ds.store;
+  runtime.cache = {
+    get: function(k, ns) {
+      return call('store.get', [k, ns || '']).then(function(v) {
+        return v == null ? '' : v;
+      });
+    },
+    set: function(k, v, ns) { return call('store.set', [k, v, ns || '']); },
+    del: function(k, ns) { return call('store.del', [k, ns || '']); }
+  };
 
-  window.fm = window.ds;
-  window.fongmiBridge = window.ds;
-  window.fongmiClient = { mode: 'mobile', isLeanback: false };
-
-  window.ds.pan = {
+  runtime.pan = {
     check: function(items) {
       return Promise.resolve((items || []).map(function(it) {
         return {
@@ -206,25 +224,110 @@ class DsBridgeService {
     },
     play: function(o) {
       if (!o || !o.url) return Promise.resolve({ ok: false, error: 'invalid' });
+      var panUrl = String(o.url);
+      if (/^https?:\/\/(?:pan\.quark\.cn|pan\.baidu\.com|pan\.xunlei\.com|aliyundrive\.com|alipan\.com|115\.com|123pan\.com|cloud\.189\.cn|drive\.uc\.cn)\//i.test(panUrl)) {
+        var sharePart = panUrl.split(/[?#]/)[0].replace(/\/+$/, '').split('/').pop() || '';
+        if (sharePart.length < 4) {
+          return Promise.resolve({ ok: false, error: 'unsupported invalid pan url' });
+        }
+      }
       return call('pan.play', [o]);
     }
   };
-  window.ds.check = window.ds.pan.play;
-
-  window.ds.ui = {
+  runtime.ui = {
     getViewport: function() { return call('viewport', []); },
-    restoreChrome: function() { return Promise.resolve(true); },
-    setToolbar: function(b) { return Promise.resolve(true); }
+    setChrome: function(options) { return call('ui.setChrome', [options || {}]); },
+    restoreChrome: function() { return call('ui.restoreChrome', []); },
+    setToolbar: function(b) { return call('ui.setToolbar', [!!b]); }
   };
 
-  window.ds.ext = {
+  runtime.ext = {
     info: function() { return call('extInfo', []); },
     log: function(msg, data) {
       try { console.log('[WebExt]', msg, data); } catch (e) {}
-      return Promise.resolve(true);
+      return call('extLog', [msg, data]);
     },
     toast: function(msg) { return call('toast', [msg]); }
   };
+
+  runtime.pan.check = function(items) {
+    return runtime.config().then(function(cfg) {
+      if (!cfg || !cfg.driveCheck) {
+        return (items || []).map(function(it) {
+          return {
+            type: it && it.type || '',
+            url: it && it.url || '',
+            normalized_url: it && it.url || '',
+            state: 'unsupported',
+            cache_hit: false,
+            expires_at: 0,
+            checked_at: Date.now()
+          };
+        });
+      }
+      return call('pan.check', [items]);
+    });
+  };
+  runtime.check = runtime.pan.check;
+
+  window.ds = runtime;
+  window.fm = runtime;
+  window.fongmi = runtime;
+  window.fongmiBridge = runtime;
+  window.fongmiClient = { mode: 'mobile', isLeanback: false };
+  window.__fmExt = null;
+
+  if (typeof window.GM_log !== 'function') {
+    window.GM_log = function() {
+      try {
+        console.log.apply(console, ['[fm-ext]'].concat([].slice.call(arguments)));
+      } catch (e) {}
+      return true;
+    };
+  }
+  if (typeof window.GM_addStyle !== 'function') {
+    window.GM_addStyle = function(css) {
+      var style = document.createElement('style');
+      style.textContent = String(css || '');
+      var root = document.head || document.documentElement;
+      if (root) {
+        root.appendChild(style);
+      } else {
+        document.addEventListener('DOMContentLoaded', function() {
+          (document.head || document.documentElement).appendChild(style);
+        }, { once: true });
+      }
+      return style;
+    };
+  }
+  if (typeof window.GM_getValue !== 'function') {
+    window.GM_getValue = function(key, def) {
+      return runtime.cache.get(String(key), 'webhome').then(function(value) {
+        return value == null || value === '' ? def : value;
+      });
+    };
+  }
+  if (typeof window.GM_setValue !== 'function') {
+    window.GM_setValue = function(key, value) {
+      return runtime.cache.set(String(key), String(value), 'webhome');
+    };
+  }
+  if (typeof window.GM_deleteValue !== 'function') {
+    window.GM_deleteValue = function(key) {
+      return runtime.cache.del(String(key), 'webhome');
+    };
+  }
+  if (typeof window.GM_xmlhttpRequest !== 'function') {
+    window.GM_xmlhttpRequest = function(details) {
+      var d = details || {};
+      runtime.req(d.url, d).then(function(result) {
+        if (typeof d.onload === 'function') d.onload(result);
+      }).catch(function(error) {
+        if (typeof d.onerror === 'function') d.onerror(error);
+      });
+      return { abort: function() {} };
+    };
+  }
 
   try {
     var _ps = history.pushState;
@@ -232,6 +335,23 @@ class DsBridgeService {
       _ps.apply(this, arguments);
       dispatch('fmurlchange', { url: location.href });
     };
+  } catch (e) {}
+  try {
+    var _rs = history.replaceState;
+    history.replaceState = function() {
+      _rs.apply(this, arguments);
+      dispatch('fmurlchange', { url: location.href });
+    };
+  } catch (e) {}
+  try {
+    window.addEventListener('popstate', function() {
+      dispatch('fmurlchange', { url: location.href });
+    });
+  } catch (e) {}
+  try {
+    window.addEventListener('hashchange', function() {
+      dispatch('fmurlchange', { url: location.href });
+    });
   } catch (e) {}
 
   function markReady() {
@@ -246,7 +366,7 @@ class DsBridgeService {
       '--fm-safe-bottom': (si.bottom || 0) + 'px',
       '--fm-safe-left': (si.left || 0) + 'px',
       '--fm-safe-right': (si.right || 0) + 'px',
-      '--fm-chrome-mode': 'edge',
+      '--fm-chrome-mode': ENV.chromeMode || 'normal',
       '--fm-status-bar-height': (si.top || 0) + 'px',
       '--fm-navigation-bar-height': (si.bottom || 0) + 'px',
       '--fm-web-height': (window.innerHeight || 0) + 'px',
@@ -254,12 +374,12 @@ class DsBridgeService {
       '--fm-keyboard-bottom': '0px',
       '--fm-gesture-left': '0px',
       '--fm-gesture-right': '0px',
-      '--fm-system-bars-hidden': '0',
+      '--fm-system-bars-hidden': ENV.systemBarsHidden ? '1' : '0',
       '--ds-safe-top': (si.top || 0) + 'px',
       '--ds-theme-primary': th.primary || '#FF512F',
       '--ds-dark': th.isDark ? '1' : '0'
     });
-    window.ds.ready = true;
+    runtime.ready = true;
     setTimeout(function() {
       try { window.dispatchEvent(new Event('dsready')); } catch (e) {}
       try { window.dispatchEvent(new Event('fmsdk')); } catch (e) {}
@@ -278,6 +398,7 @@ class DsBridgeService {
   window.__dsSniffHookInstalled = true;
 
   var reported = {};
+  var reportedWithHeaders = {};
 
   function isMedia(u) {
     if (!u || typeof u !== 'string') return false;
@@ -287,14 +408,66 @@ class DsBridgeService {
       || /videoplayback|\/video\/|\/stream\//i.test(u);
   }
 
-  function reportMedia(url, title) {
-    if (!isMedia(url)) return;
-    if (reported[url]) return;
-    reported[url] = true;
+  function headersToObject(source) {
+    var result = {};
+    if (!source) return result;
     try {
+      if (typeof Headers !== 'undefined' && source instanceof Headers) {
+        source.forEach(function(value, key) { result[key] = String(value); });
+        return result;
+      }
+      if (Array.isArray(source)) {
+        for (var i = 0; i < source.length; i++) {
+          if (!source[i] || source[i].length < 2) continue;
+          result[String(source[i][0])] = String(source[i][1]);
+        }
+        return result;
+      }
+      if (typeof source.forEach === 'function') {
+        source.forEach(function(value, key) { result[String(key)] = String(value); });
+        return result;
+      }
+      if (typeof source === 'object') {
+        Object.keys(source).forEach(function(key) {
+          if (source[key] !== null && source[key] !== undefined) {
+            result[String(key)] = String(source[key]);
+          }
+        });
+      }
+    } catch (e) {}
+    return result;
+  }
+
+  function mergeHeaders(target, source) {
+    var normalized = headersToObject(source);
+    Object.keys(normalized).forEach(function(key) { target[key] = normalized[key]; });
+    return target;
+  }
+
+  function hasHeader(headers, name) {
+    var lower = String(name).toLowerCase();
+    return Object.keys(headers).some(function(key) {
+      return String(key).toLowerCase() === lower;
+    });
+  }
+
+  function reportMedia(url, title, headers) {
+    if (!isMedia(url)) return;
+    var requestHeaders = headersToObject(headers);
+    var headerKeys = Object.keys(requestHeaders);
+    var signature = headerKeys.sort().map(function(key) {
+      return String(key).toLowerCase() + ':' + requestHeaders[key];
+    }).join('&');
+    if (reported[url] && headerKeys.length === 0) return;
+    if (signature && reportedWithHeaders[url + '\n' + signature]) return;
+    reported[url] = true;
+    if (signature) reportedWithHeaders[url + '\n' + signature] = true;
+    try {
+      var payload = { url: url, title: title || document.title || '' };
+      if (headerKeys.length > 0) payload.headers = requestHeaders;
       window.flutter_inappwebview.callHandler('ds', {
         method: 'sniffedVideo',
-        args: [{ url: url, title: title || document.title || '' }]
+        args: [payload]
       });
       try { console.log('[sniff] report:', url); } catch (e) {}
     } catch (e) {}
@@ -383,10 +556,20 @@ class DsBridgeService {
   try {
     var origFetch = window.fetch;
     if (origFetch) {
-      window.fetch = function(input) {
+      window.fetch = function(input, init) {
         try {
           var url = typeof input === 'string' ? input : (input && input.url);
-          if (url) reportMedia(url);
+          if (url) {
+            var headers = {};
+            if (typeof Request !== 'undefined' && input instanceof Request) {
+              mergeHeaders(headers, input.headers);
+              if (input.referrer && !hasHeader(headers, 'Referer')) {
+                headers.Referer = input.referrer;
+              }
+            }
+            if (init) mergeHeaders(headers, init.headers);
+            reportMedia(url, '', headers);
+          }
         } catch (e) {}
         return origFetch.apply(this, arguments);
       };
@@ -394,18 +577,39 @@ class DsBridgeService {
   } catch (e) {}
 
   try {
+    var xhrMeta = new WeakMap();
     var origOpen = XMLHttpRequest.prototype.open;
     XMLHttpRequest.prototype.open = function(method, url) {
       try {
+        var absUrl = url;
+        if (url && typeof url === 'string' &&
+            url.indexOf('http') !== 0 && url.indexOf('blob:') !== 0) {
+          try { absUrl = new URL(url, location.href).href; } catch (e) {}
+        }
+        xhrMeta.set(this, { url: absUrl || '', headers: {} });
         if (url) {
-          var absUrl = url;
-          if (url.indexOf('http') !== 0 && url.indexOf('blob:') !== 0) {
-            try { absUrl = new URL(url, location.href).href; } catch (e) {}
-          }
           reportMedia(absUrl);
         }
       } catch (e) {}
       return origOpen.apply(this, arguments);
+    };
+
+    var origSetRequestHeader = XMLHttpRequest.prototype.setRequestHeader;
+    XMLHttpRequest.prototype.setRequestHeader = function(name, value) {
+      try {
+        var meta = xhrMeta.get(this);
+        if (meta && name) meta.headers[String(name)] = String(value);
+      } catch (e) {}
+      return origSetRequestHeader.apply(this, arguments);
+    };
+
+    var origSend = XMLHttpRequest.prototype.send;
+    XMLHttpRequest.prototype.send = function() {
+      try {
+        var meta = xhrMeta.get(this);
+        if (meta && meta.url) reportMedia(meta.url, '', meta.headers);
+      } catch (e) {}
+      return origSend.apply(this, arguments);
     };
   } catch (e) {}
 

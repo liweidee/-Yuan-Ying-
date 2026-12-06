@@ -1,10 +1,13 @@
 # Web Tab 使用指南
 
-> **版本**：v1.0 · 最后更新：2026-10
+> **版本**：v1.1 · 最后更新：2026-12
 > **适用版本**：源影 v2.0.8+
 > **读者对象**：源作者（编写 HTML 源 / Web 源）
 
-Web Tab 是源影内置的「可编程浏览器 Tab」。你可以上传自定义 HTML 页面或 Web 增强脚本，作为**第三方源**在壳子内运行，并通过 `ds` / `fm` 桥接调用原生能力。
+> WebHome 源或扩展的具体添加步骤，请同时阅读
+> [WebHome 使用帮助](WebHome_使用帮助.md)。
+
+Web Tab 是源影内置的「可编程浏览器 Tab」。你可以上传自定义 HTML 页面、WebHome 源或 Web 增强脚本，作为**第三方源**在壳子内运行，并通过 `ds` / `fm` / `fongmi` 同一套桥接调用原生能力。
 
 ---
 
@@ -39,17 +42,39 @@ Web Tab 位于底部导航栏，行为类似浏览器，但额外注入了壳子
 - 自动嗅探页面内的视频资源
 - 自动检测页面内的网盘链接
 
-### 1.2 两种源形态
+### 1.2 源形态
 
 | 类型 | 文件 | 用途 |
 |------|------|------|
 | **HTML 源** | `xxx.html`（可配 `xxx.js`） | 纯本地页面，配合 `ds.*` 桥接或 JS 增强 |
 | **本地 Web 源** | `xxx.web.json` + `xxx.js` | 加载远程页面（`homePage`），注入本地 `.js` 增强脚本 |
-| **在线 Web 源** | 无需本地文件 | 在「手动源管理 → 在线添加」填写 `https://...` 或 `web://https://...` |
+| **在线 Web 源** | 无需本地文件 | 在 Web Tab 源切换弹窗添加，或填 `https://...` / `web://https://...` |
+| **WebHome 源** | 在线 URL、`.html` 或 `.web.json` | 真实网页 + 站点级扩展 + 全局/用户扩展，支持 `homePage`、`chromeMode` |
 
 本地文件和在线 Web 源都会出现在「Web Tab 源列表」中，可像切换普通源一样切换。
+WebHome 源仍使用手动源列表存储，但不进入首页 `SourceManager`，只出现在 Web Tab。
 
-### 1.3 源的存放位置
+### 1.3 WebHome 兼容
+
+Web Tab 已接入 WebHome DevKit 的首批和第二批核心能力：
+
+- 站点字段：`homePage` / `home_page` / `webHome` / `web_home`、`chromeMode`、`webHomeChrome`、`extensions`。
+- 扩展层级：点播配置根级 `webHomeExtensions`、站点 `extensions`、用户扩展。
+- 注入时机：`document-start` / `document-end` / `document-idle`，含 `depends` 版本与循环检查。
+- 命名空间：`window.ds`、`window.fm`、`window.fongmi`、`window.fongmiBridge` 指向同一个 Runtime。
+- GM 基础 API：`GM_log`、`GM_addStyle`、`GM_getValue`、`GM_setValue`、`GM_deleteValue`、`GM_xmlhttpRequest`。
+- 页面能力：`req/res`、`play`、`pan.play`、`vodInline`、内联按集 resolver、viewport、前后台和 URL 变化事件。
+- 页面模式：`normal`、`edge`、`immersive`；也可由页面调用 `fm.ui.setChrome()` 动态切换。
+- 配置导入时，DR2/DR3 固定使用内置库，爬虫地址写入 `ext`；XBPQ/XYQ 会自动补齐 `csp_XBPQ` / `csp_XYQHiker`。
+- 无效本地 Web 配置会显示明确错误和重试入口，不再永久停在加载圈。
+
+入口：
+
+- Web Tab 顶栏源名称 → 切换弹窗右上角“添加 WebHome 源”。
+- 同一弹窗的扩展按钮 → 用户扩展管理（链接、代码、文件、表单、JSON）。
+- 手动源管理 → 添加/导入/导出仍共享同一份手动源列表和排序。
+
+### 1.4 源的存放位置
 
 本地文件源统一放在壳子数据目录下的 `spider/html/` 子目录：
 
@@ -115,6 +140,9 @@ target.js         （可选，同名配套）
 | `name` | ✅ | 显示名，出现在源列表与切换弹窗 |
 | `api` | ✅ | `web://` 前缀 + 目标 URL（即 `homePage`） |
 | `ext` | ❌ | 自定义扩展数据，原样保留；当前实现不会主动读取，供未来使用 |
+| `homePage` | ❌ | WebHome 首页地址；存在时优先作为加载地址 |
+| `chromeMode` | ❌ | `normal` / `edge` / `immersive` |
+| `extensions` | ❌ | 站点级扩展 URL、扩展对象或 manifest 数组 |
 
 **加载逻辑**：
 
@@ -1029,7 +1057,8 @@ ds.pan.play({
 | `ds.back()` | 异步 | 后退 / 关闭 |
 | `ds.reload()` | 异步 | 重载页面 |
 | `ds.openVod(vod)` | 异步 | 打开详情页（核心） |
-| `ds.play(url, title)` | 异步 | 直链播放 |
+| `ds.play(url, title, opts)` | 异步 | 直链播放，支持 `pic`、`wallPic`、`headers` |
+| `ds.vodInline(payload)` | 异步 | WebHome 临时多集与 resolver |
 | `ds.openLive()` | 异步 | 打开直播 Tab |
 | `ds.openKeep()` | 异步 | 打开历史 |
 | `ds.openSetting()` | 异步 | 打开设置 |
@@ -1044,12 +1073,14 @@ ds.pan.play({
 | `ds.viewport()` | 异步 | 视口信息 |
 | `ds.stat()` | 异步 | 播放状态（**stub**） |
 | `ds.ctrl(action)` | 异步 | 播放控制（**stub**） |
-| `ds.pan.play(opts)` | 异步 | 网盘推送 |
+| `ds.pan.play(opts)` | 异步 | 网盘/磁力/电驴等推送播放 |
 | `ds.ui.getViewport()` | 异步 | 等价 `ds.viewport()` |
+| `ds.ui.setChrome(opts)` | 异步 | 切换 `normal/edge/immersive` |
 | `ds.ext.info()` | 异步 | 扩展信息 |
-| `ds.ext.log(msg, data)` | 同步 | 日志 |
+| `ds.ext.log(msg, data)` | 异步 | 扩展日志，可在扩展管理页调试查看 |
 | `window.__dsResolver(ep)` | 源作者实现 | 自定义解析钩子 |
 | `window.fm` | 同步 | `ds` 别名（DSPlayer 兼容） |
+| `window.fongmi` | 同步 | WebHome 标准完整命名空间 |
 | `window.fongmiBridge` | 同步 | `ds` 别名 |
 | `window.fongmiClient` | 同步 | `{ mode, isLeanback }` |
 

@@ -75,6 +75,7 @@ import 'package:yuanying/services/tmdb_match_cache_service.dart';
 
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/services/proxy/proxy_contract.dart';
+import 'package:yuanying/services/webhome/webhome_store.dart';
 import 'package:yuanying/modules/floating_log/views/floating_log_overlay_host.dart';
 import 'package:yuanying/services/runtime_log/floating_log_settings.dart';
 import 'package:yuanying/services/runtime_log/runtime_log_buffer.dart';
@@ -249,6 +250,9 @@ void main() async {
   await Hive.openBox('manual_source_disabled');
   await Hive.openBox('manual_source_meta');
   await Hive.openBox('manual_source_order');
+  await Hive.openBox(WebHomeStore.configBoxName);
+  await Hive.openBox(WebHomeStore.userSourceBoxName);
+  await Hive.openBox(WebHomeStore.settingsBoxName);
 
   // 洛雪音乐 Box
   await Hive.openBox('lx_music');

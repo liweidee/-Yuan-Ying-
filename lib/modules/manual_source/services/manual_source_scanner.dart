@@ -238,15 +238,19 @@ abstract final class ManualSourceScanner {
 
         // 显示名：优先读 web.json 的 name
         String? customDisplayName;
+        Map<String, dynamic>? runtimeSite;
         if (file.path.toLowerCase().endsWith('.web.json')) {
           try {
             final content = await file.readAsString();
             final parsed = WebSourceMeta.parse(content);
-            if (parsed != null && parsed.name.isNotEmpty) {
-              final cleaned = parsed.name
-                  .replaceAll(RegExp(r'\(WEB\)', caseSensitive: false), '')
-                  .trim();
-              if (cleaned.isNotEmpty) customDisplayName = cleaned;
+            if (parsed != null) {
+              runtimeSite = parsed.raw;
+              if (parsed.name.isNotEmpty) {
+                final cleaned = parsed.name
+                    .replaceAll(RegExp(r'\(WEB\)', caseSensitive: false), '')
+                    .trim();
+                if (cleaned.isNotEmpty) customDisplayName = cleaned;
+              }
             }
           } catch (_) {}
         }
@@ -270,6 +274,7 @@ abstract final class ManualSourceScanner {
             filterable: meta?.filterable ?? 1,
             quickSearch: meta?.quickSearch ?? 1,
             ext: meta?.ext ?? '',
+            runtimeSite: runtimeSite ?? meta?.runtimeSite,
             customDisplayName: customDisplayName,
           ),
         );

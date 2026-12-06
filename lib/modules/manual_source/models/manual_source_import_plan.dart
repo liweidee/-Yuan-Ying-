@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'manual_source_item.dart';
+import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
 
 enum ManualImportConflictMode {
   merge,
@@ -54,11 +54,13 @@ class ManualSourceImportIssue {
 class ManualSourceImportPlan {
   final List<ManualSourceImportCandidate> candidates;
   final List<ManualSourceImportIssue> issues;
+  final List<Map<String, dynamic>> globalExtensions;
   final int total;
 
   const ManualSourceImportPlan({
     required this.candidates,
     required this.issues,
+    this.globalExtensions = const [],
     required this.total,
   });
 
@@ -89,12 +91,19 @@ abstract final class ManualSourceImportParser {
   ) {
     final decoded = jsonDecode(content);
     final List<dynamic> rawSites;
+    final globalExtensions = <Map<String, dynamic>>[];
     if (decoded is Map) {
       final sites = decoded['sites'];
       if (sites is! List) {
         throw const FormatException('配置缺少 sites 数组');
       }
       rawSites = sites;
+      final rawGlobal = decoded['webHomeExtensions'];
+      if (rawGlobal is List) {
+        globalExtensions.addAll(
+          rawGlobal.whereType<Map>().map(Map<String, dynamic>.from),
+        );
+      }
     } else if (decoded is List) {
       rawSites = decoded;
     } else {
@@ -102,7 +111,7 @@ abstract final class ManualSourceImportParser {
     }
 
     if (rawSites.length > maxSourceCount) {
-      throw FormatException('源数量超过上限 $maxSourceCount');
+      throw const FormatException('源数量超过上限 $maxSourceCount');
     }
 
     final existingByKey = <String, ManualSourceItem>{
@@ -135,6 +144,24 @@ abstract final class ManualSourceImportParser {
       final originalKey = key;
       final api = site['api']?.toString().trim() ?? '';
       final ext = site['ext']?.toString().trim() ?? '';
+      var homePage =
+          [
+                site['homePage'],
+                site['home_page'],
+                site['webHome'],
+                site['web_home'],
+              ]
+              .map((e) => e?.toString().trim() ?? '')
+              .firstWhere(
+                (e) => e.isNotEmpty,
+                orElse: () => '',
+              );
+      while (homePage.toLowerCase().startsWith('web://')) {
+        homePage = homePage.substring('web://'.length).trim();
+      }
+      if (homePage.isNotEmpty && !homePage.contains('://')) {
+        homePage = 'https://$homePage';
+      }
 
       if (name.isEmpty) {
         issues.add(
@@ -156,17 +183,6 @@ abstract final class ManualSourceImportParser {
         );
         continue;
       }
-      if (_isLocalPath(api)) {
-        issues.add(
-          ManualSourceImportIssue(
-            index: i,
-            name: name,
-            reason: '本地路径不可跨设备导入',
-          ),
-        );
-        continue;
-      }
-
       final explicitKind = site['manualKind']?.toString() ?? '';
       ManualSourceType? explicitType;
       for (final candidateType in ManualSourceType.values) {
@@ -175,7 +191,15 @@ abstract final class ManualSourceImportParser {
           break;
         }
       }
-      final type = explicitType ?? _inferType(sourceType, key, api, ext);
+      final lowerApi = api.toLowerCase();
+      final type =
+          explicitType ??
+          ((homePage.isNotEmpty &&
+                  (sourceType.toLowerCase() == 'web' ||
+                      lowerApi == 'csp_builtin' ||
+                      (sourceType.isEmpty && api.isEmpty)))
+              ? ManualSourceType.html
+              : _inferType(sourceType, key, api, ext));
       if (type == null) {
         issues.add(
           ManualSourceImportIssue(
@@ -186,7 +210,26 @@ abstract final class ManualSourceImportParser {
         );
         continue;
       }
-      final entryUri = _entryUri(type, api, ext);
+      final entryUri = type == ManualSourceType.html && homePage.isNotEmpty
+          ? homePage
+          : _entryUri(type, api, ext);
+      final localReference = switch (type) {
+        ManualSourceType.dr2 ||
+        ManualSourceType.dr3 ||
+        ManualSourceType.xbpq ||
+        ManualSourceType.xyq => entryUri,
+        _ => api,
+      };
+      if (_isLocalPath(localReference)) {
+        issues.add(
+          ManualSourceImportIssue(
+            index: i,
+            name: name,
+            reason: '本地路径不可跨设备导入',
+          ),
+        );
+        continue;
+      }
       if (!_isOnlineEntry(type, api, ext, entryUri)) {
         issues.add(
           ManualSourceImportIssue(
@@ -226,7 +269,44 @@ abstract final class ManualSourceImportParser {
         runtimeSite['originalKey'] = originalKey;
       }
       if (type == ManualSourceType.html) {
-        runtimeSite['api'] = _normalizeWebAddress(api);
+        runtimeSite['api'] = _normalizeWebAddress(
+          homePage.isNotEmpty ? homePage : api,
+        );
+        runtimeSite['homePage'] = homePage.isNotEmpty
+            ? homePage
+            : _normalizeWebAddress(entryUri).substring('web://'.length);
+      }
+      var normalizedExt = ext;
+      switch (type) {
+        case ManualSourceType.dr2:
+          runtimeSite['api'] = 'assets://js/lib/drpy2/drpy2.min.js';
+          normalizedExt = entryUri;
+          runtimeSite['ext'] = entryUri;
+          break;
+        case ManualSourceType.dr3:
+          runtimeSite['api'] = 'assets://js/lib/drpy3/drpy3-qjs.bundle.js';
+          normalizedExt = entryUri;
+          runtimeSite['ext'] = entryUri;
+          break;
+        case ManualSourceType.xbpq:
+          if (!api.toLowerCase().startsWith('csp_')) {
+            runtimeSite['api'] = 'csp_XBPQ';
+          }
+          normalizedExt = entryUri;
+          runtimeSite['ext'] = entryUri;
+          break;
+        case ManualSourceType.xyq:
+          if (!api.toLowerCase().startsWith('csp_')) {
+            runtimeSite['api'] = 'csp_XYQHiker';
+          }
+          normalizedExt = entryUri;
+          runtimeSite['ext'] = entryUri;
+          break;
+        case ManualSourceType.py:
+        case ManualSourceType.js:
+        case ManualSourceType.html:
+        case ManualSourceType.t4:
+          break;
       }
       candidates.add(
         ManualSourceImportCandidate(
@@ -237,7 +317,7 @@ abstract final class ManualSourceImportParser {
           entryUri: type == ManualSourceType.html
               ? _normalizeWebAddress(entryUri)
               : entryUri,
-          ext: ext,
+          ext: normalizedExt,
           searchable: _flag(site['searchable']),
           filterable: _flag(site['filterable']),
           quickSearch: _flag(site['quickSearch']),
@@ -251,6 +331,7 @@ abstract final class ManualSourceImportParser {
     return ManualSourceImportPlan(
       candidates: candidates,
       issues: issues,
+      globalExtensions: globalExtensions,
       total: rawSites.length,
     );
   }
@@ -266,7 +347,8 @@ abstract final class ManualSourceImportParser {
     if (st == 'py-online') return ManualSourceType.py;
     if (st == 'web') return ManualSourceType.html;
     if (st == 'jar-online') {
-      if (api == 'csp_XYQHiker' || key.startsWith('xyq_')) {
+      if (api.toLowerCase() == 'csp_xyqhiker' ||
+          key.toLowerCase().startsWith('xyq')) {
         return ManualSourceType.xyq;
       }
       return ManualSourceType.xbpq;
@@ -274,13 +356,17 @@ abstract final class ManualSourceImportParser {
     if (st == 'qjs-online') {
       final combined = '${api.toLowerCase()} ${ext.toLowerCase()}';
       if (combined.contains('drpy2')) return ManualSourceType.dr2;
-      if (key.toLowerCase().startsWith('drpy3')) {
+      if (combined.contains('drpy3') || key.toLowerCase().startsWith('drpy3')) {
         return ManualSourceType.dr3;
       }
       return ManualSourceType.js;
     }
 
     final lowerApi = api.toLowerCase();
+    if (lowerApi.contains('drpy2')) return ManualSourceType.dr2;
+    if (lowerApi.contains('drpy3') || key.toLowerCase().startsWith('drpy3')) {
+      return ManualSourceType.dr3;
+    }
     if (lowerApi.startsWith('web://')) return ManualSourceType.html;
     if (lowerApi.startsWith('http://') || lowerApi.startsWith('https://')) {
       if (key.startsWith('catvod_') || lowerApi.endsWith('.js')) {
@@ -305,9 +391,20 @@ abstract final class ManualSourceImportParser {
     String ext,
   ) {
     if (type == ManualSourceType.dr2 ||
+        type == ManualSourceType.dr3 ||
         type == ManualSourceType.xbpq ||
         type == ManualSourceType.xyq) {
-      return ext.isNotEmpty ? ext : api;
+      if (ext.isNotEmpty) return ext;
+      final lowerApi = api.toLowerCase();
+      if (type == ManualSourceType.dr2 && lowerApi.contains('drpy2.min.js')) {
+        return '';
+      }
+      if (type == ManualSourceType.dr3 &&
+          (lowerApi.contains('drpy3.min.js') ||
+              lowerApi.contains('drpy3-qjs'))) {
+        return '';
+      }
+      return api;
     }
     return api;
   }
@@ -322,10 +419,10 @@ abstract final class ManualSourceImportParser {
       final value = _normalizeWebAddress(entryUri);
       return _isHttpUrl(value.substring('web://'.length));
     }
-    if (type == ManualSourceType.xbpq || type == ManualSourceType.xyq) {
-      return _isHttpUrl(entryUri) && api.toLowerCase().startsWith('csp_');
-    }
-    if (type == ManualSourceType.dr2) {
+    if (type == ManualSourceType.xbpq ||
+        type == ManualSourceType.xyq ||
+        type == ManualSourceType.dr2 ||
+        type == ManualSourceType.dr3) {
       return _isHttpUrl(entryUri);
     }
     return _isHttpUrl(api);
@@ -347,11 +444,14 @@ abstract final class ManualSourceImportParser {
   }
 
   static String _normalizeWebAddress(String value) {
-    final trimmed = value.trim();
-    if (trimmed.toLowerCase().startsWith('web://')) {
-      return 'web://${trimmed.substring('web://'.length)}';
+    var target = value.trim();
+    while (target.toLowerCase().startsWith('web://')) {
+      target = target.substring('web://'.length).trim();
     }
-    return 'web://$trimmed';
+    if (target.isNotEmpty && !target.contains('://')) {
+      target = 'https://$target';
+    }
+    return 'web://$target';
   }
 
   static String _generateImportKey(ManualSourceType type, String name) {

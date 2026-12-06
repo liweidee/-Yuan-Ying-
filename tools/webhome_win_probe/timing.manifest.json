@@ -1,0 +1,34 @@
+{
+  "id": "yuanying-webhome-timing-source",
+  "name": "WebHome 注入时机自检",
+  "extensions": [
+    {
+      "id": "yuanying-timing-start",
+      "name": "Timing document-start",
+      "version": "1.0.0",
+      "runAt": "document-start",
+      "code": "window.__yyTiming=window.__yyTiming||{};window.__yyTiming.start={at:performance.now(),readyState:document.readyState};"
+    },
+    {
+      "id": "yuanying-timing-end",
+      "name": "Timing document-end",
+      "runAt": "document-end",
+      "code": "window.__yyTiming=window.__yyTiming||{};window.__yyTiming.end={at:performance.now(),readyState:document.readyState};"
+    },
+    {
+      "id": "yuanying-timing-dependent",
+      "name": "Timing dependency",
+      "runAt": "document-end",
+      "depends": [
+        "yuanying-timing-start@>=1.0.0"
+      ],
+      "code": "window.__yyTiming=window.__yyTiming||{};window.__yyTiming.dependent={at:performance.now(),sawStart:!!(window.__yyTiming.start&&window.__yyTiming.start.at)};"
+    },
+    {
+      "id": "yuanying-timing-idle",
+      "name": "Timing document-idle",
+      "runAt": "document-idle",
+      "code": "window.__yyTiming=window.__yyTiming||{};window.__yyTiming.idle={at:performance.now(),readyState:document.readyState};setTimeout(function(){var t=window.__yyTiming||{};var ok=!!(t.start&&t.end&&t.dependent&&t.idle)&&t.start.at<=t.end.at&&t.end.at<=t.dependent.at&&t.dependent.sawStart;var el=document.getElementById('yy-timing-probe');if(el)el.remove();el=document.createElement('pre');el.id='yy-timing-probe';el.textContent='WEBHOME TIMING '+(ok?'PASS':'FAIL')+'\\nstart '+JSON.stringify(t.start)+'\\nend   '+JSON.stringify(t.end)+'\\ndep   '+JSON.stringify(t.dependent)+'\\nidle  '+JSON.stringify(t.idle);el.style.cssText='position:fixed;left:12px;right:12px;top:12px;z-index:2147483646;margin:0;padding:12px;border:2px solid '+(ok?'#138a48':'#d93025')+';border-radius:10px;background:'+(ok?'#effbf3':'#fff1f0')+';color:'+(ok?'#0b5f34':'#8a1c1c')+';font:13px/1.5 Consolas,monospace;';document.body.appendChild(el);},0);"
+    }
+  ]
+}

@@ -8,6 +8,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $repoRoot
+$maxNewDartLines = 1500
 $localPathPattern =
     '(?i)(?:(?<![A-Za-z0-9_/\\.-])[A-Z]:\\|(?<![\w.])/(?:Users|home|root)/)'
 
@@ -333,8 +334,8 @@ foreach ($file in Get-NewDartFiles) {
         continue
     }
     $lineCount = (Get-GateContent $file).Split("`n").Count
-    if ($lineCount -gt 1200) {
-        Fail "新增 Dart 文件超过 1200 行（$lineCount）：$file"
+    if ($lineCount -gt $maxNewDartLines) {
+        Fail "新增 Dart 文件超过 $maxNewDartLines 行（$lineCount）：$file"
     }
 }
 

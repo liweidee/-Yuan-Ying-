@@ -17,6 +17,7 @@ import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
 import 'package:yuanying/modules/manual_source/services/manual_source_scanner.dart';
 import 'package:yuanying/modules/manual_source/widgets/manual_source_edit_dialog.dart';
 import 'package:yuanying/modules/manual_source/widgets/online_source_dialog.dart';
+import 'package:yuanying/modules/manual_source/widgets/webhome_source_dialog.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/utils/storage_utils.dart';
 
@@ -117,6 +118,9 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
               case 'export':
                 _onExportConfig();
                 break;
+              case 'extensions':
+                Get.toNamed(AppPages.webHomeExtensions);
+                break;
             }
           },
           itemBuilder: (_) => const [
@@ -141,6 +145,14 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
               child: ListTile(
                 leading: Icon(Icons.save_alt),
                 title: Text('配置导出'),
+                contentPadding: EdgeInsets.zero,
+              ),
+            ),
+            PopupMenuItem(
+              value: 'extensions',
+              child: ListTile(
+                leading: Icon(Icons.extension_outlined),
+                title: Text('WebHome 扩展'),
                 contentPadding: EdgeInsets.zero,
               ),
             ),
@@ -722,8 +734,8 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
       return;
     }
     if (!mounted) return;
-    if (plan.candidates.isEmpty) {
-      SmartDialog.showToast('没有可导入的在线源');
+    if (plan.candidates.isEmpty && plan.globalExtensions.isEmpty) {
+      SmartDialog.showToast('没有可导入的源或 WebHome 全局扩展');
       return;
     }
 
@@ -751,6 +763,10 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
                     Text(
                       '共检测到 ${plan.total} 项，可导入 ${plan.candidates.length} 项。',
                     ),
+                    if (plan.globalExtensions.isNotEmpty)
+                      Text(
+                        '同时导入 ${plan.globalExtensions.length} 个 WebHome 全局扩展。',
+                      ),
                     const SizedBox(height: 6),
                     Text(
                       typeText,
@@ -785,8 +801,8 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
                       const SizedBox(height: 12),
                     ],
                     Text(
-                      '跳过 ${plan.issues.length} 项。配置导入只会修改手动源列表，'
-                      '不会新增接口配置记录。',
+                      '跳过 ${plan.issues.length} 项。配置导入只修改手动源列表'
+                      '及配置随附的 WebHome 全局扩展，不会新增接口配置记录。',
                     ),
                     if (plan.issues.isNotEmpty) ...[
                       const SizedBox(height: 10),
@@ -840,8 +856,9 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
   }
 
   Future<void> _onExportConfig() async {
-    if (_ctrl.all.isEmpty) {
-      SmartDialog.showToast('暂无可导出的手动源');
+    final initialGlobalExtensions = _ctrl.exportGlobalExtensions();
+    if (_ctrl.all.isEmpty && initialGlobalExtensions.isEmpty) {
+      SmartDialog.showToast('暂无可导出的手动源或 WebHome 全局扩展');
       return;
     }
     bool includeDisabled = true;
@@ -895,17 +912,19 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
       includeDisabled: scope.includeDisabled,
       includeLocal: scope.includeLocal,
     );
-    if (sites.isEmpty) {
-      SmartDialog.showToast('所选范围内没有可导出的源');
+    const encoder = JsonEncoder.withIndent('  ');
+    final globalExtensions = _ctrl.exportGlobalExtensions();
+    if (sites.isEmpty && globalExtensions.isEmpty) {
+      SmartDialog.showToast('所选范围内没有可导出的内容');
       return;
     }
-    const encoder = JsonEncoder.withIndent('  ');
     final content =
         '${encoder.convert({
           'format': 'yuanying.manual-sources',
           'version': 1,
           'exportedAt': DateTime.now().toIso8601String(),
           'sites': sites,
+          if (globalExtensions.isNotEmpty) 'webHomeExtensions': globalExtensions,
         })}\n';
     final now = DateTime.now();
     final stamp =
@@ -922,6 +941,20 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
   }
 
   Future<void> _onEdit(ManualSourceItem item) async {
+    if (item.online && item.type == ManualSourceType.html) {
+      final draft = await showWebHomeSourceDialog(context, existing: item);
+      if (draft == null) return;
+      await _ctrl.updateWebHomeSource(
+        item,
+        name: draft.name,
+        homePage: draft.homePage,
+        key: draft.key,
+        chromeMode: draft.chromeMode,
+        extensions: draft.extensions,
+        header: draft.header,
+      );
+      return;
+    }
     if (item.online) {
       final draft = await showOnlineSourceDialog(context, existing: item);
       if (draft == null) return;

@@ -93,6 +93,7 @@ import 'package:yuanying/modules/push/views/phone_push_page.dart';
 import 'package:yuanying/modules/py_source/views/py_source_page.dart';
 import 'package:yuanying/modules/manual_source/views/manual_source_page.dart';
 import 'package:yuanying/modules/manual_source/views/manual_source_trash_page.dart';
+import 'package:yuanying/modules/web_tab/views/webhome_extension_manager_page.dart';
 import 'package:yuanying/modules/local_php_t4/views/php_t4_page.dart';
 import 'package:yuanying/modules/setting/views/ai_config_page.dart';
 import 'package:yuanying/modules/agent_ui/views/agent_ui_page.dart';
@@ -205,6 +206,7 @@ class AppPages {
   static const String pySource = '/pySource';
   static const String manualSource = '/manualSource';
   static const String manualSourceTrash = '/manualSource/trash';
+  static const String webHomeExtensions = '/webHomeExtensions';
   static const String phpT4 = '/phpT4';
   static const String aiConfig = '/aiConfig';
   static const String agentUi = '/agentUi';
@@ -393,6 +395,10 @@ class AppPages {
     GetPage(
       name: manualSourceTrash,
       page: () => const ManualSourceTrashPage(),
+    ),
+    GetPage(
+      name: webHomeExtensions,
+      page: () => const WebHomeExtensionManagerPage(),
     ),
     GetPage(name: phpT4, page: () => const PhpT4Page()),
     GetPage(name: aiConfig, page: () => const AiConfigPage()),

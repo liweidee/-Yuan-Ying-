@@ -1,4 +1,5 @@
 // lib/modules/web_tab/views/web_tab_page.dart
+import 'dart:async';
 import 'dart:io';
 
 import 'package:collection/collection.dart';
@@ -10,18 +11,24 @@ import 'package:get/get.dart';
 
 import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/http/browser_ua.dart';
 import 'package:yuanying/main.dart' show webViewEnvironment;
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
 import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
-import 'package:yuanying/modules/manual_source/models/web_source_meta.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
 import 'package:yuanying/modules/web_tab/models/ds_env.dart';
+import 'package:yuanying/modules/web_tab/models/webhome_runtime_entry.dart';
+import 'package:yuanying/modules/web_tab/models/webhome_site.dart';
 import 'package:yuanying/modules/web_tab/services/ds_bridge_service.dart';
 import 'package:yuanying/modules/web_tab/services/ds_handlers.dart';
+import 'package:yuanying/modules/web_tab/services/webhome_runtime_service.dart';
+import 'package:yuanying/modules/web_tab/services/web_media_link_utils.dart';
+import 'package:yuanying/modules/web_tab/widgets/web_tab_link_card.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_source_switch_dialog.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_tab_topbar.dart';
+import 'package:yuanying/modules/manual_source/widgets/webhome_source_dialog.dart';
 import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
     show
         FullscreenOwner,
@@ -30,6 +37,8 @@ import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
         hideSystemBar,
         showSystemBar;
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
+import 'package:yuanying/services/webhome/webhome_store.dart';
+import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 
@@ -40,7 +49,7 @@ class WebTabPage extends StatefulWidget {
 }
 
 class _WebTabPageState extends State<WebTabPage>
-    with AutomaticKeepAliveClientMixin {
+    with AutomaticKeepAliveClientMixin, WidgetsBindingObserver {
   static const String _currentIdKey = 'web_tab_current_id';
 
   String? _currentId;
@@ -53,12 +62,19 @@ class _WebTabPageState extends State<WebTabPage>
   final _cloudLinks = <Map<String, dynamic>>[].obs;
 
   /// 嗅探到的媒体资源列表（多视频，去重）
-  final _sniffedVideos = <Map<String, String>>[].obs;
+  final _sniffedVideos = <Map<String, dynamic>>[].obs;
 
-  ({String loadUrl, String? injectJs})? _entry;
+  WebHomeRuntimeEntry? _entry;
   String? _entryForId;
-  String? _pendingInjectJs;
-  bool _injected = false;
+  String? _entryError;
+  int _entryRevision = 0;
+  Timer? _idleInjectionTimer;
+  int _navigationGeneration = 0;
+  int _resolveSerial = 0;
+  int _injectedGeneration = -1;
+  int _idleInjectedGeneration = -1;
+  WebHomeChromeMode _chromeMode = WebHomeChromeMode.normal;
+  bool _isLegacyRuntime = false;
 
   double? _desiredWebContentBottomInset;
   double? _appliedWebContentBottomInset;
@@ -74,6 +90,7 @@ class _WebTabPageState extends State<WebTabPage>
   // 双向同步 Worker：本地 _isFullscreen ↔ MainController.isWebFullscreen
   Worker? _localToGlobalWorker;
   Worker? _globalToLocalWorker;
+  Worker? _sourceListWorker;
 
   @override
   bool get wantKeepAlive => true;
@@ -81,9 +98,15 @@ class _WebTabPageState extends State<WebTabPage>
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _currentId = StorageManager.getSetting<String>(_currentIdKey);
 
     _setupFullscreenSync();
+    WebHomeStore.revision.addListener(_onWebHomeChanged);
+    _sourceListWorker = ever(_mgr.all, (_) {
+      if (!mounted || _currentId == null) return;
+      _scheduleEntryResolve();
+    });
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
@@ -120,6 +143,11 @@ class _WebTabPageState extends State<WebTabPage>
     }
   }
 
+  void _onWebHomeChanged() {
+    if (!mounted || _currentId == null) return;
+    _scheduleEntryResolve();
+  }
+
   /// 所有平台记录应用全屏状态；移动端同步切换系统栏。
   void _applySystemUI(bool full) {
     if (full) {
@@ -136,13 +164,161 @@ class _WebTabPageState extends State<WebTabPage>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final web = _web;
+    if (web == null) return;
+    if (state == AppLifecycleState.resumed) {
+      unawaited(
+        DsBridgeService.emit(web, 'dsforeground', {
+          'time': DateTime.now().millisecondsSinceEpoch,
+        }),
+      );
+      _emitViewport();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached ||
+        state == AppLifecycleState.hidden) {
+      unawaited(
+        DsBridgeService.emit(web, 'dsbackground', {
+          'time': DateTime.now().millisecondsSinceEpoch,
+        }),
+      );
+    }
+  }
+
+  @override
+  void didChangeMetrics() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _emitViewport();
+    });
+  }
+
+  void _emitViewport() {
+    final web = _web;
+    if (web == null || !mounted) return;
+    final padding = MediaQuery.paddingOf(context);
+    final viewPadding = MediaQuery.viewPaddingOf(context);
+    final size = MediaQuery.sizeOf(context);
+    final viewportChromeMode = _effectiveViewportChromeMode;
+    final usesWideChrome =
+        _isFullscreen.value || viewportChromeMode != 'normal';
+    unawaited(
+      DsBridgeService.emit(web, 'dsviewport', {
+        'width': size.width,
+        'height': size.height,
+        'safeTop': usesWideChrome ? padding.top : 0,
+        'safeRight': usesWideChrome ? padding.right : 0,
+        'safeBottom': padding.bottom,
+        'safeLeft': usesWideChrome ? padding.left : 0,
+        'safeBottomMax': viewPadding.bottom,
+        'gestureLeft': 0,
+        'gestureRight': 0,
+        'gestureBottom': padding.bottom,
+        'statusBarHeight': padding.top,
+        'navigationBarHeight': padding.bottom,
+        'keyboardBottom': MediaQuery.viewInsetsOf(context).bottom,
+        'chromeMode': viewportChromeMode,
+        'systemBarsHidden': _isFullscreen.value,
+      }),
+    );
+  }
+
+  void _changeChrome(String mode) {
+    if (!mounted) return;
+    final next = WebHomeChromeMode.parse(mode);
+    setState(() {
+      _chromeMode = next;
+    });
+    _emitViewport();
+  }
+
+  void _enterFullscreen() {
+    if (_isFullscreen.value) return;
+    _isFullscreen.value = true;
+    _emitViewport();
+  }
+
+  void _exitFullscreen() {
+    if (!_isFullscreen.value) return;
+    _isFullscreen.value = false;
+    _emitViewport();
+  }
+
+  String get _effectiveViewportChromeMode {
+    if (_isFullscreen.value && _chromeMode == WebHomeChromeMode.normal) {
+      return 'fullscreen';
+    }
+    if (_isLegacyRuntime && _chromeMode == WebHomeChromeMode.normal) {
+      return 'edge';
+    }
+    return _chromeMode.name;
+  }
+
+  bool _isCurrentController(InAppWebViewController controller) {
+    return _web?.platform.id == controller.platform.id;
+  }
+
+  Future<void> _runEndCode(
+    InAppWebViewController controller,
+    WebHomeRuntimeEntry entry,
+    int generation,
+  ) async {
+    if (generation != _navigationGeneration ||
+        _injectedGeneration == generation) {
+      return;
+    }
+    _injectedGeneration = generation;
+    if (entry.endCode.trim().isEmpty) return;
+    debugPrint(
+      '[WebHome] inject document-end generation=$generation '
+      'length=${entry.endCode.length}',
+    );
+    try {
+      final result = await controller.evaluateJavascript(source: entry.endCode);
+      debugPrint(
+        '[WebHome] inject document-end completed '
+        'generation=$generation result=${result.runtimeType}',
+      );
+    } catch (e) {
+      debugPrint('[WebTab] document-end 扩展执行失败: $e');
+    }
+  }
+
+  void _scheduleIdleCode(
+    InAppWebViewController controller,
+    WebHomeRuntimeEntry entry,
+    int generation,
+  ) {
+    _idleInjectionTimer?.cancel();
+    if (!entry.hasIdle) return;
+    _idleInjectionTimer = Timer(const Duration(milliseconds: 600), () async {
+      if (!mounted ||
+          generation != _navigationGeneration ||
+          _idleInjectedGeneration == generation) {
+        return;
+      }
+      _idleInjectedGeneration = generation;
+      try {
+        await controller.evaluateJavascript(source: entry.idleCode);
+      } catch (e) {
+        debugPrint('[WebTab] document-idle 扩展执行失败: $e');
+      }
+    });
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    WebHomeStore.revision.removeListener(_onWebHomeChanged);
+    _idleInjectionTimer?.cancel();
+    _idleInjectionTimer = null;
     exitAppFullscreen(FullscreenOwner.webTab);
     // 先释放 Worker，避免后续同步回调访问已销毁 State
     _localToGlobalWorker?.dispose();
     _globalToLocalWorker?.dispose();
     _localToGlobalWorker = null;
     _globalToLocalWorker = null;
+    _sourceListWorker?.dispose();
+    _sourceListWorker = null;
 
     // 兜底：若仍处于全屏，主动恢复系统 UI 与全局状态
     if (_isFullscreen.value) {
@@ -169,8 +345,14 @@ class _WebTabPageState extends State<WebTabPage>
 
     _entry = null;
     _entryForId = null;
-    _pendingInjectJs = null;
-    _injected = false;
+    _entryError = null;
+    _idleInjectionTimer?.cancel();
+    _idleInjectionTimer = null;
+    _navigationGeneration++;
+    _injectedGeneration = -1;
+    _idleInjectedGeneration = -1;
+    _chromeMode = WebHomeChromeMode.normal;
+    _isLegacyRuntime = false;
     _desiredWebContentBottomInset = null;
     _appliedWebContentBottomInset = null;
     _isFullscreen.value = false;
@@ -196,81 +378,56 @@ class _WebTabPageState extends State<WebTabPage>
 
     final cur = _mgr.all.firstWhereOrNull((e) => e.id == id);
     if (cur == null) return;
+    final serial = ++_resolveSerial;
+    if (_entryError != null) {
+      setState(() => _entryError = null);
+    }
 
-    _resolveEntry(cur)
+    WebHomeRuntimeService.prepare(cur)
         .then((r) {
           if (!mounted) return;
           if (_currentId != id) return;
+          if (serial != _resolveSerial) return;
 
-          _pendingInjectJs = r?.injectJs;
-          _injected = false;
+          _idleInjectionTimer?.cancel();
+          _idleInjectionTimer = null;
+          _navigationGeneration++;
+          _injectedGeneration = -1;
+          _idleInjectedGeneration = -1;
+          _chromeMode = r?.site.chromeMode ?? WebHomeChromeMode.normal;
+          _isLegacyRuntime =
+              r?.site.runtimeKind == WebTabRuntimeKind.legacyHtml ||
+              r?.site.runtimeKind == WebTabRuntimeKind.legacyWebJson;
+          debugPrint(
+            '[WebHome] entry id=$id '
+            'extensions=${r?.extensions.map((e) => '${e.spec.id}:${e.state.name}').join(',') ?? ''} '
+            'start=${r?.startCode.length ?? 0} '
+            'end=${r?.endCode.length ?? 0} '
+            'idle=${r?.idleCode.length ?? 0}',
+          );
 
           setState(() {
             _entry = r;
             _entryForId = id;
+            _entryError = r == null ? '无法解析该 Web 源的配置或首页地址' : null;
+            _entryRevision++;
           });
         })
         .catchError((e) {
           debugPrint('[WebTab] resolve entry failed: $e');
           if (!mounted) return;
           if (_currentId != id) return;
+          if (serial != _resolveSerial) return;
           setState(() {
             _entry = null;
             _entryForId = id;
+            _entryError = '加载 Web 源失败：$e';
+            _chromeMode = WebHomeChromeMode.normal;
+            _isLegacyRuntime = false;
+            _entryRevision++;
+            _isFullscreen.value = false;
           });
         });
-  }
-
-  Future<({String loadUrl, String? injectJs})?> _resolveEntry(
-    ManualSourceItem cur,
-  ) async {
-    try {
-      if (cur.isWebRemote) {
-        var homePage = cur.path.trim();
-        if (homePage.toLowerCase().startsWith('web://')) {
-          homePage = homePage.substring('web://'.length);
-        }
-        final uri = Uri.tryParse(homePage);
-        if (uri == null ||
-            (uri.scheme != 'http' && uri.scheme != 'https') ||
-            uri.host.isEmpty) {
-          return null;
-        }
-        return (loadUrl: homePage, injectJs: null);
-      }
-      final path = cur.path.toLowerCase();
-
-      if (path.endsWith('.web.json')) {
-        final content = await File(cur.path).readAsString();
-        final meta = WebSourceMeta.parse(content);
-        if (meta == null || meta.homePage.isEmpty) return null;
-
-        String? js;
-        final jsPath =
-            '${cur.path.substring(0, cur.path.length - '.web.json'.length)}.js';
-        final jsFile = File(jsPath);
-        if (await jsFile.exists()) {
-          js = await jsFile.readAsString();
-        }
-        return (loadUrl: meta.homePage, injectJs: js);
-      }
-
-      if (path.endsWith('.html')) {
-        String? js;
-        final jsPath =
-            '${cur.path.substring(0, cur.path.length - '.html'.length)}.js';
-        final jsFile = File(jsPath);
-        if (await jsFile.exists()) {
-          js = await jsFile.readAsString();
-        }
-        return (loadUrl: Uri.file(cur.path).toString(), injectJs: js);
-      }
-
-      return null;
-    } catch (e) {
-      debugPrint('[WebTab] resolve entry failed: $e');
-      return null;
-    }
   }
 
   // ================== 媒体/网盘检测 ==================
@@ -300,18 +457,35 @@ class _WebTabPageState extends State<WebTabPage>
         lower.contains('/stream/');
   }
 
-  void _onSniffedVideo(String url, String title) {
+  void _onSniffedVideo(
+    String url,
+    String title,
+    Map<String, String> headers,
+  ) {
     if (url.isEmpty) return;
     if (!_isMediaUrl(url)) return;
 
-    // 去重
-    for (final v in _sniffedVideos) {
-      if (v['url'] == url) return;
+    // 同一 URL 可能先由 PerformanceObserver 命中，之后才由请求拦截拿到请求头。
+    for (var i = 0; i < _sniffedVideos.length; i++) {
+      final existing = _sniffedVideos[i];
+      if (existing['url'] != url) continue;
+      if (headers.isEmpty) return;
+
+      final mergedHeaders = <String, String>{
+        ...normalizeWebRequestHeaders(existing['headers']),
+        ...headers,
+      };
+      _sniffedVideos[i] = {
+        ...existing,
+        'headers': normalizeWebRequestHeaders(mergedHeaders),
+      };
+      return;
     }
 
     _sniffedVideos.insert(0, {
       'url': url,
       'title': title.isNotEmpty ? title : _pageTitle.value,
+      if (headers.isNotEmpty) 'headers': headers,
     });
   }
 
@@ -328,18 +502,35 @@ class _WebTabPageState extends State<WebTabPage>
   }
 
   // ================== 播放行为 ==================
-  void _playSniffedVideo(Map<String, String> video) {
+  void _playSniffedVideo(Map<String, dynamic> video) {
     final url = video['url'] ?? '';
     if (url.isEmpty) return;
+    final title = video['title']?.toString().trim().isNotEmpty == true
+        ? video['title'].toString()
+        : '嗅探视频';
+    final headers = normalizeWebRequestHeaders(video['headers']);
+    const sourceName = 'Web Tab';
+    final detail = VideoDetail(
+      vodId: 'web_sniff_${DateTime.now().millisecondsSinceEpoch}',
+      vodName: title,
+      vodPic: '',
+      typeName: sourceName,
+      playSources: [
+        PlaySource(
+          name: sourceName,
+          episodes: [Episode(name: title, url: url)],
+        ),
+      ],
+    );
     Get.toNamed(
       AppPages.detail,
       arguments: {
         'isPush': true,
         'directUrl': url,
-        'directTitle': video['title']?.isNotEmpty == true
-            ? video['title']!
-            : '嗅探视频',
-        'sourceName': 'Web 嗅探',
+        'directTitle': title,
+        'videoDetail': detail,
+        if (headers.isNotEmpty) 'headers': headers,
+        'sourceName': sourceName,
         'isDirectPushMode': true,
       },
     );
@@ -356,126 +547,94 @@ class _WebTabPageState extends State<WebTabPage>
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
-      builder: (ctx) => SafeArea(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.of(ctx).size.height * 0.6,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                child: Row(
-                  children: [
-                    const Icon(Icons.videocam, size: 20),
-                    const SizedBox(width: 8),
-                    Text(
-                      '嗅探到 ${_sniffedVideos.length} 个资源',
-                      style: const TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
+      builder: (ctx) => Obx(() {
+        final videos = prioritizeSniffedMedia(_sniffedVideos);
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                  child: Row(
+                    children: [
+                      Text(
+                        '嗅探到 ${videos.length} 个直链',
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: '清空',
-                      icon: const Icon(Icons.delete_sweep_outlined, size: 20),
-                      onPressed: () {
-                        _sniffedVideos.clear();
-                        Navigator.pop(ctx);
-                      },
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.close, size: 20),
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ],
+                      const Spacer(),
+                      IconButton(
+                        tooltip: '清空',
+                        icon: const Icon(Icons.delete_sweep_outlined, size: 20),
+                        onPressed: () {
+                          _sniffedVideos.clear();
+                          Navigator.pop(ctx);
+                        },
+                      ),
+                      IconButton(
+                        tooltip: '关闭',
+                        icon: const Icon(Icons.close, size: 20),
+                        onPressed: () => Navigator.pop(ctx),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const Divider(height: 1),
-              Flexible(
-                child: Obx(
-                  () => ListView.separated(
+                const Divider(height: 1),
+                Flexible(
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(12),
                     shrinkWrap: true,
-                    itemCount: _sniffedVideos.length,
-                    separatorBuilder: (_, __) => const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 16),
-                      child: Divider(height: 1),
-                    ),
+                    itemCount: videos.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: Style.cardSpace),
                     itemBuilder: (_, i) {
-                      final v = _sniffedVideos[i];
-                      return _buildMediaTile(ctx, v);
+                      final video = videos[i];
+                      final url = video['url']?.toString() ?? '';
+                      final title = video['title']?.toString().trim() ?? '';
+                      final type = detectWebMediaType(url);
+                      return WebTabLinkCard(
+                        icon: Icons.play_circle_outline,
+                        title: title.isEmpty ? '直链资源' : title,
+                        url: url,
+                        badge: type,
+                        meta: [type == 'ts' ? 'HLS 分片' : '可推送播放'],
+                        actions: [
+                          WebTabLinkCardAction(
+                            icon: Icons.copy_all_outlined,
+                            tooltip: '复制直链',
+                            onPressed: () => _copyText(url, '直链已复制'),
+                          ),
+                          WebTabLinkCardAction(
+                            tooltip: '播放',
+                            primary: true,
+                            onPressed: () {
+                              Navigator.pop(ctx);
+                              _playSniffedVideo(video);
+                            },
+                          ),
+                        ],
+                      );
                     },
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      }),
     );
   }
 
-  /// 单个媒体 Tile（参考 web_sniffer_page 样式）
-  Widget _buildMediaTile(BuildContext ctx, Map<String, String> video) {
-    final theme = Theme.of(ctx);
-    final url = video['url'] ?? '';
-    final title = video['title'] ?? '';
-    final type = _detectMediaType(url);
-
-    return ListTile(
-      leading: Icon(
-        Icons.play_circle_fill,
-        color: theme.colorScheme.primary,
-        size: 36,
-      ),
-      title: Text(
-        title.isNotEmpty ? title : '视频资源',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: const TextStyle(fontSize: 14),
-      ),
-      subtitle: Text(
-        url,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 11, color: theme.colorScheme.outline),
-      ),
-      trailing: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        decoration: BoxDecoration(
-          color: theme.colorScheme.primaryContainer,
-          borderRadius: BorderRadius.circular(4),
-        ),
-        child: Text(
-          type,
-          style: TextStyle(
-            fontSize: 10,
-            fontWeight: FontWeight.w600,
-            color: theme.colorScheme.onPrimaryContainer,
-          ),
-        ),
-      ),
-      onTap: () {
-        Navigator.pop(ctx);
-        _playSniffedVideo(video);
-      },
-    );
-  }
-
-  String _detectMediaType(String url) {
-    final lower = url.toLowerCase();
-    if (lower.contains('.m3u8')) return 'm3u8';
-    if (lower.contains('.mp4')) return 'mp4';
-    if (lower.contains('.flv')) return 'flv';
-    if (lower.contains('.mpd')) return 'mpd';
-    if (lower.contains('.m4v')) return 'm4v';
-    if (lower.contains('.mkv')) return 'mkv';
-    if (lower.contains('.mov')) return 'mov';
-    if (lower.contains('.ts')) return 'ts';
-    if (lower.contains('.webm')) return 'webm';
-    return 'video';
+  Future<void> _copyText(String text, String message) async {
+    if (text.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
+    SmartDialog.showToast(message);
   }
 
   void _pushCloudLink(Map<String, dynamic> link) {
@@ -513,61 +672,48 @@ class _WebTabPageState extends State<WebTabPage>
         title: '网盘链接 (${_cloudLinks.length})',
         maxSize: 0.7,
         child: ListView.separated(
+          padding: const EdgeInsets.all(12),
           shrinkWrap: true,
           itemCount: _cloudLinks.length,
-          separatorBuilder: (_, __) => const Divider(height: 1),
+          separatorBuilder: (_, _) => const SizedBox(height: Style.cardSpace),
           itemBuilder: (_, i) {
             final link = _cloudLinks[i];
             final url = link['url']?.toString() ?? '';
             final code = link['extractCode']?.toString() ?? '';
+            final title = link['title']?.toString().trim() ?? '';
             final type = _detectCloudType(url);
-            return ListTile(
-              leading: Icon(
-                Icons.cloud_outlined,
-                size: 28,
-                color: Theme.of(context).colorScheme.primary,
-              ),
-              title: Text(
-                type.isNotEmpty ? type : '网盘链接',
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w500,
+            return WebTabLinkCard(
+              icon: Icons.cloud_outlined,
+              title: title.isNotEmpty
+                  ? title
+                  : (type.isNotEmpty ? type : '网盘链接'),
+              url: url,
+              badge: type.isNotEmpty ? type : '网盘',
+              meta: [
+                if (code.isNotEmpty) '提取码：$code',
+                '可推送到详情页',
+              ],
+              actions: [
+                WebTabLinkCardAction(
+                  icon: Icons.copy_all_outlined,
+                  tooltip: '复制链接',
+                  onPressed: () => _copyText(url, '网盘链接已复制'),
                 ),
-              ),
-              subtitle: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 2),
-                  Text(
-                    url,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 11),
+                if (code.isNotEmpty)
+                  WebTabLinkCardAction(
+                    icon: Icons.password_outlined,
+                    tooltip: '复制提取码',
+                    onPressed: () => _copyText(code, '提取码已复制'),
                   ),
-                  if (code.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Text(
-                        '提取码：$code',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: Theme.of(context).colorScheme.primary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-              trailing: FilledButton(
-                onPressed: () {
-                  Navigator.pop(ctx);
-                  _pushCloudLink(link);
-                },
-                style: FilledButton.styleFrom(
-                  visualDensity: VisualDensity.compact,
+                WebTabLinkCardAction(
+                  tooltip: '推送',
+                  primary: true,
+                  onPressed: () {
+                    Navigator.pop(ctx);
+                    _pushCloudLink(link);
+                  },
                 ),
-                child: const Text('推送'),
-              ),
+              ],
             );
           },
         ),
@@ -598,8 +744,28 @@ class _WebTabPageState extends State<WebTabPage>
         currentId: _currentId ?? '',
         items: items,
         onSelect: (src) => _setCurrent(src.id),
+        onAddWebHomeSource: _addWebHomeSource,
+        onManageExtensions: _openWebHomeExtensions,
       ),
     );
+  }
+
+  Future<void> _addWebHomeSource() async {
+    final draft = await showWebHomeSourceDialog(context);
+    if (draft == null || !mounted) return;
+    final id = await _mgr.addWebHomeSource(
+      name: draft.name,
+      homePage: draft.homePage,
+      key: draft.key,
+      chromeMode: draft.chromeMode,
+      extensions: draft.extensions,
+      header: draft.header,
+    );
+    if (id != null && mounted) _setCurrent(id);
+  }
+
+  Future<void> _openWebHomeExtensions() async {
+    await Get.toNamed(AppPages.webHomeExtensions);
   }
 
   Widget _buildSheet({
@@ -649,7 +815,7 @@ class _WebTabPageState extends State<WebTabPage>
                           ),
                         ),
                       ),
-                      if (trailing != null) trailing,
+                      ?trailing,
                     ],
                   ),
                 ),
@@ -926,7 +1092,8 @@ class _WebTabPageState extends State<WebTabPage>
     }
     if (Get.isRegistered<MainController>()) {
       final mc = Get.find<MainController>();
-      if (!mc.hideBottomBar.value && mc.bottomBarHeight.value > 0) {
+      // Web Tab 不参与首页的滚动收起逻辑，底栏可见时始终需要完整避让。
+      if (mc.useBottomNav.value && mc.bottomBarHeight.value > 0) {
         return mc.bottomBarHeight.value;
       }
     }
@@ -1047,6 +1214,7 @@ class _WebTabPageState extends State<WebTabPage>
         final full = _isFullscreen.value;
         final hasCloud = _cloudLinks.isNotEmpty;
         final hasSniffed = _sniffedVideos.isNotEmpty;
+        final showTopBar = shouldShowWebTabTopBar(fullscreen: full);
         final showFab = full || hasCloud || hasSniffed;
 
         final bottomAvoid = _getBottomAvoidHeight(context);
@@ -1064,10 +1232,12 @@ class _WebTabPageState extends State<WebTabPage>
             children: [
               Column(
                 children: [
-                  if (!full) _buildNormalBar(cur, all),
+                  if (showTopBar) _buildNormalBar(cur, all),
                   Expanded(
                     child: entryReady
                         ? _buildWebView(cur, entry)
+                        : _entryForId == cur.id && _entryError != null
+                        ? _buildEntryError(cur)
                         : const Center(child: CircularProgressIndicator()),
                   ),
                 ],
@@ -1098,9 +1268,7 @@ class _WebTabPageState extends State<WebTabPage>
       progress: _progress.value,
       onSwitchSource: () => _showSwitchDialog(all),
       onBack: () async {
-        if (await _web?.canGoBack() == true) {
-          await _web?.goBack();
-        }
+        await _handlers?.navigateBack();
       },
       onForward: () async {
         if (await _web?.canGoForward() == true) {
@@ -1108,9 +1276,42 @@ class _WebTabPageState extends State<WebTabPage>
         }
       },
       onReload: () => _web?.reload(),
-      onFullscreen: () => _isFullscreen.value = true,
+      onFullscreen: _enterFullscreen,
       onMenu: _showMenu,
       wallpaperActive: SettingPref.bgActive,
+    );
+  }
+
+  Widget _buildEntryError(ManualSourceItem source) {
+    final cs = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.error_outline, size: 52, color: cs.error),
+            const SizedBox(height: 12),
+            Text(
+              _entryError ?? 'Web 源加载失败',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: cs.onSurface),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _scheduleEntryResolve,
+              icon: const Icon(Icons.refresh),
+              label: const Text('重试'),
+            ),
+            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () => Get.toNamed(AppPages.manualSource),
+              icon: const Icon(Icons.settings_outlined),
+              label: Text('检查 ${source.displayName}'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1144,7 +1345,7 @@ class _WebTabPageState extends State<WebTabPage>
         _fabButton(
           icon: Icons.fullscreen_exit_rounded,
           tooltip: '退出全屏',
-          onTap: () => _isFullscreen.value = false,
+          onTap: _exitFullscreen,
         ),
       );
     }
@@ -1189,11 +1390,18 @@ class _WebTabPageState extends State<WebTabPage>
   // ================== WebView（核心：补齐所有嗅探回调） ==================
   Widget _buildWebView(
     ManualSourceItem cur,
-    ({String loadUrl, String? injectJs}) entry,
+    WebHomeRuntimeEntry entry,
   ) {
+    final headers = entry.site.header.map(
+      (key, value) => MapEntry(key.toString(), value.toString()),
+    );
+    final siteUserAgent = headers.entries
+        .where((e) => e.key.toLowerCase() == 'user-agent')
+        .map((e) => e.value.trim())
+        .firstWhere((e) => e.isNotEmpty, orElse: () => '');
     return SizedBox.expand(
       child: InAppWebView(
-        key: ValueKey('webview_${cur.id}'),
+        key: ValueKey('webview_${cur.id}_$_entryRevision'),
         webViewEnvironment: webViewEnvironment,
         initialSettings: InAppWebViewSettings(
           javaScriptEnabled: true,
@@ -1208,7 +1416,7 @@ class _WebTabPageState extends State<WebTabPage>
           interceptOnlyAsyncAjaxRequests: false,
           mixedContentMode: MixedContentMode.MIXED_CONTENT_ALWAYS_ALLOW,
           supportMultipleWindows: false,
-          userAgent: BrowserUa.platform,
+          userAgent: siteUserAgent.isEmpty ? BrowserUa.platform : siteUserAgent,
           allowFileAccessFromFileURLs: true,
           allowUniversalAccessFromFileURLs: true,
           disableContextMenu: true,
@@ -1219,6 +1427,13 @@ class _WebTabPageState extends State<WebTabPage>
             c,
             isFullscreen: _isFullscreen,
             webSource: cur,
+            extensionStates: entry.extensions,
+            initialChromeMode: _effectiveViewportChromeMode,
+            onChromeChanged: _changeChrome,
+            restrictBackToOrigin:
+                entry.site.runtimeKind == WebTabRuntimeKind.webHome ||
+                entry.site.runtimeKind == WebTabRuntimeKind.remoteUrl,
+            legacyViewportMode: _isLegacyRuntime,
           );
 
           _handlers!.setSniffedVideoCallback(_onSniffedVideo);
@@ -1240,49 +1455,84 @@ class _WebTabPageState extends State<WebTabPage>
             context,
             gwPort: backend.port,
             gwAuth: backend.auth,
+            chromeMode: _effectiveViewportChromeMode,
+            systemBarsHidden: _isFullscreen.value,
           );
+          final startCode = [
+            DsBridgeService.buildSkeleton(env),
+            if (entry.startCode.trim().isNotEmpty) entry.startCode,
+          ].join('\n');
           await c.addUserScript(
             userScript: UserScript(
-              source: DsBridgeService.buildSkeleton(env),
+              source: startCode,
               injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
               forMainFrameOnly: false,
             ),
           );
 
           await c.loadUrl(
-            urlRequest: URLRequest(url: WebUri(entry.loadUrl)),
+            urlRequest: URLRequest(
+              url: WebUri(entry.loadUrl),
+              headers: headers,
+            ),
           );
         },
         onLoadStart: (c, url) {
+          debugPrint(
+            '[WebHome] load start current=${_isCurrentController(c)} '
+            'webId=${_web?.platform.id} controllerId=${c.platform.id} '
+            'url=${url?.toString() ?? ''}',
+          );
+          if (!_isCurrentController(c)) return;
+          _navigationGeneration++;
+          _idleInjectionTimer?.cancel();
+          _idleInjectionTimer = null;
+          _injectedGeneration = -1;
+          _idleInjectedGeneration = -1;
           _appliedWebContentBottomInset = null;
           _isLoading.value = true;
           _progress.value = 0;
           _pageUrl.value = url?.toString() ?? '';
-          _injected = false;
+          _emitViewport();
         },
         onLoadStop: (c, url) async {
+          debugPrint(
+            '[WebHome] load stop current=${_isCurrentController(c)} '
+            'webId=${_web?.platform.id} controllerId=${c.platform.id} '
+            'url=${url?.toString() ?? ''}',
+          );
+          if (!_isCurrentController(c)) return;
+          final generation = _navigationGeneration;
           _isLoading.value = false;
           _progress.value = 1;
           _pageUrl.value = url?.toString() ?? '';
           final t = await c.getTitle() ?? '';
+          if (!mounted || !_isCurrentController(c)) return;
           _pageTitle.value = t;
 
-          if (!_injected &&
-              _pendingInjectJs != null &&
-              _pendingInjectJs!.isNotEmpty) {
-            try {
-              await c.evaluateJavascript(source: _pendingInjectJs!);
-              _injected = true;
-            } catch (e) {
-              debugPrint('[WebTab] 注入 js 失败: $e');
-            }
-          }
+          await _runEndCode(c, entry, generation);
+          _scheduleIdleCode(c, entry, generation);
           await _applyWebContentBottomInset(_desiredWebContentBottomInset ?? 0);
+          _emitViewport();
         },
-        onProgressChanged: (c, p) => _progress.value = p / 100,
+        onProgressChanged: (c, p) {
+          if (p >= 1 && _injectedGeneration != _navigationGeneration) {
+            debugPrint(
+              '[WebHome] progress reached 1 before document-end injection '
+              'generation=$_navigationGeneration',
+            );
+          }
+          _progress.value = p / 100;
+        },
         onTitleChanged: (c, t) => _pageTitle.value = t ?? '',
         onUpdateVisitedHistory: (c, url, _) {
+          if (!_isCurrentController(c)) return;
           _pageUrl.value = url?.toString() ?? '';
+          unawaited(
+            DsBridgeService.emit(c, 'fmurlchange', {
+              'url': url?.toString() ?? '',
+            }),
+          );
           // SPA 站内跳转可能重建 DOM，确保尾部占位仍然存在。
           _appliedWebContentBottomInset = null;
           _syncWebContentBottomInset(_desiredWebContentBottomInset ?? 0);
@@ -1292,30 +1542,56 @@ class _WebTabPageState extends State<WebTabPage>
         // 层 1：网络资源加载（Android/iOS 完整，Windows 可能不工作）
         onLoadResource: (c, resource) {
           final url = resource.url?.toString() ?? '';
-          if (_isMediaUrl(url)) _onSniffedVideo(url, _pageTitle.value);
+          if (_isMediaUrl(url)) {
+            _onSniffedVideo(url, _pageTitle.value, const {});
+          }
         },
         // 层 2：XHR 拦截（跨平台，Windows 有效）
         shouldInterceptAjaxRequest: (c, request) async {
           final url = request.url?.toString() ?? '';
-          if (_isMediaUrl(url)) _onSniffedVideo(url, _pageTitle.value);
+          if (_isMediaUrl(url)) {
+            _onSniffedVideo(
+              url,
+              _pageTitle.value,
+              normalizeWebRequestHeaders(request.headers?.getHeaders()),
+            );
+          }
           return request;
         },
         // 层 3：Fetch 拦截（跨平台，Windows 有效）
         shouldInterceptFetchRequest: (c, request) async {
           final url = request.url?.toString() ?? '';
-          if (_isMediaUrl(url)) _onSniffedVideo(url, _pageTitle.value);
+          if (_isMediaUrl(url)) {
+            _onSniffedVideo(
+              url,
+              _pageTitle.value,
+              normalizeWebRequestHeaders(request.headers),
+            );
+          }
           return request;
         },
         // 层 4：URL 跳转拦截（兜底）
         shouldOverrideUrlLoading: (c, action) async {
           final url = action.request.url?.toString() ?? '';
-          if (_isMediaUrl(url)) _onSniffedVideo(url, _pageTitle.value);
+          if (_isMediaUrl(url)) {
+            _onSniffedVideo(
+              url,
+              _pageTitle.value,
+              normalizeWebRequestHeaders(action.request.headers),
+            );
+          }
           return NavigationActionPolicy.ALLOW;
         },
         // 层 5：HTTP 错误拦截（有些 CDN 返回 404 但也可能是媒体）
         onReceivedHttpError: (c, request, response) {
           final url = request.url.toString();
-          if (_isMediaUrl(url)) _onSniffedVideo(url, _pageTitle.value);
+          if (_isMediaUrl(url)) {
+            _onSniffedVideo(
+              url,
+              _pageTitle.value,
+              normalizeWebRequestHeaders(request.headers),
+            );
+          }
         },
       ),
     );
@@ -1343,15 +1619,21 @@ class _WebTabPageState extends State<WebTabPage>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  '请前往「设置 → 手动源管理」上传 .html 或 .web.json 源文件',
+                  '可添加在线 WebHome 源，或前往手动源管理导入本地 HTML/Web 文件',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 13, color: cs.outline),
                 ),
                 const SizedBox(height: 24),
                 FilledButton.icon(
-                  onPressed: () => Get.toNamed(AppPages.manualSource),
-                  icon: const Icon(Icons.folder_open_outlined),
-                  label: const Text('去手动源管理上传'),
+                  onPressed: _addWebHomeSource,
+                  icon: const Icon(Icons.add_link),
+                  label: const Text('添加 WebHome 源'),
+                ),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: _openWebHomeExtensions,
+                  icon: const Icon(Icons.extension_outlined),
+                  label: const Text('管理 WebHome 扩展'),
                 ),
               ],
             ),

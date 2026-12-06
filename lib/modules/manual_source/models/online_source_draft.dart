@@ -92,10 +92,13 @@ class OnlineSourceDraft {
   }
 
   static String normalizeAddress(ManualSourceType type, String raw) {
-    final value = raw.trim();
+    var value = raw.trim();
     if (type != ManualSourceType.html) return value;
-    if (value.toLowerCase().startsWith('web://')) {
-      return 'web://${value.substring('web://'.length)}';
+    while (value.toLowerCase().startsWith('web://')) {
+      value = value.substring('web://'.length).trim();
+    }
+    if (value.isNotEmpty && !value.contains('://')) {
+      value = 'https://$value';
     }
     return 'web://$value';
   }
@@ -104,9 +107,13 @@ class OnlineSourceDraft {
     final value = raw.trim();
     if (value.isEmpty) return false;
     if (type == ManualSourceType.html) {
-      final target = value.toLowerCase().startsWith('web://')
-          ? value.substring('web://'.length)
-          : value;
+      var target = value;
+      while (target.toLowerCase().startsWith('web://')) {
+        target = target.substring('web://'.length).trim();
+      }
+      if (target.isNotEmpty && !target.contains('://')) {
+        target = 'https://$target';
+      }
       final uri = Uri.tryParse(target);
       return uri != null &&
           (uri.scheme == 'http' || uri.scheme == 'https') &&

@@ -75,12 +75,14 @@ class MediaProxyServer {
   Future<void> start() async {
     if (_running) return;
 
-    _dio = Dio(BaseOptions(
-      connectTimeout: const Duration(seconds: 10),
-      receiveTimeout: null,
-      validateStatus: (status) =>
-          status != null && status >= 200 && status < 300,
-    ));
+    _dio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 10),
+        receiveTimeout: null,
+        validateStatus: (status) =>
+            status != null && status >= 200 && status < 300,
+      ),
+    );
 
     final adapter = IOHttpClientAdapter();
     adapter.createHttpClient = () {
@@ -99,7 +101,8 @@ class MediaProxyServer {
         port,
       );
     } on SocketException catch (e) {
-      throw Exception('端口 $port 绑定失败: $e');
+      log('[MediaProxy] 端口 $port 不可用，改用系统分配端口: $e');
+      _httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     }
 
     _running = true;
@@ -158,7 +161,8 @@ class MediaProxyServer {
         return;
       }
 
-      if (request.uri.path != ProxyContract.mediaProxyPath) {
+      if (request.uri.path != ProxyContract.mediaProxyPath &&
+          request.uri.path != ProxyContract.webResourcePath) {
         request.response.statusCode = HttpStatus.notFound;
         await request.response.close();
         return;
@@ -358,12 +362,14 @@ class MediaProxyServer {
         supportsRange = true;
       } else if (acceptRanges?.toLowerCase() == 'bytes') {
         supportsRange = true;
-        contentSize = int.tryParse(
+        contentSize =
+            int.tryParse(
               response.headers.value('content-length') ?? '0',
             ) ??
             0;
       } else {
-        contentSize = int.tryParse(
+        contentSize =
+            int.tryParse(
               response.headers.value('content-length') ?? '0',
             ) ??
             0;
@@ -391,8 +397,10 @@ class MediaProxyServer {
         contentSize = await _probeContentSize(url, headers) ?? 0;
       }
 
-      log('[MediaProxy] 探测: size=$contentSize, supportsRange=$supportsRange, '
-          'headerBytes=${headerBytes?.length ?? 0} bytes');
+      log(
+        '[MediaProxy] 探测: size=$contentSize, supportsRange=$supportsRange, '
+        'headerBytes=${headerBytes?.length ?? 0} bytes',
+      );
 
       return ProbeResult(
         supportsRange: supportsRange,
@@ -670,9 +678,11 @@ class MediaProxyServer {
     if (windowBytes > 0 && clientEnd == null) {
       final windowEnd = effectiveStart + windowBytes - 1;
       if (windowEnd < effectiveEnd) {
-        log('[MediaProxy] 窗口化: 开放式 Range 截断为 '
-            '$effectiveStart-$windowEnd（原至 ${contentSize - 1}，'
-            '总长度仍声明 $contentSize）');
+        log(
+          '[MediaProxy] 窗口化: 开放式 Range 截断为 '
+          '$effectiveStart-$windowEnd（原至 ${contentSize - 1}，'
+          '总长度仍声明 $contentSize）',
+        );
         effectiveEnd = windowEnd;
       }
     }
@@ -682,8 +692,7 @@ class MediaProxyServer {
         effectiveStart > effectiveEnd) {
       try {
         request.response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
-        request.response.headers
-            .set('Content-Range', 'bytes */$contentSize');
+        request.response.headers.set('Content-Range', 'bytes */$contentSize');
       } catch (_) {}
       await request.response.close();
       return;
@@ -730,10 +739,12 @@ class MediaProxyServer {
     // 常驻内存，而背压一旦失效这些数据就全堆在堆里。
     final maxBufferedChunks = (64 * 1024 * 1024 ~/ chunkSize).clamp(4, 64);
 
-    log('[MediaProxy] 多线程: range=$effectiveStart-$effectiveEnd '
-        '(${_formatSize(rangeSize)}), '
-        'thread=$threadCount, chunkSize=${_formatSize(chunkSize)}, '
-        'totalChunks=$totalChunks, maxBuffered=$maxBufferedChunks');
+    log(
+      '[MediaProxy] 多线程: range=$effectiveStart-$effectiveEnd '
+      '(${_formatSize(rangeSize)}), '
+      'thread=$threadCount, chunkSize=${_formatSize(chunkSize)}, '
+      'totalChunks=$totalChunks, maxBuffered=$maxBufferedChunks',
+    );
 
     final resp = request.response;
     resp.statusCode = HttpStatus.partialContent;
@@ -845,7 +856,9 @@ class MediaProxyServer {
   // ================================================================
 
   void _registerDownloader(String url, ConcurrentDownloader downloader) {
-    _activeDownloaders.putIfAbsent(url, () => <ConcurrentDownloader>{}).add(
+    _activeDownloaders
+        .putIfAbsent(url, () => <ConcurrentDownloader>{})
+        .add(
           downloader,
         );
   }

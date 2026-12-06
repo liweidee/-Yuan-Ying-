@@ -1,4 +1,5 @@
 import 'package:yuanying/core/constants/storage_keys.dart';
+import 'package:yuanying/services/webhome/webhome_store.dart';
 
 import 'backup_category.dart';
 import 'backup_entry.dart';
@@ -22,11 +23,11 @@ abstract final class BackupRegistry {
       category: BackupCategory.settings,
       displayName: '应用设置',
       excludedKeys: <String>{
-        EmbyStorageKeys.downloadList,      // 'emby_download_list'
-        JellyfinStorageKeys.downloadList,  // 'jellyfin_download_list'
-        AlistStorageKeys.downloadRecords,  // 'alist_download_records'
-        SettingBoxKey.localFileScanPaths,  // 'local_file_scan_paths'
-        SettingBoxKey.downloadPath,        // 'downloadPath'（设备专属绝对路径）
+        EmbyStorageKeys.downloadList, // 'emby_download_list'
+        JellyfinStorageKeys.downloadList, // 'jellyfin_download_list'
+        AlistStorageKeys.downloadRecords, // 'alist_download_records'
+        SettingBoxKey.localFileScanPaths, // 'local_file_scan_paths'
+        SettingBoxKey.downloadPath, // 'downloadPath'（设备专属绝对路径）
       },
     ),
     BackupEntry(
@@ -111,6 +112,21 @@ abstract final class BackupRegistry {
       boxName: 'manual_source_disabled',
       category: BackupCategory.sources,
       displayName: '手动源禁用',
+    ),
+    BackupEntry(
+      boxName: WebHomeStore.configBoxName,
+      category: BackupCategory.sources,
+      displayName: 'WebHome 全局扩展',
+    ),
+    BackupEntry(
+      boxName: WebHomeStore.userSourceBoxName,
+      category: BackupCategory.sources,
+      displayName: 'WebHome 用户扩展',
+    ),
+    BackupEntry(
+      boxName: WebHomeStore.settingsBoxName,
+      category: BackupCategory.sources,
+      displayName: 'WebHome 扩展开关',
     ),
     BackupEntry(
       boxName: 'py_source_meta',

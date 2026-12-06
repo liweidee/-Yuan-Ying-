@@ -13,6 +13,8 @@ class DsEnv {
   final String gwAuth;
   final Map<String, dynamic> safeInsets;
   final Map<String, dynamic>? theme;
+  final String chromeMode;
+  final bool systemBarsHidden;
 
   DsEnv({
     required this.version,
@@ -23,6 +25,8 @@ class DsEnv {
     this.gwAuth = '',
     required this.safeInsets,
     this.theme,
+    this.chromeMode = 'normal',
+    this.systemBarsHidden = false,
   });
 
   static String get _platformStr {
@@ -38,17 +42,23 @@ class DsEnv {
     BuildContext? context, {
     int gwPort = 5575,
     String gwAuth = '',
+    String chromeMode = 'normal',
+    bool systemBarsHidden = false,
   }) {
     Map<String, dynamic> safe = {'top': 0, 'bottom': 0, 'left': 0, 'right': 0};
     Map<String, dynamic>? theme;
     if (context != null) {
       final mq = MediaQuery.of(context);
       final t = Theme.of(context);
+      final usesWideChrome =
+          chromeMode == 'edge' ||
+          chromeMode == 'immersive' ||
+          chromeMode == 'fullscreen';
       safe = {
-        'top': mq.padding.top,
+        'top': usesWideChrome ? mq.padding.top : 0,
         'bottom': mq.padding.bottom,
-        'left': mq.padding.left,
-        'right': mq.padding.right,
+        'left': usesWideChrome ? mq.padding.left : 0,
+        'right': usesWideChrome ? mq.padding.right : 0,
       };
       theme = {
         'mode': t.brightness == Brightness.dark ? 'dark' : 'light',
@@ -66,6 +76,8 @@ class DsEnv {
       gwAuth: gwAuth,
       safeInsets: safe,
       theme: theme,
+      chromeMode: chromeMode,
+      systemBarsHidden: systemBarsHidden,
     );
   }
 
@@ -77,6 +89,8 @@ class DsEnv {
     'gwPort': gwPort,
     'gwAuth': gwAuth,
     'safeInsets': safeInsets,
+    'chromeMode': chromeMode,
+    'systemBarsHidden': systemBarsHidden,
     if (theme != null) 'theme': theme,
   };
 

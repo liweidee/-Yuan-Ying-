@@ -10,6 +10,7 @@ import 'package:yuanying/modules/manual_source/models/online_source_draft.dart';
 import 'package:yuanying/modules/manual_source/services/manual_source_scanner.dart';
 import 'package:yuanying/modules/manual_source/services/manual_source_store.dart';
 import 'package:yuanying/modules/manual_source/services/manual_source_trash_service.dart';
+import 'package:yuanying/services/webhome/webhome_store.dart';
 
 class ManualSourceController extends GetxController {
   final RxList<ManualSourceItem> all = <ManualSourceItem>[].obs;
@@ -140,6 +141,183 @@ class ManualSourceController extends GetxController {
     );
     await refresh();
     SmartDialog.showToast('已添加 $name');
+  }
+
+  Future<String?> addWebHomeSource({
+    required String name,
+    required String homePage,
+    String? key,
+    String chromeMode = 'normal',
+    List<dynamic> extensions = const [],
+    Map<String, dynamic> header = const {},
+  }) async {
+    final displayName = name.trim();
+    final normalized = _normalizeWebHomeUrl(homePage);
+    final uri = Uri.tryParse(normalized);
+    if (displayName.isEmpty ||
+        uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      SmartDialog.showToast('请填写有效的 WebHome 名称和网址');
+      return null;
+    }
+    final explicitKey = key?.trim() ?? '';
+    var sourceKey = explicitKey.isNotEmpty
+        ? explicitKey
+        : _generateSourceKey(ManualSourceType.html, displayName);
+    if (_isWebHomeKeyTaken(sourceKey)) {
+      if (explicitKey.isNotEmpty) {
+        SmartDialog.showToast('站点 Key 已存在：$sourceKey');
+        return null;
+      }
+      var suffix = 1;
+      while (_isWebHomeKeyTaken('${sourceKey}_$suffix')) {
+        suffix++;
+      }
+      sourceKey = '${sourceKey}_$suffix';
+    }
+    final id = _generateOnlineId();
+    final mode = const {'normal', 'edge', 'immersive'}.contains(chromeMode)
+        ? chromeMode
+        : 'normal';
+    final runtimeSite = _buildWebHomeRuntimeSite(
+      key: sourceKey,
+      name: displayName,
+      normalizedHomePage: normalized,
+      chromeMode: mode,
+      extensions: extensions,
+      header: header,
+    );
+    await ManualSourceStore.write(
+      id,
+      ManualSourceMeta(
+        name: displayName,
+        api: 'web://$normalized',
+        sourceKey: sourceKey,
+        manualKind: ManualSourceType.html.name,
+        online: true,
+        runtimeSite: runtimeSite,
+      ),
+    );
+    await refresh();
+    SmartDialog.showToast('已添加 $displayName');
+    return id;
+  }
+
+  Future<void> updateWebHomeSource(
+    ManualSourceItem item, {
+    required String name,
+    required String homePage,
+    String? key,
+    String chromeMode = 'normal',
+    List<dynamic> extensions = const [],
+    Map<String, dynamic> header = const {},
+  }) async {
+    final displayName = name.trim();
+    final normalized = _normalizeWebHomeUrl(homePage);
+    final uri = Uri.tryParse(normalized);
+    if (displayName.isEmpty ||
+        uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      SmartDialog.showToast('请填写有效的 WebHome 名称和网址');
+      return;
+    }
+    final previous =
+        ManualSourceStore.read(item.id) ?? const ManualSourceMeta();
+    final sourceKey = (key?.trim().isNotEmpty ?? false)
+        ? key!.trim()
+        : item.sourceKey ?? _generateSourceKey(ManualSourceType.html, name);
+    if (_isWebHomeKeyTaken(sourceKey, excludeId: item.id)) {
+      SmartDialog.showToast('站点 Key 已存在：$sourceKey');
+      return;
+    }
+    final mode = const {'normal', 'edge', 'immersive'}.contains(chromeMode)
+        ? chromeMode
+        : 'normal';
+    await ManualSourceStore.write(
+      item.id,
+      ManualSourceMeta(
+        name: displayName,
+        api: 'web://$normalized',
+        sourceKey: sourceKey,
+        manualKind: ManualSourceType.html.name,
+        online: true,
+        disabled: previous.disabled,
+        searchable: previous.searchable,
+        filterable: previous.filterable,
+        quickSearch: previous.quickSearch,
+        runtimeSite: _buildWebHomeRuntimeSite(
+          key: sourceKey,
+          name: displayName,
+          normalizedHomePage: normalized,
+          chromeMode: mode,
+          extensions: extensions,
+          header: header,
+          preserve: item.runtimeSite,
+        ),
+      ),
+    );
+    await refresh();
+    SmartDialog.showToast('已保存');
+  }
+
+  String _normalizeWebHomeUrl(String value) {
+    var result = value.trim();
+    while (result.toLowerCase().startsWith('web://')) {
+      result = result.substring('web://'.length).trim();
+    }
+    if (result.isNotEmpty && !result.contains('://')) {
+      result = 'https://$result';
+    }
+    return result;
+  }
+
+  Map<String, dynamic> _buildWebHomeRuntimeSite({
+    required String key,
+    required String name,
+    required String normalizedHomePage,
+    required String chromeMode,
+    required List<dynamic> extensions,
+    required Map<String, dynamic> header,
+    Map<String, dynamic>? preserve,
+  }) {
+    final result =
+        <String, dynamic>{
+            ...?preserve,
+            'key': key,
+            'name': name,
+            'api': 'web://$normalizedHomePage',
+            'homePage': normalizedHomePage,
+            'type': preserve?['type'] ?? 3,
+            'lang': 'html',
+            'chromeMode': chromeMode,
+            'webHomeChrome': {'mode': chromeMode},
+          }
+          ..remove('home_page')
+          ..remove('webHome')
+          ..remove('web_home')
+          ..remove('headers');
+    if (extensions.isEmpty) {
+      result.remove('extensions');
+    } else {
+      result['extensions'] = extensions;
+    }
+    if (header.isEmpty) {
+      result.remove('header');
+    } else {
+      result['header'] = header;
+    }
+    return result;
+  }
+
+  bool _isWebHomeKeyTaken(String key, {String? excludeId}) {
+    return all.any(
+      (item) =>
+          item.type == ManualSourceType.html &&
+          item.id != excludeId &&
+          item.webHomeKey == key,
+    );
   }
 
   Future<void> updateOnlineSource(
@@ -542,6 +720,20 @@ class ManualSourceController extends GetxController {
     }
 
     await ManualSourceStore.writeAll(changes);
+    if (plan.globalExtensions.isNotEmpty) {
+      final merged = ManualImportConflictMode.skip == conflictMode
+          ? _mergeGlobalExtensions(
+              WebHomeStore.globalExtensions,
+              plan.globalExtensions,
+              replaceExisting: false,
+            )
+          : _mergeGlobalExtensions(
+              WebHomeStore.globalExtensions,
+              plan.globalExtensions,
+              replaceExisting: true,
+            );
+      await WebHomeStore.saveGlobalExtensions(merged);
+    }
     await refresh();
     return ManualSourceImportCommitResult(
       added: added,
@@ -573,9 +765,29 @@ class ManualSourceController extends GetxController {
       if (!includeDisabled && item.disabled) continue;
       if (!includeLocal && item.isLocalFile) continue;
       final site = _toSite(item);
+      final exportHeader = site['header'];
+      if (exportHeader is Map) {
+        final safeHeader = Map<String, dynamic>.from(exportHeader)
+          ..removeWhere((key, _) {
+            final normalized = key.toLowerCase();
+            return normalized.contains('cookie') ||
+                normalized.contains('authorization') ||
+                normalized.contains('token') ||
+                normalized.contains('secret') ||
+                normalized.contains('api-key') ||
+                normalized.contains('api_key');
+          });
+        if (safeHeader.isEmpty) {
+          site.remove('header');
+        } else {
+          site['header'] = safeHeader;
+        }
+      }
       final originalKey = site.remove('originalKey')?.toString();
       if (originalKey != null && originalKey.isNotEmpty) {
         site['key'] = originalKey;
+      } else if (item.type == ManualSourceType.html) {
+        site['key'] = item.webHomeKey;
       }
       site['sourceType'] = _exportSourceType(item);
       site['manualKind'] = item.type.name;
@@ -586,7 +798,9 @@ class ManualSourceController extends GetxController {
   }
 
   String _exportSourceType(ManualSourceItem item) {
-    if (item.type == ManualSourceType.html) return 'web';
+    if (item.type == ManualSourceType.html) {
+      return item.online ? 'web' : 'web-local';
+    }
     if (item.type == ManualSourceType.t4) return 't4';
     if (item.type == ManualSourceType.py) {
       return item.online ? 'py-online' : 'py-local';
@@ -600,6 +814,33 @@ class ManualSourceController extends GetxController {
       ManualSourceType.dr3 => 'drpy3-local',
       _ => 'qjs-local',
     };
+  }
+
+  List<Map<String, dynamic>> exportGlobalExtensions() =>
+      WebHomeStore.globalExtensions;
+
+  List<Map<String, dynamic>> _mergeGlobalExtensions(
+    List<Map<String, dynamic>> current,
+    List<Map<String, dynamic>> incoming, {
+    required bool replaceExisting,
+  }) {
+    final result = current.map(Map<String, dynamic>.from).toList();
+    final indexes = <String, int>{};
+    for (var i = 0; i < result.length; i++) {
+      final id = result[i]['id']?.toString();
+      if (id != null && id.isNotEmpty) indexes[id] = i;
+    }
+    for (final extension in incoming) {
+      final id = extension['id']?.toString() ?? '';
+      final index = id.isEmpty ? null : indexes[id];
+      if (index == null) {
+        indexes[id] = result.length;
+        result.add(Map<String, dynamic>.from(extension));
+      } else if (replaceExisting) {
+        result[index] = Map<String, dynamic>.from(extension);
+      }
+    }
+    return result;
   }
 
   String _webCompanionPath(String path) {

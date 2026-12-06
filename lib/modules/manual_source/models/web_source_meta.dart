@@ -6,11 +6,13 @@ class WebSourceMeta {
   final String name;
   final String homePage;
   final String? ext;
+  final Map<String, dynamic> raw;
 
   WebSourceMeta({
     required this.name,
     required this.homePage,
     this.ext,
+    this.raw = const {},
   });
 
   /// 解析内容，失败返回 null
@@ -19,17 +21,36 @@ class WebSourceMeta {
       final j = jsonDecode(content);
       if (j is! Map) return null;
 
-      final api = j['api']?.toString() ?? '';
-      String homePage = api;
-      if (homePage.startsWith('web://')) {
+      final site = Map<String, dynamic>.from(j);
+      final api = site['api']?.toString() ?? '';
+      final configuredHome =
+          [
+                site['homePage'],
+                site['home_page'],
+                site['webHome'],
+                site['web_home'],
+                api,
+              ]
+              .map((e) => e?.toString().trim() ?? '')
+              .firstWhere(
+                (e) => e.isNotEmpty,
+                orElse: () => '',
+              );
+      var homePage = configuredHome;
+      if (homePage.toLowerCase().startsWith('web://')) {
         homePage = homePage.substring(6); // 'web://'.length == 6
       }
       if (homePage.isEmpty) return null;
 
       return WebSourceMeta(
-        name: j['name']?.toString() ?? 'Web 源',
+        name: site['name']?.toString() ?? 'Web 源',
         homePage: homePage,
-        ext: j['ext']?.toString(),
+        ext: site['ext']?.toString(),
+        raw: {
+          ...site,
+          'api': homePage,
+          'homePage': homePage,
+        },
       );
     } catch (_) {
       return null;
