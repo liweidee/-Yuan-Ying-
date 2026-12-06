@@ -9,6 +9,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
+import 'package:yuanying/common/widgets/adaptive_bottom_sheet_size.dart';
+import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
@@ -599,31 +601,37 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
   void _showAddMenu() {
     showModalBottomSheet<void>(
       context: context,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.cloud_outlined),
-              title: const Text('在线添加'),
-              subtitle: const Text('添加 T4、PY、JS、Web 等在线源'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _onAddOnline();
-              },
-            ),
-            ListTile(
-              leading: const Icon(Icons.folder_open_outlined),
-              title: const Text('文件导入'),
-              subtitle: const Text('导入本地脚本或 HTML/Web 文件组'),
-              onTap: () {
-                Navigator.pop(ctx);
-                _onImportFiles();
-              },
-            ),
-            const SizedBox(height: 8),
-          ],
+      isScrollControlled: true,
+      showDragHandle: false,
+      builder: (ctx) => AdaptiveBottomSheetSize(
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const BottomSheetDragHandle(),
+              const SizedBox(height: BottomSheetLayout.contentGap),
+              ListTile(
+                leading: const Icon(Icons.cloud_outlined),
+                title: const Text('在线添加'),
+                subtitle: const Text('添加 T4、PY、JS、Web 等在线源'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _onAddOnline();
+                },
+              ),
+              ListTile(
+                leading: const Icon(Icons.folder_open_outlined),
+                title: const Text('文件导入'),
+                subtitle: const Text('导入本地脚本或 HTML/Web 文件组'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  _onImportFiles();
+                },
+              ),
+              const SizedBox(height: 8),
+            ],
+          ),
         ),
       ),
     );

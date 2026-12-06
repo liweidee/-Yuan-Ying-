@@ -7,11 +7,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
+import 'package:yuanying/common/widgets/adaptive_bottom_sheet_size.dart';
+import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
 import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
 import 'package:yuanying/modules/web_tab/models/webhome_extension.dart';
+import 'package:yuanying/modules/web_tab/models/webhome_runtime_entry.dart';
+import 'package:yuanying/modules/web_tab/services/webhome_debug_log_filter.dart';
 import 'package:yuanying/modules/web_tab/services/webhome_runtime_service.dart';
+import 'package:yuanying/modules/web_tab/widgets/web_tab_draggable_sheet.dart';
+import 'package:yuanying/modules/web_tab/widgets/resizable_sheet_drag_handle.dart';
 import 'package:yuanying/services/webhome/webhome_store.dart';
 
 class WebHomeExtensionManagerPage extends StatefulWidget {
@@ -158,25 +164,31 @@ class _WebHomeExtensionManagerPageState
   Future<void> _showAddMenu() async {
     final kind = await showModalBottomSheet<_ExtensionSourceKind>(
       context: context,
-      showDragHandle: true,
+      showDragHandle: false,
       isScrollControlled: true,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.72,
-          ),
-          child: ListView(
-            shrinkWrap: true,
+      builder: (ctx) => AdaptiveBottomSheetSize(
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              for (final kind in _ExtensionSourceKind.addableValues)
-                ListTile(
-                  leading: Icon(kind.icon),
-                  title: Text(kind.label),
-                  subtitle: Text(kind.description),
-                  onTap: () => Navigator.pop(ctx, kind),
+              const BottomSheetDragHandle(),
+              const SizedBox(height: BottomSheetLayout.contentGap),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final kind in _ExtensionSourceKind.addableValues)
+                      ListTile(
+                        leading: Icon(kind.icon),
+                        title: Text(kind.label),
+                        subtitle: Text(kind.description),
+                        onTap: () => Navigator.pop(ctx, kind),
+                      ),
+                    const SizedBox(height: 8),
+                  ],
                 ),
-              const SizedBox(height: 8),
+              ),
             ],
           ),
         ),
@@ -324,131 +336,138 @@ class _WebHomeExtensionManagerPageState
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(ctx).height * 0.82,
-          ),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
-            children: const [
-              Text(
-                'WebHome 扩展怎么用',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              ),
-              SizedBox(height: 12),
-              _HelpSectionTitle('基本流程'),
-              Text(
-                '先在 Web Tab 添加 WebHome 源，再进入“WebHome 扩展”添加脚本。'
-                '扩展只对匹配的站点 Key 生效，不是按网页显示名称匹配。',
-              ),
-              SizedBox(height: 16),
-              _HelpSectionTitle('1. 在线链接'),
-              Text(
-                '适合远程 JavaScript 文件或远程 manifest.json。地址必须以 '
-                'http:// 或 https:// 开头。',
-              ),
-              SizedBox(height: 4),
-              Text(
-                '如果地址指向 manifest，manifest 内的相对 js 路径会相对该 manifest URL 解析。'
-                '填写名称、地址、注入时机，并勾选匹配站点后保存。',
-              ),
-              _HelpCodeBlock(
-                'https://example.com/webhome/pomo.manifest.json',
-              ),
-              SizedBox(height: 16),
-              _HelpSectionTitle('2. 本地文件'),
-              Text(
-                '适合本地 .js、.css 和 .json manifest。JS 会作为扩展代码保存；'
-                'CSS 会自动包装为 GM_addStyle；JSON 会导入其中的 extensions，'
-                '并保留 manifest 所在目录用于解析相对脚本。',
-              ),
-              SizedBox(height: 4),
-              Text(
-                '带相对 js 路径的本地 manifest 必须使用“本地文件”导入。'
-                '不要使用“在线链接”填写 file:// 地址。',
-              ),
-              SizedBox(height: 16),
-              _HelpSectionTitle('3. 手动填写'),
-              Text(
-                '适合直接粘贴 JavaScript，并同时配置完整元数据。字段包括：'
-                '名称、代码、版本、依赖、注入时机、匹配站点和自定义 cspKeyRegex。',
-              ),
-              SizedBox(height: 4),
-              Text(
-                '“匹配站点”会生成精确正则。自定义正则匹配的是站点 Key，'
-                '不是显示名称。例如站点显示为“兔小贝”时，通常应匹配 '
-                'manual_html_兔小贝，而不是 ^兔小贝\$。',
-              ),
-              SizedBox(height: 16),
-              _HelpSectionTitle('4. JSON'),
-              Text(
-                '适合粘贴单个扩展对象或完整 manifest。可以直接填写 version、depends、'
-                'runAt、cspKeyRegex、js 或 code。直接粘贴 JSON 时无法知道相对路径的目录，'
-                '因此引用本地相对 JS 时仍应改用“本地文件”。',
-              ),
-              _HelpCodeBlock(
-                '{\n'
-                '  "id": "my-site-enhance",\n'
-                '  "name": "站点增强",\n'
-                '  "version": "1.0.0",\n'
-                '  "runAt": "document-end",\n'
-                '  "cspKeyRegex": ["^manual_html_兔小贝\$"],\n'
-                '  "code": "console.log(window.fm.site());"\n'
-                '}',
-              ),
-              SizedBox(height: 16),
-              _HelpSectionTitle('依赖扩展怎么填'),
-              Text(
-                '“依赖扩展”每行写一项，格式为：',
-              ),
-              _HelpCodeBlock(
-                '依赖扩展ID@版本条件',
-              ),
-              Text(
-                '例如：',
-              ),
-              _HelpCodeBlock(
-                'shared-lib@>=1.0.0\n'
-                'site-core@1.2.0\n'
-                'player-adapter@<2.0.0',
-              ),
-              SizedBox(height: 6),
-              Text(
-                '支持 >=、<=、>、<、=。ID 必须与被依赖扩展的 id 完全一致，'
-                '版本通常使用数字点号格式，例如 1.0.0。',
-              ),
-              SizedBox(height: 6),
-              Text(
-                '依赖扩展必须同时满足：已存在、已启用、匹配当前站点、'
-                '版本满足条件，并且注入时机不能晚于使用方。'
-                '依赖只保证同一页面内先注入依赖代码，不会自动进行模块导入；'
-                '共享库需要把对象挂到 window。',
-              ),
-              _HelpCodeBlock(
-                '共享扩展：\n'
-                '{\n'
-                '  "id": "shared-lib",\n'
-                '  "version": "1.0.0",\n'
-                '  "runAt": "document-start",\n'
-                '  "code": "window.MyLib={hello:function(){return 1;}};"\n'
-                '}\n\n'
-                '使用方：\n'
-                '{\n'
-                '  "id": "site-enhance",\n'
-                '  "runAt": "document-end",\n'
-                '  "depends": ["shared-lib@>=1.0.0"],\n'
-                '  "code": "console.log(window.MyLib.hello());"\n'
-                '}',
-              ),
-              SizedBox(height: 16),
-              _HelpSectionTitle('调试与排查'),
-              Text(
-                '返回 Web Tab 后页面会自动刷新。右上角“调试状态”可查看 '
-                'unmatched、disabled、skipped、ready 及原因。'
-                'ready 表示代码已准备，页面是否实际执行仍需通过自检扩展或页面日志确认。',
+      showDragHandle: false,
+      builder: (ctx) => WebTabDraggableSheet(
+        builder: (ctx, scrollController) => SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              const BottomSheetDragHandle(),
+              Expanded(
+                child: ListView(
+                  controller: scrollController,
+                  padding: const EdgeInsets.fromLTRB(
+                    20,
+                    BottomSheetLayout.contentGap,
+                    20,
+                    24,
+                  ),
+                  children: const [
+                    Text(
+                      'WebHome 扩展怎么用',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    SizedBox(height: 12),
+                    _HelpSectionTitle('基本流程'),
+                    Text(
+                      '先在 Web Tab 添加 WebHome 源，再进入“WebHome 扩展”添加脚本。'
+                      '扩展只对匹配的站点 Key 生效，不是按网页显示名称匹配。',
+                    ),
+                    SizedBox(height: 16),
+                    _HelpSectionTitle('1. 在线链接'),
+                    Text(
+                      '适合远程 JavaScript 文件或远程 manifest.json。地址必须以 '
+                      'http:// 或 https:// 开头。',
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      '如果地址指向 manifest，manifest 内的相对 js 路径会相对该 manifest URL 解析。'
+                      '填写名称、地址、注入时机，并勾选匹配站点后保存。',
+                    ),
+                    _HelpCodeBlock(
+                      'https://example.com/webhome/pomo.manifest.json',
+                    ),
+                    SizedBox(height: 16),
+                    _HelpSectionTitle('2. 本地文件'),
+                    Text(
+                      '适合本地 .js、.css 和 .json manifest。JS 会作为扩展代码保存；'
+                      'CSS 会自动包装为 GM_addStyle；JSON 会导入其中的 extensions，'
+                      '并保留 manifest 所在目录用于解析相对脚本。',
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      '带相对 js 路径的本地 manifest 必须使用“本地文件”导入。'
+                      '不要使用“在线链接”填写 file:// 地址。',
+                    ),
+                    SizedBox(height: 16),
+                    _HelpSectionTitle('3. 手动填写'),
+                    Text(
+                      '适合直接粘贴 JavaScript，并同时配置完整元数据。字段包括：'
+                      '名称、代码、版本、依赖、注入时机、匹配站点和自定义 cspKeyRegex。',
+                    ),
+                    SizedBox(height: 4),
+                    Text(
+                      '“匹配站点”会生成精确正则。自定义正则匹配的是站点 Key，'
+                      '不是显示名称。例如站点显示为“兔小贝”时，通常应匹配 '
+                      'manual_html_兔小贝，而不是 ^兔小贝\$。',
+                    ),
+                    SizedBox(height: 16),
+                    _HelpSectionTitle('4. JSON'),
+                    Text(
+                      '适合粘贴单个扩展对象或完整 manifest。可以直接填写 version、depends、'
+                      'runAt、cspKeyRegex、js 或 code。直接粘贴 JSON 时无法知道相对路径的目录，'
+                      '因此引用本地相对 JS 时仍应改用“本地文件”。',
+                    ),
+                    _HelpCodeBlock(
+                      '{\n'
+                      '  "id": "my-site-enhance",\n'
+                      '  "name": "站点增强",\n'
+                      '  "version": "1.0.0",\n'
+                      '  "runAt": "document-end",\n'
+                      '  "cspKeyRegex": ["^manual_html_兔小贝\$"],\n'
+                      '  "code": "console.log(window.fm.site());"\n'
+                      '}',
+                    ),
+                    SizedBox(height: 16),
+                    _HelpSectionTitle('依赖扩展怎么填'),
+                    Text('“依赖扩展”每行写一项，格式为：'),
+                    _HelpCodeBlock('依赖扩展ID@版本条件'),
+                    Text('例如：'),
+                    _HelpCodeBlock(
+                      'shared-lib@>=1.0.0\n'
+                      'site-core@1.2.0\n'
+                      'player-adapter@<2.0.0',
+                    ),
+                    SizedBox(height: 6),
+                    Text(
+                      '支持 >=、<=、>、<、=。ID 必须与被依赖扩展的 id 完全一致，'
+                      '版本通常使用数字点号格式，例如 1.0.0。',
+                    ),
+                    SizedBox(height: 6),
+                    Text(
+                      '依赖扩展必须同时满足：已存在、已启用、匹配当前站点、'
+                      '版本满足条件，并且注入时机不能晚于使用方。'
+                      '依赖只保证同一页面内先注入依赖代码，不会自动进行模块导入；'
+                      '共享库需要把对象挂到 window。',
+                    ),
+                    _HelpCodeBlock(
+                      '共享扩展：\n'
+                      '{\n'
+                      '  "id": "shared-lib",\n'
+                      '  "version": "1.0.0",\n'
+                      '  "runAt": "document-start",\n'
+                      '  "code": "window.MyLib={hello:function(){return 1;}};"\n'
+                      '}\n\n'
+                      '使用方：\n'
+                      '{\n'
+                      '  "id": "site-enhance",\n'
+                      '  "runAt": "document-end",\n'
+                      '  "depends": ["shared-lib@>=1.0.0"],\n'
+                      '  "code": "console.log(window.MyLib.hello());"\n'
+                      '}',
+                    ),
+                    SizedBox(height: 16),
+                    _HelpSectionTitle('调试与排查'),
+                    Text(
+                      '返回 Web Tab 后页面会自动刷新。右上角“调试状态”可查看 '
+                      'unmatched、disabled、skipped、ready 及原因。'
+                      'ready 表示代码已准备，页面是否实际执行仍需通过自检扩展或页面日志确认。',
+                    ),
+                  ],
+                ),
               ),
             ],
           ),
@@ -464,150 +483,199 @@ class _WebHomeExtensionManagerPageState
       return;
     }
     var selected = sources.first;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          return SafeArea(
-            child: SizedBox(
-              height: MediaQuery.sizeOf(ctx).height * 0.7,
-              child: Column(
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: DropdownButtonFormField<String>(
-                      initialValue: selected.id,
-                      decoration: const InputDecoration(
-                        labelText: '当前站点',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                      items: [
-                        for (final site in sources)
-                          DropdownMenuItem(
-                            value: site.id,
-                            child: Text(
-                              site.displayName,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                      ],
-                      onChanged: (id) {
-                        if (id == null) return;
-                        setModalState(() {
-                          selected = sources.firstWhere((e) => e.id == id);
-                        });
-                      },
+    final sheetController = DraggableScrollableController();
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: false,
+        builder: (ctx) => WebTabDraggableSheet(
+          controller: sheetController,
+          builder: (ctx, scrollController) => StatefulBuilder(
+            builder: (ctx, setModalState) {
+              return SafeArea(
+                child: Column(
+                  children: [
+                    ResizableSheetDragHandle(
+                      controller: sheetController,
+                      minSize: WebTabDraggableSheet.minSize,
+                      maxSize: WebTabDraggableSheet.maxSize,
                     ),
-                  ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: FutureBuilder(
-                      future: WebHomeRuntimeService.prepare(selected),
-                      builder: (ctx, snapshot) {
-                        if (snapshot.hasError) {
-                          return Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
+                    const SizedBox(height: BottomSheetLayout.contentGap),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: DropdownButtonFormField<String>(
+                        key: ValueKey('debug_site_${selected.id}'),
+                        initialValue: selected.id,
+                        isExpanded: true,
+                        decoration: const InputDecoration(
+                          labelText: '查看站点',
+                          helperText: '切换后查看该源的扩展匹配状态和专属日志',
+                          helperMaxLines: 2,
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        items: [
+                          for (final site in sources)
+                            DropdownMenuItem(
+                              value: site.id,
                               child: Text(
-                                '扩展状态读取失败：${snapshot.error}',
-                                textAlign: TextAlign.center,
+                                site.displayName,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                          );
-                        }
-                        if (!snapshot.hasData) {
-                          return const Center(
-                            child: CircularProgressIndicator(),
-                          );
-                        }
-                        final entry = snapshot.data;
-                        if (entry == null) {
-                          return const Center(child: Text('无法解析该站点'));
-                        }
-                        final siteKey = entry.site.key;
-                        final allLogs = WebHomeStore.extensionLogs;
-                        final siteLogs = allLogs
-                            .where((log) => log['siteKey'] == siteKey)
-                            .toList()
-                            .reversed
-                            .take(20)
-                            .toList();
-                        final globalLogs = allLogs
-                            .where(
-                              (log) =>
-                                  (log['siteKey']?.toString() ?? '').isEmpty,
-                            )
-                            .toList()
-                            .reversed
-                            .take(8)
-                            .toList();
-                        return ListView(
-                          padding: const EdgeInsets.all(12),
-                          children: [
-                            Text(
-                              '${entry.site.key} · ${entry.extensions.length} 个扩展',
-                              style: Theme.of(ctx).textTheme.titleSmall,
-                            ),
-                            if (!_enabled)
-                              const ListTile(
-                                dense: true,
-                                leading: Icon(Icons.pause_circle_outline),
-                                title: Text('WebHome 扩展总开关已关闭'),
-                              ),
-                            const SizedBox(height: 8),
-                            for (final ext in entry.extensions)
-                              ListTile(
-                                dense: true,
-                                leading: Icon(
-                                  ext.state == WebHomeExtensionState.ready ||
-                                          ext.state ==
-                                              WebHomeExtensionState.injected
-                                      ? Icons.check_circle_outline
-                                      : Icons.info_outline,
-                                ),
-                                title: Text(ext.spec.name),
-                                subtitle: Text(
-                                  '${ext.spec.id} · ${_stateLabel(ext.state)}'
-                                  ' · ${ext.spec.layer.name}'
-                                  ' · ${ext.spec.runAt.wireName}'
-                                  '${ext.reason == null ? '' : ' · ${ext.reason}'}',
-                                ),
-                              ),
-                            if (siteLogs.isNotEmpty) ...[
-                              const Divider(height: 24),
-                              Text(
-                                '当前站点最近日志',
-                                style: Theme.of(ctx).textTheme.titleSmall,
-                              ),
-                              const SizedBox(height: 6),
-                              for (final log in siteLogs)
-                                _ExtensionLogTile(log: log),
-                            ],
-                            if (globalLogs.isNotEmpty) ...[
-                              const Divider(height: 24),
-                              Text(
-                                '全局/源加载日志',
-                                style: Theme.of(ctx).textTheme.titleSmall,
-                              ),
-                              const SizedBox(height: 6),
-                              for (final log in globalLogs)
-                                _ExtensionLogTile(log: log),
-                            ],
-                          ],
-                        );
-                      },
+                        ],
+                        onChanged: (id) {
+                          if (id == null) return;
+                          setModalState(() {
+                            selected = sources.firstWhere((e) => e.id == id);
+                          });
+                        },
+                      ),
                     ),
-                  ),
-                ],
-              ),
+                    const SizedBox(height: 8),
+                    const Divider(height: 1),
+                    Expanded(
+                      child: FutureBuilder<WebHomeRuntimeEntry?>(
+                        key: ValueKey('debug_${selected.id}'),
+                        future: WebHomeRuntimeService.prepare(selected),
+                        builder: (ctx, snapshot) {
+                          return ListView(
+                            controller: scrollController,
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.all(12),
+                            children: _buildDebugSnapshot(ctx, snapshot),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    } finally {
+      sheetController.dispose();
+    }
+  }
+
+  List<Widget> _buildDebugSnapshot(
+    BuildContext context,
+    AsyncSnapshot<WebHomeRuntimeEntry?> snapshot,
+  ) {
+    if (snapshot.hasError) {
+      return [
+        SizedBox(
+          height: 160,
+          child: Center(
+            child: Text(
+              '扩展状态读取失败：${snapshot.error}',
+              textAlign: TextAlign.center,
             ),
-          );
-        },
-      ),
+          ),
+        ),
+      ];
+    }
+    if (!snapshot.hasData) {
+      return const [
+        SizedBox(
+          height: 160,
+          child: Center(child: CircularProgressIndicator()),
+        ),
+      ];
+    }
+    final entry = snapshot.data;
+    if (entry == null) {
+      return const [
+        SizedBox(
+          height: 160,
+          child: Center(child: Text('无法解析该站点')),
+        ),
+      ];
+    }
+
+    final selection = filterWebHomeDebugLogs(
+      WebHomeStore.extensionLogs,
+      siteKey: entry.site.key,
     );
+    return [
+      Text(
+        '${entry.site.name} · ${entry.site.key}',
+        style: Theme.of(context).textTheme.titleSmall,
+      ),
+      const SizedBox(height: 4),
+      Text(
+        '扩展 ${entry.extensions.length} 个 · '
+        '专属日志 ${selection.siteLogs.length} 条 · '
+        '全局日志 ${selection.globalLogs.length} 条',
+        style: TextStyle(
+          fontSize: 12,
+          color: Theme.of(context).colorScheme.outline,
+        ),
+      ),
+      if (!_enabled)
+        const ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.pause_circle_outline),
+          title: Text('WebHome 扩展总开关已关闭'),
+        ),
+      const SizedBox(height: 8),
+      if (entry.extensions.isEmpty)
+        const ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.info_outline),
+          title: Text('暂无可显示的扩展状态'),
+        )
+      else
+        for (final ext in entry.extensions)
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: Icon(
+              ext.state == WebHomeExtensionState.ready ||
+                      ext.state == WebHomeExtensionState.injected
+                  ? Icons.check_circle_outline
+                  : Icons.info_outline,
+            ),
+            title: Text(ext.spec.name),
+            subtitle: Text(
+              '${ext.spec.id} · ${_stateLabel(ext.state)}'
+              ' · ${ext.spec.layer.name}'
+              ' · ${ext.spec.runAt.wireName}'
+              '${ext.reason == null ? '' : ' · ${ext.reason}'}',
+            ),
+          ),
+      if (selection.siteLogs.isEmpty)
+        const ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: Icon(Icons.history_toggle_off),
+          title: Text('该站点暂无专属日志'),
+          subtitle: Text('打开对应 Web 源并触发扩展后，日志会显示在这里。'),
+        )
+      else ...[
+        const Divider(height: 24),
+        Text(
+          '当前站点最近日志',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: 6),
+        for (final log in selection.siteLogs) _ExtensionLogTile(log: log),
+      ],
+      if (selection.globalLogs.isNotEmpty) ...[
+        const Divider(height: 24),
+        Text(
+          '全局/源加载日志',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: 6),
+        for (final log in selection.globalLogs) _ExtensionLogTile(log: log),
+      ],
+    ];
   }
 }
 

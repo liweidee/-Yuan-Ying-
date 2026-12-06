@@ -9,6 +9,8 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
+import 'package:yuanying/common/widgets/adaptive_bottom_sheet_size.dart';
+import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
 import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
@@ -258,6 +260,25 @@ class _WebTabPageState extends State<WebTabPage>
     return _web?.platform.id == controller.platform.id;
   }
 
+  void _appendWebHomeLog(
+    String siteKey,
+    String message, {
+    String source = 'runtime',
+    Map<String, dynamic>? data,
+    Object? error,
+  }) {
+    final log = <String, dynamic>{
+      'siteKey': siteKey,
+      'source': source,
+      'message': message,
+    };
+    if (data != null) log['data'] = data;
+    if (error != null) log['error'] = error.toString();
+    unawaited(
+      WebHomeStore.appendExtensionLog(log),
+    );
+  }
+
   Future<void> _runEndCode(
     InAppWebViewController controller,
     WebHomeRuntimeEntry entry,
@@ -269,6 +290,11 @@ class _WebTabPageState extends State<WebTabPage>
     }
     _injectedGeneration = generation;
     if (entry.endCode.trim().isEmpty) return;
+    _appendWebHomeLog(
+      entry.site.key,
+      'document-end 扩展注入开始',
+      data: {'length': entry.endCode.length},
+    );
     debugPrint(
       '[WebHome] inject document-end generation=$generation '
       'length=${entry.endCode.length}',
@@ -279,8 +305,14 @@ class _WebTabPageState extends State<WebTabPage>
         '[WebHome] inject document-end completed '
         'generation=$generation result=${result.runtimeType}',
       );
+      _appendWebHomeLog(entry.site.key, 'document-end 扩展注入完成');
     } catch (e) {
       debugPrint('[WebTab] document-end 扩展执行失败: $e');
+      _appendWebHomeLog(
+        entry.site.key,
+        'document-end 扩展注入失败',
+        error: e,
+      );
     }
   }
 
@@ -298,10 +330,21 @@ class _WebTabPageState extends State<WebTabPage>
         return;
       }
       _idleInjectedGeneration = generation;
+      _appendWebHomeLog(
+        entry.site.key,
+        'document-idle 扩展注入开始',
+        data: {'length': entry.idleCode.length},
+      );
       try {
         await controller.evaluateJavascript(source: entry.idleCode);
+        _appendWebHomeLog(entry.site.key, 'document-idle 扩展注入完成');
       } catch (e) {
         debugPrint('[WebTab] document-idle 扩展执行失败: $e');
+        _appendWebHomeLog(
+          entry.site.key,
+          'document-idle 扩展注入失败',
+          error: e,
+        );
       }
     });
   }
@@ -405,6 +448,24 @@ class _WebTabPageState extends State<WebTabPage>
             'start=${r?.startCode.length ?? 0} '
             'end=${r?.endCode.length ?? 0} '
             'idle=${r?.idleCode.length ?? 0}',
+          );
+          final extensionStates = r?.extensions
+              .map((e) => '${e.spec.id}:${e.state.name}')
+              .toList(growable: false);
+          final runtimeData = <String, dynamic>{};
+          if (extensionStates != null) {
+            runtimeData['extensions'] = extensionStates;
+          }
+          if (r != null) {
+            runtimeData['startLength'] = r.startCode.length;
+            runtimeData['endLength'] = r.endCode.length;
+            runtimeData['idleLength'] = r.idleCode.length;
+          }
+          _appendWebHomeLog(
+            r?.site.key ?? cur.webHomeKey,
+            r == null ? 'WebHome 源解析失败' : 'WebHome 扩展准备完成',
+            source: 'prepare',
+            data: runtimeData,
           );
 
           setState(() {
@@ -550,11 +611,8 @@ class _WebTabPageState extends State<WebTabPage>
       ),
       builder: (ctx) => Obx(() {
         final videos = prioritizeSniffedMedia(_sniffedVideos);
-        return SafeArea(
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxHeight: MediaQuery.sizeOf(ctx).height * 0.7,
-            ),
+        return AdaptiveBottomSheetSize(
+          child: SafeArea(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -671,7 +729,6 @@ class _WebTabPageState extends State<WebTabPage>
       builder: (ctx) => _buildSheet(
         context: ctx,
         title: '网盘链接 (${_cloudLinks.length})',
-        maxSize: 0.7,
         child: ListView.separated(
           padding: const EdgeInsets.all(12),
           shrinkWrap: true,
@@ -774,31 +831,21 @@ class _WebTabPageState extends State<WebTabPage>
     String? title,
     Widget? trailing,
     required Widget child,
-    double maxSize = 0.85,
   }) {
     final cs = Theme.of(context).colorScheme;
-    final maxH = MediaQuery.sizeOf(context).height * maxSize;
 
-    return Material(
-      color: cs.surface,
-      borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      clipBehavior: Clip.antiAlias,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxHeight: maxH),
+    return AdaptiveBottomSheetSize(
+      child: Material(
+        color: cs.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        clipBehavior: Clip.antiAlias,
         child: SafeArea(
           top: false,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Container(
-                width: 40,
-                height: 4,
-                margin: const EdgeInsets.only(top: 10, bottom: 10),
-                decoration: BoxDecoration(
-                  color: cs.outline.withValues(alpha: 0.3),
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
+              const BottomSheetDragHandle(),
+              const SizedBox(height: BottomSheetLayout.contentGap),
               if (title != null) ...[
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 8, 12),
@@ -844,7 +891,6 @@ class _WebTabPageState extends State<WebTabPage>
       builder: (ctx) => _buildSheet(
         context: ctx,
         title: '更多',
-        maxSize: 0.6,
         child: ListView(
           shrinkWrap: true,
           padding: const EdgeInsets.only(bottom: 8),
@@ -916,7 +962,6 @@ class _WebTabPageState extends State<WebTabPage>
       builder: (ctx) => _buildSheet(
         context: ctx,
         title: '选择 UA',
-        maxSize: 0.55,
         child: ListView(
           shrinkWrap: true,
           padding: const EdgeInsets.only(bottom: 8),
@@ -973,113 +1018,105 @@ class _WebTabPageState extends State<WebTabPage>
 
   Widget _buildSourceCodeSheet(BuildContext ctx, String code) {
     final cs = Theme.of(ctx).colorScheme;
-    return Container(
-      constraints: BoxConstraints(
-        maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
-      ),
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              margin: const EdgeInsets.only(top: 8, bottom: 4),
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: cs.outline.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 8, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '页面源码',
-                      style: TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w600,
-                        color: cs.onSurface,
+    return AdaptiveBottomSheetSize(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.surface,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const BottomSheetDragHandle(),
+              const SizedBox(height: BottomSheetLayout.contentGap),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 8, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '页面源码',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurface,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.copy_all_outlined, size: 20),
-                    tooltip: '复制全部',
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: code));
-                      SmartDialog.showToast('已复制 ${code.length} 字符');
-                    },
-                  ),
-                ],
+                    IconButton(
+                      icon: const Icon(Icons.copy_all_outlined, size: 20),
+                      tooltip: '复制全部',
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: code));
+                        SmartDialog.showToast('已复制 ${code.length} 字符');
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ),
-            const Divider(height: 1),
-            Flexible(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                child: Container(
-                  width: double.infinity,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1E1E1E),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  padding: const EdgeInsets.all(12),
-                  child: code.isEmpty
-                      ? Center(
-                          child: Text(
-                            '页面内容为空',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Colors.white.withValues(alpha: 0.4),
-                            ),
-                          ),
-                        )
-                      : Scrollbar(
-                          thumbVisibility: true,
-                          child: SingleChildScrollView(
-                            child: SelectableText(
-                              code,
-                              style: const TextStyle(
+              const Divider(height: 1),
+              Flexible(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  child: Container(
+                    width: double.infinity,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E1E1E),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    padding: const EdgeInsets.all(12),
+                    child: code.isEmpty
+                        ? Center(
+                            child: Text(
+                              '页面内容为空',
+                              style: TextStyle(
                                 fontSize: 12,
-                                height: 1.45,
-                                color: Color(0xFFD4D4D4),
-                                fontFamily: 'monospace',
+                                color: Colors.white.withValues(alpha: 0.4),
+                              ),
+                            ),
+                          )
+                        : Scrollbar(
+                            thumbVisibility: true,
+                            child: SingleChildScrollView(
+                              child: SelectableText(
+                                code,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  height: 1.45,
+                                  color: Color(0xFFD4D4D4),
+                                  fontFamily: 'monospace',
+                                ),
                               ),
                             ),
                           ),
-                        ),
+                  ),
                 ),
               ),
-            ),
-            const Divider(height: 1),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: Row(
-                children: [
-                  TextButton.icon(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: code));
-                      SmartDialog.showToast('已复制');
-                    },
-                    icon: const Icon(Icons.copy, size: 16),
-                    label: const Text('复制'),
-                  ),
-                  const Spacer(),
-                  FilledButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('关闭'),
-                  ),
-                ],
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: Row(
+                  children: [
+                    TextButton.icon(
+                      onPressed: () {
+                        Clipboard.setData(ClipboardData(text: code));
+                        SmartDialog.showToast('已复制');
+                      },
+                      icon: const Icon(Icons.copy, size: 16),
+                      label: const Text('复制'),
+                    ),
+                    const Spacer(),
+                    FilledButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('关闭'),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
