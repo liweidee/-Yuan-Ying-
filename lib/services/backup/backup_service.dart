@@ -64,11 +64,13 @@ abstract final class BackupService {
   // 文件系统条目 id（与 manifest.files[].id 一致）
   static const String _fileIdSpider = 'spider';
   static const String _fileIdWallpaper = 'wallpaper';
+  static const String _fileIdHiker = 'hiker';
 
   // 路径片段（与各模块实现保持一致）
   // - spider：ManualSourceScanner.spiderRoot() / PhpT4Scanner.dir()
   // - wallpaper：BgConfigController.uploadCustom()
   static const String _spiderDirName = 'spider';
+  static const String _hikerDirName = 'hiker';
   static const String _wallpaperDirName = 'yuanying_bg';
   static const String _wallpaperFilePrefix = 'wallpaper';
 
@@ -115,18 +117,22 @@ abstract final class BackupService {
       }
 
       final jsonBytes = utf8.encode(jsonEncode(filtered)) as List<int>;
-      archive.addFile(ArchiveFile(
-        '$_boxesDir/${entry.boxName}.json',
-        jsonBytes.length,
-        jsonBytes,
-      ));
+      archive.addFile(
+        ArchiveFile(
+          '$_boxesDir/${entry.boxName}.json',
+          jsonBytes.length,
+          jsonBytes,
+        ),
+      );
 
-      boxInfos.add(BackupBoxInfo(
-        name: entry.boxName,
-        category: entry.category,
-        count: filtered.length,
-        bytes: jsonBytes.length,
-      ));
+      boxInfos.add(
+        BackupBoxInfo(
+          name: entry.boxName,
+          category: entry.category,
+          count: filtered.length,
+          bytes: jsonBytes.length,
+        ),
+      );
     }
 
     // -------- 2. spider 目录 --------
@@ -140,16 +146,45 @@ abstract final class BackupService {
             '$_filesDir/$_spiderDirName/',
           );
           if (packed.count > 0) {
-            fileInfos.add(BackupFileInfo(
-              id: _fileIdSpider,
-              category: BackupCategory.sources,
-              count: packed.count,
-              bytes: packed.bytes,
-            ));
+            fileInfos.add(
+              BackupFileInfo(
+                id: _fileIdSpider,
+                category: BackupCategory.sources,
+                count: packed.count,
+                bytes: packed.bytes,
+              ),
+            );
           }
         }
       } catch (e) {
         warnings.add('spider 目录打包失败：$e');
+      }
+
+      try {
+        final hikerDir = await _hikerDir();
+        var hikerCount = 0;
+        var hikerBytes = 0;
+        for (final name in const ['libs', 'data', 'data2']) {
+          final packed = await _packDirectory(
+            archive,
+            Directory(p.join(hikerDir.path, name)),
+            '$_filesDir/$_hikerDirName/$name/',
+          );
+          hikerCount += packed.count;
+          hikerBytes += packed.bytes;
+        }
+        if (hikerCount > 0) {
+          fileInfos.add(
+            BackupFileInfo(
+              id: _fileIdHiker,
+              category: BackupCategory.sources,
+              count: hikerCount,
+              bytes: hikerBytes,
+            ),
+          );
+        }
+      } catch (e) {
+        warnings.add('Hiker 依赖目录打包失败：$e');
       }
     }
 
@@ -158,12 +193,14 @@ abstract final class BackupService {
       try {
         final packed = await _packWallpaper(archive);
         if (packed != null && packed.count > 0) {
-          fileInfos.add(BackupFileInfo(
-            id: _fileIdWallpaper,
-            category: BackupCategory.settings,
-            count: packed.count,
-            bytes: packed.bytes,
-          ));
+          fileInfos.add(
+            BackupFileInfo(
+              id: _fileIdWallpaper,
+              category: BackupCategory.settings,
+              count: packed.count,
+              bytes: packed.bytes,
+            ),
+          );
         }
       } catch (e) {
         warnings.add('壁纸打包失败：$e');
@@ -191,11 +228,13 @@ abstract final class BackupService {
     );
     final manifestBytes =
         utf8.encode(jsonEncode(manifest.toJson())) as List<int>;
-    archive.addFile(ArchiveFile(
-      _manifestEntry,
-      manifestBytes.length,
-      manifestBytes,
-    ));
+    archive.addFile(
+      ArchiveFile(
+        _manifestEntry,
+        manifestBytes.length,
+        manifestBytes,
+      ),
+    );
 
     try {
       final encoded = ZipEncoder().encode(archive);
@@ -239,8 +278,9 @@ abstract final class BackupService {
       if (manifestJson is! Map) {
         return const PreviewResult(success: false, error: 'manifest.json 格式错误');
       }
-      final manifest =
-          BackupManifest.fromJson(Map<String, dynamic>.from(manifestJson));
+      final manifest = BackupManifest.fromJson(
+        Map<String, dynamic>.from(manifestJson),
+      );
 
       if (manifest.formatName != BackupManifest.format) {
         return PreviewResult(
@@ -282,13 +322,13 @@ abstract final class BackupService {
       if (manifestFile == null) {
         return const ImportResult(success: false, error: '缺少 manifest.json');
       }
-      final manifestJson =
-          jsonDecode(utf8.decode(_readContent(manifestFile)));
+      final manifestJson = jsonDecode(utf8.decode(_readContent(manifestFile)));
       if (manifestJson is! Map) {
         return const ImportResult(success: false, error: 'manifest.json 格式错误');
       }
-      manifest =
-          BackupManifest.fromJson(Map<String, dynamic>.from(manifestJson));
+      manifest = BackupManifest.fromJson(
+        Map<String, dynamic>.from(manifestJson),
+      );
     } catch (e) {
       return ImportResult(success: false, error: '解析失败：$e');
     }
@@ -388,6 +428,11 @@ abstract final class BackupService {
       } catch (e) {
         warnings.add('spider 目录恢复失败：$e');
       }
+      try {
+        await _unpackHiker(archive);
+      } catch (e) {
+        warnings.add('Hiker 依赖目录恢复失败：$e');
+      }
     }
 
     if (!kIsWeb && categories.contains(BackupCategory.settings)) {
@@ -412,6 +457,11 @@ abstract final class BackupService {
     return Directory(p.join(support.path, _spiderDirName));
   }
 
+  static Future<Directory> _hikerDir() async {
+    final support = await getApplicationSupportDirectory();
+    return Directory(p.join(support.path, _hikerDirName));
+  }
+
   /// 壁纸目录：{documents}/yuanying_bg/
   /// 与 BgConfigController.uploadCustom() 一致
   static Future<Directory> _wallpaperDir() async {
@@ -430,8 +480,10 @@ abstract final class BackupService {
     }
     var count = 0;
     var bytes = 0;
-    await for (final entity
-        in srcDir.list(recursive: true, followLinks: false)) {
+    await for (final entity in srcDir.list(
+      recursive: true,
+      followLinks: false,
+    )) {
       if (entity is! File) continue;
       try {
         final rel = p.relative(entity.path, from: srcDir.path);
@@ -456,8 +508,7 @@ abstract final class BackupService {
     if (!await f.exists()) return null;
     final ext = p.extension(path).toLowerCase();
     final content = await f.readAsBytes();
-    final zipName =
-        '$_filesDir/$_wallpaperDirName/$_wallpaperFilePrefix$ext';
+    final zipName = '$_filesDir/$_wallpaperDirName/$_wallpaperFilePrefix$ext';
     archive.addFile(ArchiveFile(zipName, content.length, content));
     return _PackResult(count: 1, bytes: content.length);
   }
@@ -492,6 +543,34 @@ abstract final class BackupService {
     }
   }
 
+  static Future<void> _unpackHiker(Archive archive) async {
+    const prefix = '$_filesDir/$_hikerDirName/';
+    final entries = archive.files.where(
+      (file) => file.name.startsWith(prefix) && !file.name.endsWith('/'),
+    );
+    final targetDir = await _hikerDir();
+    for (final file in entries) {
+      final relative = file.name
+          .substring(prefix.length)
+          .replaceAll('/', p.separator);
+      if (relative.isEmpty || relative.contains('..')) continue;
+      final normalized = p.normalize(relative);
+      if (p.isAbsolute(normalized) ||
+          normalized == '..' ||
+          normalized.startsWith('..${p.separator}')) {
+        continue;
+      }
+      final target = File(p.join(targetDir.path, normalized));
+      final root = p.normalize(p.absolute(targetDir.path));
+      final candidate = p.normalize(p.absolute(target.path));
+      if (candidate != root && !candidate.startsWith('$root${p.separator}')) {
+        continue;
+      }
+      await target.parent.create(recursive: true);
+      await target.writeAsBytes(_readContent(file));
+    }
+  }
+
   /// 恢复壁纸（若备份中无壁纸则跳过，不降级）
   static Future<void> _restoreWallpaper(Archive archive) async {
     final prefix = '$_filesDir/$_wallpaperDirName/';
@@ -519,8 +598,7 @@ abstract final class BackupService {
     }
 
     final ext = p.extension(wp.name).toLowerCase();
-    final fileName =
-        'custom_${DateTime.now().millisecondsSinceEpoch}$ext';
+    final fileName = 'custom_${DateTime.now().millisecondsSinceEpoch}$ext';
     final target = File(p.join(targetDir.path, fileName));
     await target.writeAsBytes(_readContent(wp));
 

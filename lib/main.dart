@@ -91,6 +91,7 @@ import 'package:yuanying/services/desktop/desktop_tray_service.dart';
 import 'package:yuanying/core/constants/plugin_storage_keys.dart';
 import 'package:yuanying/modules/plugin_center/services/plugin_center_bootstrap.dart';
 import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
+import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 
 import 'dart:async' show unawaited;
 import 'package:yuanying/modules/sandbox/services/sandbox_service_manager.dart';
@@ -481,6 +482,14 @@ void main() async {
     await service.init();
     return service;
   });
+  try {
+    await Get.putAsync<HikerRuleStore>(
+      HikerRuleStore.open,
+      permanent: true,
+    );
+  } catch (error, stack) {
+    debugPrint('[Hiker] storage initialization failed: $error\n$stack');
+  }
 
   // 2. 其他服务
   Get.put(T4ApiService(), permanent: true);

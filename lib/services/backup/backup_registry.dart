@@ -1,8 +1,8 @@
 import 'package:yuanying/core/constants/storage_keys.dart';
+import 'package:yuanying/core/constants/hiker_storage_keys.dart';
+import 'package:yuanying/services/backup/backup_category.dart';
+import 'package:yuanying/services/backup/backup_entry.dart';
 import 'package:yuanying/services/webhome/webhome_store.dart';
-
-import 'backup_category.dart';
-import 'backup_entry.dart';
 
 /// 备份清单
 ///
@@ -139,6 +139,41 @@ abstract final class BackupRegistry {
       boxName: 'py_source_meta',
       category: BackupCategory.sources,
       displayName: 'PY 源元信息',
+    ),
+    BackupEntry(
+      boxName: HikerStorageKeys.rulesBox,
+      category: BackupCategory.sources,
+      displayName: '海阔小程序规则',
+    ),
+    BackupEntry(
+      boxName: HikerStorageKeys.groupsBox,
+      category: BackupCategory.sources,
+      displayName: '海阔小程序分组',
+    ),
+    BackupEntry(
+      boxName: HikerStorageKeys.subscriptionsBox,
+      category: BackupCategory.sources,
+      displayName: '海阔小程序订阅',
+    ),
+    BackupEntry(
+      boxName: HikerStorageKeys.settingsBox,
+      category: BackupCategory.settings,
+      displayName: '海阔小程序设置',
+    ),
+    BackupEntry(
+      boxName: HikerStorageKeys.historyBox,
+      category: BackupCategory.media,
+      displayName: '海阔小程序历史',
+    ),
+    BackupEntry(
+      boxName: HikerStorageKeys.favoritesBox,
+      category: BackupCategory.media,
+      displayName: '海阔小程序收藏',
+    ),
+    BackupEntry(
+      boxName: HikerStorageKeys.ticketsBox,
+      category: BackupCategory.settings,
+      displayName: '海阔小程序票据',
     ),
   ];
 

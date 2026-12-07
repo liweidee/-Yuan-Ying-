@@ -105,6 +105,7 @@ import 'package:yuanying/modules/subtitle_site/views/subtitle_site_page.dart';
 
 import 'package:yuanying/modules/novel/views/novel_tts_voice_page.dart';
 import 'package:yuanying/modules/privacy/views/privacy_security_page.dart';
+import 'package:yuanying/modules/hiker/views/hiker_content_page.dart';
 
 class AppPages {
   static const String initial = '/';
@@ -125,6 +126,7 @@ class AppPages {
   static const String extraSetting = '/extraSetting';
   static const String webdav = '/webdav';
   static const String webview = '/webview';
+  static const String hikerContent = '/hikerContent';
   static const String browserSetting = '/browser_setting';
   static const String disclaimer = '/disclaimer';
   static const String about = '/about';
@@ -242,6 +244,7 @@ class AppPages {
     GetPage(name: extraSetting, page: () => const ExtraSettingPage()),
     GetPage(name: webdav, page: () => const WebDavSettingPage()),
     GetPage(name: webview, page: () => const WebviewPage()),
+    GetPage(name: hikerContent, page: () => const HikerContentPage()),
     GetPage(name: browserSetting, page: () => const BrowserSettingsPage()),
     GetPage(
       name: disclaimer,

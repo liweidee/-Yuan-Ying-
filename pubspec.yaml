@@ -208,6 +208,8 @@ dependency_overrides:
 dev_dependencies:
   flutter_test:
     sdk: flutter
+  integration_test:
+    sdk: flutter
   build_runner: ^2.10.3
   flutter_launcher_icons: ^0.14.4
   flutter_lints: ^6.0.0
@@ -266,6 +268,7 @@ flutter:
       platforms: [android, windows]
     - path: assets/js/lib/drpy3_fix/
       platforms: [ios, linux, macos]
+    - path: assets/hiker/
     - path: assets/web/phone_push/
 
   fonts:
