@@ -9,6 +9,7 @@ import 'package:get/get.dart';
 
 import 'package:yuanying/common/widgets/adaptive_bottom_sheet_size.dart';
 import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
+import 'package:yuanying/common/widgets/resizable_sheet_drag_handle.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
 import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
@@ -17,7 +18,6 @@ import 'package:yuanying/modules/web_tab/models/webhome_runtime_entry.dart';
 import 'package:yuanying/modules/web_tab/services/webhome_debug_log_filter.dart';
 import 'package:yuanying/modules/web_tab/services/webhome_runtime_service.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_tab_draggable_sheet.dart';
-import 'package:yuanying/modules/web_tab/widgets/resizable_sheet_drag_handle.dart';
 import 'package:yuanying/services/webhome/webhome_store.dart';
 
 class WebHomeExtensionManagerPage extends StatefulWidget {
@@ -343,15 +343,11 @@ class _WebHomeExtensionManagerPageState
           child: Column(
             children: [
               const BottomSheetDragHandle(),
+              const SizedBox(height: BottomSheetLayout.contentGap),
               Expanded(
                 child: ListView(
                   controller: scrollController,
-                  padding: const EdgeInsets.fromLTRB(
-                    20,
-                    BottomSheetLayout.contentGap,
-                    20,
-                    24,
-                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
                   children: const [
                     Text(
                       'WebHome 扩展怎么用',

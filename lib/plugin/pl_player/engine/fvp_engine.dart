@@ -21,6 +21,7 @@ import 'package:battery_plus/battery_plus.dart';
 import '../models/data_source.dart';
 import '../models/data_status.dart';
 import '../models/play_status.dart';
+import 'package:yuanying/plugin/pl_player/models/picture_adjust.dart';
 import '../models/video_fit_type.dart';
 import '../models/play_repeat.dart';
 import '../models/fullscreen_mode.dart';
@@ -80,6 +81,8 @@ class FvpEngine implements IPlayerEngine {
   final RxBool showControls = false.obs;
   final RxBool longPressStatus = false.obs;
   final Rx<VideoFitType> videoFit = Rx(VideoFitType.contain);
+  @override
+  final Rx<PictureAdjust> pictureAdjust = PlayerPref.pictureAdjust.obs;
   final RxBool continuePlayInBackground = false.obs;
   final RxBool isSliderMoving = false.obs;
   final RxBool onlyPlayAudio = false.obs;
@@ -577,6 +580,7 @@ class FvpEngine implements IPlayerEngine {
       _isInitialized = true;
       _initializedRx.value = true;
       _rebuildCounter.value++;
+      _applyPictureAdjustToController();
 
       // ============================================================
       // FVP 官方扩展初始化（必须在 initialize 之后调用）
@@ -2037,4 +2041,45 @@ class FvpEngine implements IPlayerEngine {
   bool get supportsHardwareDecodingSetting => false;
   @override
   bool get supportsExternalAudio => true;
+  @override
+  bool get supportsPictureAdjustment => true;
+  @override
+  bool get supportsPictureGamma => false;
+
+  @override
+  Future<void> setPictureAdjust(
+    PictureAdjust value, {
+    bool persist = true,
+  }) {
+    pictureAdjust.value = value;
+    if (persist) PlayerPref.pictureAdjust = value;
+    _applyPictureAdjustToController();
+    return Future<void>.value();
+  }
+
+  void _applyPictureAdjustToController() {
+    final controller = _controller;
+    if (controller == null || !_isInitialized) return;
+    final value = pictureAdjust.value;
+    try {
+      for (final (name, number) in value.fvpEffects) {
+        switch (name) {
+          case 'brightness':
+            controller.setBrightness(number);
+            break;
+          case 'contrast':
+            controller.setContrast(number);
+            break;
+          case 'saturation':
+            controller.setSaturation(number);
+            break;
+          case 'hue':
+            controller.setHue(number);
+            break;
+        }
+      }
+    } catch (e) {
+      debugPrint('[FvpEngine] 设置画面参数失败: $e');
+    }
+  }
 }

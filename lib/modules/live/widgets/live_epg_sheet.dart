@@ -22,9 +22,9 @@ class LiveEpgSheet extends StatelessWidget {
     final currentIndex = programmes.indexWhere((p) => p.isPlayingAt(now));
 
     return DraggableScrollableSheet(
-      initialChildSize: 0.6,
+      initialChildSize: 0.65,
       minChildSize: 0.4,
-      maxChildSize: 0.9,
+      maxChildSize: 0.85,
       expand: false,
       builder: (context, scrollController) {
         return Column(

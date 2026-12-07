@@ -34,6 +34,7 @@ import 'package:yuanying/plugin/pl_player/models/duration.dart';
 import 'package:yuanying/plugin/pl_player/models/fullscreen_mode.dart';
 import 'package:yuanying/plugin/pl_player/models/play_repeat.dart';
 import 'package:yuanying/plugin/pl_player/models/play_status.dart';
+import 'package:yuanying/plugin/pl_player/models/picture_adjust.dart';
 import 'package:yuanying/plugin/pl_player/models/video_fit_type.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
 import 'package:yuanying/plugin/pl_player/utils/battery_state_policy.dart';
@@ -101,6 +102,8 @@ class MediaKitEngine implements IPlayerEngine {
 
   bool _isVertical = false;
   final Rx<VideoFitType> videoFit = Rx(VideoFitType.contain);
+  @override
+  final Rx<PictureAdjust> pictureAdjust = PlayerPref.pictureAdjust.obs;
   late final RxBool continuePlayInBackground =
       PlayerPref.continuePlayInBackground.obs;
   final RxBool isSliderMoving = false.obs;
@@ -735,6 +738,7 @@ class MediaKitEngine implements IPlayerEngine {
       ),
       play: false,
     );
+    await _applyPictureAdjust(player, pictureAdjust.value);
 
     // ===== 外挂音频挂载 =====
     if (audioUrl != null && audioUrl.isNotEmpty) {
@@ -1987,6 +1991,32 @@ class MediaKitEngine implements IPlayerEngine {
   bool get supportsHardwareDecodingSetting => true;
   @override
   bool get supportsExternalAudio => true;
+  @override
+  bool get supportsPictureAdjustment => true;
+  @override
+  bool get supportsPictureGamma => true;
+
+  @override
+  Future<void> setPictureAdjust(
+    PictureAdjust value, {
+    bool persist = true,
+  }) async {
+    pictureAdjust.value = value;
+    if (persist) PlayerPref.pictureAdjust = value;
+    await _applyPictureAdjust(_videoPlayerController, value);
+  }
+
+  Future<void> _applyPictureAdjust(Player? player, PictureAdjust value) async {
+    if (player == null || player.platform is! NativePlayer) return;
+    final nativePlayer = player.platform as NativePlayer;
+    for (final (name, number) in value.mediaKitProperties) {
+      try {
+        await nativePlayer.setProperty(name, '$number');
+      } catch (e) {
+        debugPrint('[MediaKitEngine] 设置画面参数 $name 失败: $e');
+      }
+    }
+  }
 
   // ============================================================
   // 6. 附加方法

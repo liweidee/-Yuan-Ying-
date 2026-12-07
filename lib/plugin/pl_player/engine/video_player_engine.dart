@@ -23,6 +23,7 @@ import 'package:video_player/video_player.dart'
 import '../models/data_source.dart';
 import '../models/data_status.dart';
 import '../models/play_status.dart';
+import 'package:yuanying/plugin/pl_player/models/picture_adjust.dart';
 import '../models/video_fit_type.dart';
 import '../models/play_repeat.dart';
 import '../models/fullscreen_mode.dart';
@@ -86,6 +87,8 @@ class VideoPlayerEngine implements IPlayerEngine {
   final RxBool longPressStatus = false.obs;
   @override
   final Rx<VideoFitType> videoFit = Rx(VideoFitType.contain);
+  @override
+  final Rx<PictureAdjust> pictureAdjust = Rx(PictureAdjust.none);
   @override
   final RxBool continuePlayInBackground = false.obs;
   @override
@@ -1117,4 +1120,18 @@ class VideoPlayerEngine implements IPlayerEngine {
   bool get supportsHardwareDecodingSetting => false;
   @override
   bool get supportsExternalAudio => false;
+  @override
+  bool get supportsPictureAdjustment => false;
+  @override
+  bool get supportsPictureGamma => false;
+
+  @override
+  Future<void> setPictureAdjust(
+    PictureAdjust value, {
+    bool persist = true,
+  }) {
+    pictureAdjust.value = value;
+    if (persist) PlayerPref.pictureAdjust = value;
+    return Future<void>.value();
+  }
 }

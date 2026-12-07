@@ -19,9 +19,9 @@ Future<int?> showChapterSheet(
           final count = titles.length;
           return DraggableScrollableSheet(
             expand: false,
-            initialChildSize: 0.62,
-            minChildSize: 0.35,
-            maxChildSize: 0.92,
+            initialChildSize: 0.65,
+            minChildSize: 0.4,
+            maxChildSize: 0.85,
             builder: (ctx, scrollController) {
               final colorScheme = Theme.of(ctx).colorScheme;
               return Column(

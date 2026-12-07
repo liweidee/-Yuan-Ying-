@@ -147,7 +147,7 @@ class _DanmakuSettingsState extends State<DanmakuSettings> {
         child: DraggableScrollableSheet(
           initialChildSize: 0.65,
           minChildSize: 0.4,
-          maxChildSize: 0.8,
+          maxChildSize: 0.85,
           expand: false,
           builder: (context, scrollController) {
             return ScrollConfiguration(

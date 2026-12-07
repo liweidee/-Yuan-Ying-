@@ -14,6 +14,7 @@ import '../models/video_fit_type.dart';
 import '../models/play_repeat.dart';
 import '../models/fullscreen_mode.dart';
 import '../models/double_tap_type.dart';
+import 'package:yuanying/plugin/pl_player/models/picture_adjust.dart';
 
 /// 播放器引擎抽象接口
 /// 完全镜像原 PlPlayerController 的所有公开成员
@@ -84,6 +85,7 @@ abstract class IPlayerEngine {
   RxBool get showControls;
   RxBool get longPressStatus;
   Rx<VideoFitType> get videoFit;
+  Rx<PictureAdjust> get pictureAdjust;
   RxBool get continuePlayInBackground;
   RxBool get isSliderMoving;
   RxBool get onlyPlayAudio;
@@ -354,6 +356,12 @@ abstract class IPlayerEngine {
 
   /// 是否支持加载外部音频
   bool get supportsExternalAudio;
+  bool get supportsPictureAdjustment;
+  bool get supportsPictureGamma;
+  Future<void> setPictureAdjust(
+    PictureAdjust value, {
+    bool persist = true,
+  });
 
   // ============================================================
   // 23. 切换画质 / 双击处理

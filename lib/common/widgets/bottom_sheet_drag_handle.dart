@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 
 abstract final class BottomSheetLayout {
-  static const double sheetInitialHeightFactor = 0.6;
+  static const double sheetInitialHeightFactor = 0.65;
   static const double draggableInitialFactor = sheetInitialHeightFactor;
   static const double draggableMinFactor = 0.4;
-  static const double maxHeightFactor = 0.9;
+  static const double maxHeightFactor = 0.85;
   static const double contentGap = 10;
 }
 

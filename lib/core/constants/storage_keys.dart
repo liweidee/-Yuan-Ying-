@@ -64,6 +64,8 @@ abstract final class SettingBoxKey {
   static const String useRelativeSlide = 'useRelativeSlide';
   static const String sliderDuration = 'sliderDuration';
   static const String cacheVideoFit = 'cacheVideoFit';
+  static const String pictureAdjust = 'pictureAdjust';
+  static const String pictureAdjustPresets = 'pictureAdjustPresets';
   static const String setSystemBrightness = 'setSystemBrightness';
   static const String playerVolume = 'playerVolume';
   static const String maxVolume = 'maxVolume';

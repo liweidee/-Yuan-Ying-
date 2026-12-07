@@ -9,14 +9,14 @@ class SourceFilterSheet extends StatefulWidget {
 
   const SourceFilterSheet({
     super.key,
-    this.initialChildSize = 0.7,
+    this.initialChildSize = 0.65,
   });
 
   @override
   State<SourceFilterSheet> createState() => _SourceFilterSheetState();
 
   /// 显示筛选弹窗
-  static Future<void> show(BuildContext context, {double initialChildSize = 0.7}) {
+  static Future<void> show(BuildContext context, {double initialChildSize = 0.65}) {
     return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -25,7 +25,7 @@ class SourceFilterSheet extends StatefulWidget {
         return DraggableScrollableSheet(
           initialChildSize: initialChildSize,
           minChildSize: 0.4,
-          maxChildSize: 0.9,
+          maxChildSize: 0.85,
           builder: (context, scrollController) {
             return Container(
               decoration: BoxDecoration(

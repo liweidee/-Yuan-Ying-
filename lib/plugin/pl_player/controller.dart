@@ -13,6 +13,7 @@ import 'engine/fvp_engine.dart';
 import 'models/data_source.dart';
 import 'models/data_status.dart';
 import 'models/play_status.dart';
+import 'package:yuanying/plugin/pl_player/models/picture_adjust.dart';
 import 'models/video_fit_type.dart';
 import 'models/play_repeat.dart';
 import 'models/fullscreen_mode.dart';
@@ -152,11 +153,13 @@ class PlPlayerController {
   /// 切换播放器内核（运行时生效）
   Future<void> switchEngine(
     PlayerEngineType newType, {
+
     /// 是否在新引擎上恢复旧数据源。
     /// - true（默认）：用于设置页切换内核——那里不会主动 reload，必须在这里恢复。
     /// - false：用于播放页切换内核——调用方会自行 reloadCurrentEpisode，
     ///          这里恢复反而会导致 loading 显示两次。
     bool restoreData = true,
+
     /// 是否在切换完成后恢复旧引擎的全屏状态。
     /// - true（默认）：适用于调用方已在本方法内恢复完整播放状态。
     /// - false：详情页会在 reloadCurrentEpisode 和 UI 重建完成后再恢复。
@@ -232,7 +235,7 @@ class PlPlayerController {
         await Future.delayed(const Duration(milliseconds: 50));
         await _engine!.triggerFullScreen(status: true, isManualFS: false);
       }
-    
+
       // 恢复播放状态
       if (isPlaying) {
         await _engine!.play();
@@ -252,35 +255,48 @@ class PlPlayerController {
   static void setPlayCallBack(PlayCallback? callBack) {
     _playCallBack = callBack;
   }
+
   static Future<void>? playIfExists() {
     return _playCallBack?.call();
   }
+
   static PlayerStatus? getPlayerStatusIfExists() {
     return _instance?._ensureEngine().playerStatus.value;
   }
+
   static Future<void> pauseIfExists({
     bool notify = true,
     bool isInterrupt = false,
   }) async {
     if (_instance?._ensureEngine().playerStatus.isPlaying ?? false) {
-      await _instance?._ensureEngine().pause(notify: notify, isInterrupt: isInterrupt);
+      await _instance?._ensureEngine().pause(
+        notify: notify,
+        isInterrupt: isInterrupt,
+      );
     }
   }
+
   static Future<void> seekToIfExists(
     Duration position, {
     bool isSeek = true,
   }) async {
     await _instance?._ensureEngine().seekTo(position, isSeek: isSeek);
   }
+
   static double? getVolumeIfExists() {
     return _instance?._ensureEngine().volume.value;
   }
+
   static Future<void>? setVolumeIfExists(
     double volumeNew, {
     bool showIndicator = true,
   }) {
-    return _instance?._ensureEngine().setVolume(volumeNew, showIndicator: showIndicator);
+    return _instance?._ensureEngine().setVolume(
+      volumeNew,
+      showIndicator: showIndicator,
+    );
   }
+
   static void updatePlayCount() {
     // 空实现保持兼容
   }
@@ -297,6 +313,7 @@ class PlPlayerController {
 
     _engine?.dispose();
   }
+
   void onCloseAll() => _engine?.onCloseAll();
 
   // ============================================================
@@ -389,7 +406,9 @@ class PlPlayerController {
   RxBool get showControls => _ensureEngine().showControls;
   RxBool get longPressStatus => _ensureEngine().longPressStatus;
   Rx<VideoFitType> get videoFit => _ensureEngine().videoFit;
-  RxBool get continuePlayInBackground => _ensureEngine().continuePlayInBackground;
+  Rx<PictureAdjust> get pictureAdjust => _ensureEngine().pictureAdjust;
+  RxBool get continuePlayInBackground =>
+      _ensureEngine().continuePlayInBackground;
   RxBool get isSliderMoving => _ensureEngine().isSliderMoving;
   RxBool get onlyPlayAudio => _ensureEngine().onlyPlayAudio;
   RxBool get flipX => _ensureEngine().flipX;
@@ -407,7 +426,8 @@ class PlPlayerController {
       _ensureEngine().setVolume(volume, showIndicator: showIndicator);
 
   RxBool get volumeIndicator => _ensureEngine().volumeIndicator;
-  bool get volumeInterceptEventStream => _ensureEngine().volumeInterceptEventStream;
+  bool get volumeInterceptEventStream =>
+      _ensureEngine().volumeInterceptEventStream;
   Timer? get volumeTimer => _ensureEngine().volumeTimer;
   set volumeTimer(Timer? timer) => _ensureEngine().volumeTimer = timer;
 
@@ -418,6 +438,7 @@ class PlPlayerController {
     await _ensureEngine().setPlaybackSpeed(speed);
     currentSpeed.value = speed;
   }
+
   Future<void> setDefaultSpeed() => _ensureEngine().setDefaultSpeed();
   void setLongPressStatus(bool val) => _ensureEngine().setLongPressStatus(val);
   List<double> get speedList => _ensureEngine().speedList;
@@ -442,18 +463,22 @@ class PlPlayerController {
     isManualFS: isManualFS,
   );
 
-  Future<void> setOrientation(List<DeviceOrientation> orientations) => 
-    _ensureEngine().setOrientation(orientations);
+  Future<void> setOrientation(List<DeviceOrientation> orientations) =>
+      _ensureEngine().setOrientation(orientations);
 
   // ============================================================
   // 14. 透传：轨道
   // ============================================================
-  RxList<AudioTrack> get availableAudioTracks => _ensureEngine().availableAudioTracks;
-  RxList<VideoTrack> get availableVideoTracks => _ensureEngine().availableVideoTracks;
-  RxList<SubtitleTrack> get availableSubtitleTracks => _ensureEngine().availableSubtitleTracks;
+  RxList<AudioTrack> get availableAudioTracks =>
+      _ensureEngine().availableAudioTracks;
+  RxList<VideoTrack> get availableVideoTracks =>
+      _ensureEngine().availableVideoTracks;
+  RxList<SubtitleTrack> get availableSubtitleTracks =>
+      _ensureEngine().availableSubtitleTracks;
   Rx<AudioTrack?> get currentAudioTrack => _ensureEngine().currentAudioTrack;
   Rx<VideoTrack?> get currentVideoTrack => _ensureEngine().currentVideoTrack;
-  Rx<SubtitleTrack?> get currentSubtitleTrack => _ensureEngine().currentSubtitleTrack;
+  Rx<SubtitleTrack?> get currentSubtitleTrack =>
+      _ensureEngine().currentSubtitleTrack;
   Future<void> setAudioTrack(AudioTrack track) =>
       _ensureEngine().setAudioTrack(track);
   Future<void> setVideoTrack(VideoTrack track) =>
@@ -465,20 +490,26 @@ class PlPlayerController {
   // 15. 透传：字幕样式
   // ============================================================
   double get subtitleFontScale => _ensureEngine().subtitleFontScale;
-  set subtitleFontScale(double value) => _ensureEngine().subtitleFontScale = value;
+  set subtitleFontScale(double value) =>
+      _ensureEngine().subtitleFontScale = value;
   double get subtitleFontScaleFS => _ensureEngine().subtitleFontScaleFS;
-  set subtitleFontScaleFS(double value) => _ensureEngine().subtitleFontScaleFS = value;
+  set subtitleFontScaleFS(double value) =>
+      _ensureEngine().subtitleFontScaleFS = value;
   int get subtitlePaddingH => _ensureEngine().subtitlePaddingH;
   set subtitlePaddingH(int value) => _ensureEngine().subtitlePaddingH = value;
   int get subtitlePaddingB => _ensureEngine().subtitlePaddingB;
   set subtitlePaddingB(int value) => _ensureEngine().subtitlePaddingB = value;
   double get subtitleBgOpacity => _ensureEngine().subtitleBgOpacity;
-  set subtitleBgOpacity(double value) => _ensureEngine().subtitleBgOpacity = value;
+  set subtitleBgOpacity(double value) =>
+      _ensureEngine().subtitleBgOpacity = value;
   double get subtitleStrokeWidth => _ensureEngine().subtitleStrokeWidth;
-  set subtitleStrokeWidth(double value) => _ensureEngine().subtitleStrokeWidth = value;
+  set subtitleStrokeWidth(double value) =>
+      _ensureEngine().subtitleStrokeWidth = value;
   int get subtitleFontWeight => _ensureEngine().subtitleFontWeight;
-  set subtitleFontWeight(int value) => _ensureEngine().subtitleFontWeight = value;
-  Rx<SubtitleViewConfiguration> get subtitleConfig => _ensureEngine().subtitleConfig;
+  set subtitleFontWeight(int value) =>
+      _ensureEngine().subtitleFontWeight = value;
+  Rx<SubtitleViewConfiguration> get subtitleConfig =>
+      _ensureEngine().subtitleConfig;
   void updateSubtitleStyle() => _ensureEngine().updateSubtitleStyle();
   void putSubtitleSettings() => _ensureEngine().putSubtitleSettings();
 
@@ -488,7 +519,8 @@ class PlPlayerController {
   void toggleDanmaku() => _ensureEngine().toggleDanmaku();
   void refreshDanmakuConfig() => _ensureEngine().refreshDanmakuConfig();
   dynamic get danmakuController => _ensureEngine().danmakuController;
-  set danmakuController(dynamic value) => _ensureEngine().danmakuController = value;
+  set danmakuController(dynamic value) =>
+      _ensureEngine().danmakuController = value;
 
   // ============================================================
   // 16.1 透传：直播检测
@@ -539,7 +571,8 @@ class PlPlayerController {
   // 19. 透传：音频模式
   // ============================================================
   void setOnlyPlayAudio() => _ensureEngine().setOnlyPlayAudio();
-  void setContinuePlayInBackground() => _ensureEngine().setContinuePlayInBackground();
+  void setContinuePlayInBackground() =>
+      _ensureEngine().setContinuePlayInBackground();
 
   // ============================================================
   // 20. 透传：控制栏 / 手势
@@ -548,14 +581,16 @@ class PlPlayerController {
   void onDoubleTapCenter() => _ensureEngine().onDoubleTapCenter();
   void onForward(Duration duration) => _ensureEngine().onForward(duration);
   void onBackward(Duration duration) => _ensureEngine().onBackward(duration);
-  void onForwardBackward(Duration duration) => _ensureEngine().onForwardBackward(duration);
+  void onForwardBackward(Duration duration) =>
+      _ensureEngine().onForwardBackward(duration);
   void onChangedSlider(int v) => _ensureEngine().onChangedSlider(v);
   void onChangedSliderStart([Duration? value]) =>
       _ensureEngine().onChangedSliderStart(value);
   void onUpdatedSliderProgress(Duration value) =>
       _ensureEngine().onUpdatedSliderProgress(value);
   void onChangedSliderEnd() => _ensureEngine().onChangedSliderEnd();
-  void updateSliderPositionSecond() => _ensureEngine().updateSliderPositionSecond();
+  void updateSliderPositionSecond() =>
+      _ensureEngine().updateSliderPositionSecond();
   void updatePositionSecond() => _ensureEngine().updatePositionSecond();
   void updateBufferedSecond() => _ensureEngine().updateBufferedSecond();
 
@@ -569,14 +604,16 @@ class PlPlayerController {
   bool get fullScreenGestureReverse => _ensureEngine().fullScreenGestureReverse;
   num get sliderScale => _ensureEngine().sliderScale;
 
-  Duration get fastForBackwardDuration => _ensureEngine().fastForBackwardDuration;
+  Duration get fastForBackwardDuration =>
+      _ensureEngine().fastForBackwardDuration;
   RxBool get mountSeekBackwardButton => _ensureEngine().mountSeekBackwardButton;
   RxBool get mountSeekForwardButton => _ensureEngine().mountSeekForwardButton;
 
   bool get showFsLockBtn => _ensureEngine().showFsLockBtn;
   bool get showFsScreenshotBtn => _ensureEngine().showFsScreenshotBtn;
   bool get enableShrinkVideoSize => _ensureEngine().enableShrinkVideoSize;
-  bool get enableSlideVolumeBrightness => _ensureEngine().enableSlideVolumeBrightness;
+  bool get enableSlideVolumeBrightness =>
+      _ensureEngine().enableSlideVolumeBrightness;
   bool get enableSlideFS => _ensureEngine().enableSlideFS;
   bool get enableTapDm => _ensureEngine().enableTapDm;
 
@@ -638,7 +675,8 @@ class PlPlayerController {
   bool get supportsAudioTrack => _ensureEngine().supportsAudioTrack;
   bool get supportsVideoTrack => _ensureEngine().supportsVideoTrack;
   bool get supportsEmbeddedSubtitle => _ensureEngine().supportsEmbeddedSubtitle;
-  bool get supportsHardwareAcceleration => _ensureEngine().supportsHardwareAcceleration;
+  bool get supportsHardwareAcceleration =>
+      _ensureEngine().supportsHardwareAcceleration;
   bool get supportsScreenshot => _ensureEngine().supportsScreenshot;
   bool get supportsPictureInPicture => _ensureEngine().supportsPictureInPicture;
   bool get supportsBufferProgress => _ensureEngine().supportsBufferProgress;
@@ -650,11 +688,20 @@ class PlPlayerController {
   bool get supportsHardwareDecodingSetting =>
       _ensureEngine().supportsHardwareDecodingSetting;
   bool get supportsExternalAudio => _ensureEngine().supportsExternalAudio;
+  bool get supportsPictureAdjustment =>
+      _ensureEngine().supportsPictureAdjustment;
+  bool get supportsPictureGamma => _ensureEngine().supportsPictureGamma;
+
+  Future<void> setPictureAdjust(
+    PictureAdjust value, {
+    bool persist = true,
+  }) => _ensureEngine().setPictureAdjust(value, persist: persist);
 
   // ============================================================
   // 26. 透传：额外方法
   // ============================================================
-  void toggleVideoFit(VideoFitType value) => _ensureEngine().toggleVideoFit(value);
+  void toggleVideoFit(VideoFitType value) =>
+      _ensureEngine().toggleVideoFit(value);
   void doubleTapFuc(DoubleTapType type) => _ensureEngine().doubleTapFuc(type);
 
   // ============================================================

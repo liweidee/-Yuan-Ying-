@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:convert';
@@ -14,7 +15,9 @@ import 'package:yuanying/utils/extension/num_ext.dart';
 import 'package:yuanying/modules/video/controllers/video_controller.dart';
 import 'package:yuanying/modules/video/widgets/danmaku_settings.dart';
 import 'package:yuanying/plugin/pl_player/controller.dart';
+import 'package:yuanying/plugin/pl_player/models/picture_adjust.dart';
 import 'package:yuanying/plugin/pl_player/models/play_repeat.dart';
+import 'package:yuanying/plugin/pl_player/models/picture_adjust_preset.dart';
 import 'package:yuanying/plugin/pl_player/models/video_fit_type.dart';
 import 'package:yuanying/plugin/pl_player/player_pref.dart';
 import 'package:yuanying/services/shutdown_timer_service.dart';
@@ -34,6 +37,7 @@ import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/modules/video/widgets/danmaku_search_dialog.dart';
 import 'package:yuanying/modules/subtitle_site/views/subtitle_search_dialog.dart';
 import 'package:yuanying/modules/video/widgets/info_display_dialog.dart';
+import 'package:yuanying/modules/video/widgets/picture_adjust_sheet.dart';
 
 // ===== 播放地址信息卡片数据模型 =====
 class _AddressInfoItem {
@@ -74,8 +78,10 @@ class _DialogSpec {
   static const double borderRadius = 16.0;
 
   /// 统一外边距
-  static const EdgeInsets insetPadding =
-      EdgeInsets.symmetric(horizontal: 20, vertical: 24);
+  static const EdgeInsets insetPadding = EdgeInsets.symmetric(
+    horizontal: 20,
+    vertical: 24,
+  );
 }
 
 /// 更多设置面板 - 支持桌面端右侧弹出和移动端底部弹出
@@ -98,8 +104,6 @@ class SettingSheet extends StatefulWidget {
 class _SettingSheetState extends State<SettingSheet> {
   late final DetailController controller;
   late final PlPlayerController playerController;
-
-  final bool isFvpEngine = PlayerPref.playerEngine == PlayerEngineType.fvp;
 
   @override
   void initState() {
@@ -198,6 +202,17 @@ class _SettingSheetState extends State<SettingSheet> {
         onTap: _showSpeedDialog,
       ),
 
+      // ===== 画面调节 =====
+      if (playerController.supportsPictureAdjustment)
+        _buildSettingItem(
+          icon: Icons.tune,
+          title: '画面调节',
+          subtitle: playerController.pictureAdjust.value.isNeutral
+              ? '原始画面'
+              : '已调整',
+          onTap: _showPictureAdjustDialog,
+        ),
+
       // ===== 画面比例 =====
       _buildSettingItem(
         icon: Icons.aspect_ratio,
@@ -215,7 +230,8 @@ class _SettingSheetState extends State<SettingSheet> {
       ),
 
       // ===== 音轨选择 =====
-      if (playerController.supportsAudioTrack && controller.audioTracks.isNotEmpty)
+      if (playerController.supportsAudioTrack &&
+          controller.audioTracks.isNotEmpty)
         _buildSettingItem(
           icon: Icons.audiotrack,
           title: '音轨选择',
@@ -262,14 +278,14 @@ class _SettingSheetState extends State<SettingSheet> {
       ),
 
       // ===== 字幕设置 =====
-      if (playerController.supportsExternalSubtitle || playerController.supportsEmbeddedSubtitle)
+      if (playerController.supportsExternalSubtitle ||
+          playerController.supportsEmbeddedSubtitle)
         _buildSettingItem(
           icon: Icons.subtitles_outlined,
           title: '字幕设置',
           subtitle: '字幕样式及加载',
           onTap: _showSubtitleSettings,
         ),
-
 
       // ===== 搜索字幕 =====
       _buildSettingItem(
@@ -286,9 +302,7 @@ class _SettingSheetState extends State<SettingSheet> {
           return _buildSettingItem(
             icon: Icons.translate,
             title: '翻译当前字幕',
-            subtitle: p != null
-                ? '翻译中 ${p.done}/${p.total}'
-                : '使用在线翻译服务翻译当前字幕',
+            subtitle: p != null ? '翻译中 ${p.done}/${p.total}' : '使用在线翻译服务翻译当前字幕',
             onTap: () {
               Navigator.pop(context);
               controller.translateCurrentSubtitle();
@@ -331,8 +345,8 @@ class _SettingSheetState extends State<SettingSheet> {
         title: '播放地址',
         subtitle: controller.currentPlayUrl.value.isNotEmpty
             ? controller.currentPlayUrl.value.length > 30
-                ? '${controller.currentPlayUrl.value.substring(0, 30)}...'
-                : controller.currentPlayUrl.value
+                  ? '${controller.currentPlayUrl.value.substring(0, 30)}...'
+                  : controller.currentPlayUrl.value
             : '无',
         onTap: _showPlayUrlDialog,
       ),
@@ -611,7 +625,8 @@ class _SettingSheetState extends State<SettingSheet> {
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: _DialogSpec.smallWidth,
-              maxHeight: MediaQuery.sizeOf(context).height *
+              maxHeight:
+                  MediaQuery.sizeOf(context).height *
                   _DialogSpec.maxHeightRatio,
             ),
             child: Padding(
@@ -632,7 +647,10 @@ class _SettingSheetState extends State<SettingSheet> {
                         return ListTile(
                           dense: true,
                           title: Text(type.hwdec),
-                          subtitle: Text(type.desc, style: const TextStyle(fontSize: 12)),
+                          subtitle: Text(
+                            type.desc,
+                            style: const TextStyle(fontSize: 12),
+                          ),
                           trailing: isSelected
                               ? Icon(Icons.check, color: colorScheme.primary)
                               : null,
@@ -678,7 +696,8 @@ class _SettingSheetState extends State<SettingSheet> {
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: _DialogSpec.smallWidth,
-              maxHeight: MediaQuery.sizeOf(context).height *
+              maxHeight:
+                  MediaQuery.sizeOf(context).height *
                   _DialogSpec.maxHeightRatio,
             ),
             child: Column(
@@ -690,11 +709,27 @@ class _SettingSheetState extends State<SettingSheet> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                   child: Row(
                     children: [
-                      Icon(Icons.audiotrack, size: 20, color: colorScheme.primary),
+                      Icon(
+                        Icons.audiotrack,
+                        size: 20,
+                        color: colorScheme.primary,
+                      ),
                       const SizedBox(width: 8),
-                      const Text('选择音轨', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                      const Text(
+                        '选择音轨',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                       const Spacer(),
-                      Text('共 ${tracks.length + 2} 条', style: TextStyle(fontSize: 13, color: colorScheme.outline)),
+                      Text(
+                        '共 ${tracks.length + 2} 条',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: colorScheme.outline,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -729,7 +764,8 @@ class _SettingSheetState extends State<SettingSheet> {
                       ...tracks.asMap().entries.map((entry) {
                         final index = entry.key;
                         final track = entry.value;
-                        final isSelected = controller.currentAudioIndex == index;
+                        final isSelected =
+                            controller.currentAudioIndex == index;
                         return _buildTrackTile(
                           title: track.title ?? '音轨 ${index + 1}',
                           subtitle: _buildAudioSubtitle(track),
@@ -779,7 +815,8 @@ class _SettingSheetState extends State<SettingSheet> {
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: _DialogSpec.smallWidth,
-              maxHeight: MediaQuery.sizeOf(context).height *
+              maxHeight:
+                  MediaQuery.sizeOf(context).height *
                   _DialogSpec.maxHeightRatio,
             ),
             child: Column(
@@ -790,11 +827,27 @@ class _SettingSheetState extends State<SettingSheet> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                   child: Row(
                     children: [
-                      Icon(Icons.videocam, size: 20, color: colorScheme.primary),
+                      Icon(
+                        Icons.videocam,
+                        size: 20,
+                        color: colorScheme.primary,
+                      ),
                       const SizedBox(width: 8),
-                      const Text('选择视轨', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                      const Text(
+                        '选择视轨',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                       const Spacer(),
-                      Text('共 ${tracks.length + 2} 条', style: TextStyle(fontSize: 13, color: colorScheme.outline)),
+                      Text(
+                        '共 ${tracks.length + 2} 条',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: colorScheme.outline,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -828,7 +881,8 @@ class _SettingSheetState extends State<SettingSheet> {
                       ...tracks.asMap().entries.map((entry) {
                         final index = entry.key;
                         final track = entry.value;
-                        final isSelected = controller.currentVideoIndex == index;
+                        final isSelected =
+                            controller.currentVideoIndex == index;
                         return _buildTrackTile(
                           title: track.title ?? '视轨 ${index + 1}',
                           subtitle: _buildVideoSubtitle(track),
@@ -931,7 +985,8 @@ class _SettingSheetState extends State<SettingSheet> {
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth: _DialogSpec.smallWidth,
-              maxHeight: MediaQuery.sizeOf(context).height *
+              maxHeight:
+                  MediaQuery.sizeOf(context).height *
                   _DialogSpec.maxHeightRatio,
             ),
             child: Column(
@@ -942,11 +997,27 @@ class _SettingSheetState extends State<SettingSheet> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
                   child: Row(
                     children: [
-                      Icon(Icons.closed_caption, size: 20, color: colorScheme.primary),
+                      Icon(
+                        Icons.closed_caption,
+                        size: 20,
+                        color: colorScheme.primary,
+                      ),
                       const SizedBox(width: 8),
-                      const Text('选择字幕', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                      const Text(
+                        '选择字幕',
+                        style: TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                       const Spacer(),
-                      Text('共 ${tracks.length + 3} 条', style: TextStyle(fontSize: 13, color: colorScheme.outline)),
+                      Text(
+                        '共 ${tracks.length + 3} 条',
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: colorScheme.outline,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -991,7 +1062,8 @@ class _SettingSheetState extends State<SettingSheet> {
                       ...tracks.asMap().entries.map((entry) {
                         final index = entry.key;
                         final track = entry.value;
-                        final isSelected = controller.currentSubtitleTrackIndex == index;
+                        final isSelected =
+                            controller.currentSubtitleTrackIndex == index;
                         return _buildTrackTile(
                           title: track.title ?? '字幕 ${index + 1}',
                           subtitle: _buildSubtitleSub(track),
@@ -1032,9 +1104,14 @@ class _SettingSheetState extends State<SettingSheet> {
       dense: true,
       title: Text(title, style: const TextStyle(fontSize: 14)),
       subtitle: subtitle.isNotEmpty
-          ? Text(subtitle, style: TextStyle(fontSize: 12, color: colorScheme.outline))
+          ? Text(
+              subtitle,
+              style: TextStyle(fontSize: 12, color: colorScheme.outline),
+            )
           : null,
-      trailing: isSelected ? Icon(Icons.check, color: colorScheme.primary) : null,
+      trailing: isSelected
+          ? Icon(Icons.check, color: colorScheme.primary)
+          : null,
       onTap: onTap,
     );
   }
@@ -1075,7 +1152,9 @@ class _SettingSheetState extends State<SettingSheet> {
                   child: Text(
                     '${speed}x',
                     style: TextStyle(
-                      color: isSelected ? colorScheme.onPrimary : colorScheme.onSurface,
+                      color: isSelected
+                          ? colorScheme.onPrimary
+                          : colorScheme.onSurface,
                     ),
                   ),
                 ),
@@ -1085,6 +1164,58 @@ class _SettingSheetState extends State<SettingSheet> {
         ),
       );
     });
+  }
+
+  // ===== 画面比例选择 =====
+  void _showPictureAdjustDialog() {
+    Navigator.pop(context);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final sheetContext = Get.context;
+      if (sheetContext == null) return;
+      showModalBottomSheet<void>(
+        context: sheetContext,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        builder: (_) => PictureAdjustSheet(
+          initialValue: playerController.pictureAdjust.value,
+          initialPresets: PlayerPref.pictureAdjustPresets,
+          supportsGamma: playerController.supportsPictureGamma,
+          onChanged: (value) {
+            unawaited(
+              playerController.setPictureAdjust(value, persist: false),
+            );
+          },
+          onChangeEnd: (value) {
+            unawaited(playerController.setPictureAdjust(value));
+          },
+          onSavePreset: _savePictureAdjustPreset,
+          onDeletePreset: _deletePictureAdjustPreset,
+        ),
+      );
+    });
+  }
+
+  PictureAdjustPreset _savePictureAdjustPreset(
+    String name,
+    PictureAdjust adjust,
+  ) {
+    final preset = PictureAdjustPreset(
+      id: 'picture_${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      adjust: adjust,
+    );
+    PlayerPref.pictureAdjustPresets = [
+      ...PlayerPref.pictureAdjustPresets,
+      preset,
+    ];
+    return preset;
+  }
+
+  void _deletePictureAdjustPreset(String id) {
+    PlayerPref.pictureAdjustPresets = PlayerPref.pictureAdjustPresets
+        .where((preset) => preset.id != id)
+        .toList(growable: false);
   }
 
   // ===== 画面比例选择 =====
@@ -1128,7 +1259,9 @@ class _SettingSheetState extends State<SettingSheet> {
                   child: Text(
                     fit.desc,
                     style: TextStyle(
-                      color: isSelected ? colorScheme.onPrimary : colorScheme.onSurface,
+                      color: isSelected
+                          ? colorScheme.onPrimary
+                          : colorScheme.onSurface,
                     ),
                   ),
                 ),
@@ -1195,7 +1328,7 @@ class _SettingSheetState extends State<SettingSheet> {
     // 1. 打开前先检查弹幕 API 是否已配置
     final apis =
         StorageManager.getSetting<List<dynamic>>(SettingBoxKey.danmakuApis) ??
-            [];
+        [];
     if (apis.isEmpty) {
       SmartDialog.showToast('请先在「设置 → 弹幕设置」中配置弹幕API');
       return;
@@ -1264,14 +1397,20 @@ class _SettingSheetState extends State<SettingSheet> {
                     builder: (context, scrollController) {
                       return ListView(
                         controller: scrollController,
-                        padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                        padding: const EdgeInsets.symmetric(
+                          vertical: 8,
+                          horizontal: 16,
+                        ),
                         children: [
                           // 标题
                           const SizedBox(height: 8),
                           const Center(
                             child: Text(
                               '字幕设置',
-                              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
+                              style: TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
                           const SizedBox(height: 16),
@@ -1283,7 +1422,8 @@ class _SettingSheetState extends State<SettingSheet> {
                             min: 0.5,
                             max: 2.5,
                             divisions: 20,
-                            displayFormat: (v) => '${(v * 100).toStringAsFixed(1)}%',
+                            displayFormat: (v) =>
+                                '${(v * 100).toStringAsFixed(1)}%',
                             defaultValue: 1.0,
                             onChanged: (val) {
                               playerController.subtitleFontScale = val;
@@ -1299,7 +1439,8 @@ class _SettingSheetState extends State<SettingSheet> {
                             min: 0.5,
                             max: 2.5,
                             divisions: 20,
-                            displayFormat: (v) => '${(v * 100).toStringAsFixed(1)}%',
+                            displayFormat: (v) =>
+                                '${(v * 100).toStringAsFixed(1)}%',
                             defaultValue: 1.5,
                             onChanged: (val) {
                               playerController.subtitleFontScaleFS = val;
@@ -1383,7 +1524,8 @@ class _SettingSheetState extends State<SettingSheet> {
                             displayFormat: (v) => '${(v * 100).toInt()}%',
                             defaultValue: 0.67,
                             onChanged: (val) {
-                              playerController.subtitleBgOpacity = val.toPrecision(2);
+                              playerController.subtitleBgOpacity = val
+                                  .toPrecision(2);
                               playerController.updateSubtitleStyle();
                               setState(() {});
                             },
@@ -1515,7 +1657,10 @@ class _SettingSheetState extends State<SettingSheet> {
               padding: const EdgeInsets.only(left: 2, bottom: 2),
               child: Text(
                 note,
-                style: TextStyle(fontSize: 11, color: theme.colorScheme.outline),
+                style: TextStyle(
+                  fontSize: 11,
+                  color: theme.colorScheme.outline,
+                ),
               ),
             ),
           SliderTheme(
@@ -1558,8 +1703,14 @@ class _SettingSheetState extends State<SettingSheet> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: TextStyle(fontSize: 13, color: colorScheme.onSurface)),
-            Text(displayFormat(value), style: TextStyle(fontSize: 13, color: colorScheme.onSurface)),
+            Text(
+              label,
+              style: TextStyle(fontSize: 13, color: colorScheme.onSurface),
+            ),
+            Text(
+              displayFormat(value),
+              style: TextStyle(fontSize: 13, color: colorScheme.onSurface),
+            ),
           ],
         ),
         Slider(
@@ -1653,7 +1804,9 @@ class _SettingSheetState extends State<SettingSheet> {
                               value: localStart.toDouble(),
                               onChanged: (val) => updateStart(val.round()),
                               activeColor: colorScheme.primary,
-                              inactiveColor: colorScheme.onSurface.withOpacity(0.1),
+                              inactiveColor: colorScheme.onSurface.withOpacity(
+                                0.1,
+                              ),
                             ),
                           ),
                           SizedBox(
@@ -1683,7 +1836,9 @@ class _SettingSheetState extends State<SettingSheet> {
                               value: localEnd.toDouble(),
                               onChanged: (val) => updateEnd(val.round()),
                               activeColor: colorScheme.primary,
-                              inactiveColor: colorScheme.onSurface.withOpacity(0.1),
+                              inactiveColor: colorScheme.onSurface.withOpacity(
+                                0.1,
+                              ),
                             ),
                           ),
                           SizedBox(
@@ -1707,12 +1862,36 @@ class _SettingSheetState extends State<SettingSheet> {
                         mainAxisSpacing: 12,
                         childAspectRatio: 3.5,
                         children: [
-                          _buildPresetButton('片头30s', () => updateStart(30), colorScheme),
-                          _buildPresetButton('片头60s', () => updateStart(60), colorScheme),
-                          _buildPresetButton('片头90s', () => updateStart(90), colorScheme),
-                          _buildPresetButton('片尾30s', () => updateEnd(30), colorScheme),
-                          _buildPresetButton('片尾60s', () => updateEnd(60), colorScheme),
-                          _buildPresetButton('片尾90s', () => updateEnd(90), colorScheme),
+                          _buildPresetButton(
+                            '片头30s',
+                            () => updateStart(30),
+                            colorScheme,
+                          ),
+                          _buildPresetButton(
+                            '片头60s',
+                            () => updateStart(60),
+                            colorScheme,
+                          ),
+                          _buildPresetButton(
+                            '片头90s',
+                            () => updateStart(90),
+                            colorScheme,
+                          ),
+                          _buildPresetButton(
+                            '片尾30s',
+                            () => updateEnd(30),
+                            colorScheme,
+                          ),
+                          _buildPresetButton(
+                            '片尾60s',
+                            () => updateEnd(60),
+                            colorScheme,
+                          ),
+                          _buildPresetButton(
+                            '片尾90s',
+                            () => updateEnd(90),
+                            colorScheme,
+                          ),
                         ],
                       ),
                       const SizedBox(height: 16),
@@ -1728,22 +1907,37 @@ class _SettingSheetState extends State<SettingSheet> {
                                 localEnd = 0;
                               });
                             },
-                            child: Text('清除', style: TextStyle(color: colorScheme.primary)),
+                            child: Text(
+                              '清除',
+                              style: TextStyle(color: colorScheme.primary),
+                            ),
                           ),
                           TextButton(
                             onPressed: () => Navigator.of(dialogContext).pop(),
-                            child: Text('取消', style: TextStyle(color: colorScheme.primary)),
+                            child: Text(
+                              '取消',
+                              style: TextStyle(color: colorScheme.primary),
+                            ),
                           ),
                           TextButton(
                             onPressed: () {
                               // 保存设置
                               controller.skipStartDuration.value = localStart;
                               controller.skipEndDuration.value = localEnd;
-                              controller.playerController.skipStartDuration.value = localStart;
-                              controller.playerController.skipEndDuration.value = localEnd;
+                              controller
+                                      .playerController
+                                      .skipStartDuration
+                                      .value =
+                                  localStart;
+                              controller
+                                      .playerController
+                                      .skipEndDuration
+                                      .value =
+                                  localEnd;
                               // 立即应用片头跳过
                               final pos = controller.playerController.position;
-                              if (localStart > 0 && pos.inSeconds < localStart) {
+                              if (localStart > 0 &&
+                                  pos.inSeconds < localStart) {
                                 controller.playerController.seekTo(
                                   Duration(seconds: localStart),
                                   isSeek: false,
@@ -1772,7 +1966,11 @@ class _SettingSheetState extends State<SettingSheet> {
     });
   }
 
-  Widget _buildPresetButton(String label, VoidCallback onTap, ColorScheme colorScheme) {
+  Widget _buildPresetButton(
+    String label,
+    VoidCallback onTap,
+    ColorScheme colorScheme,
+  ) {
     return OutlinedButton(
       onPressed: onTap,
       style: OutlinedButton.styleFrom(
@@ -1811,10 +2009,11 @@ class _SettingSheetState extends State<SettingSheet> {
 
       // ===== 收集数据 =====
       final flag = controller.introController.sourceNames.isNotEmpty
-          ? controller.introController.sourceNames[
-              controller.introController.currentSourceIndex.value
-                  .clamp(0, controller.introController.sourceNames.length - 1)
-            ]
+          ? controller.introController.sourceNames[controller
+                .introController
+                .currentSourceIndex
+                .value
+                .clamp(0, controller.introController.sourceNames.length - 1)]
           : '未知线路';
 
       final play = controller.introController.currentPlayEpisode?.url ?? '无';
@@ -1872,7 +2071,8 @@ class _SettingSheetState extends State<SettingSheet> {
             child: Container(
               width: _DialogSpec.largeWidth,
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height *
+                maxHeight:
+                    MediaQuery.sizeOf(context).height *
                     _DialogSpec.maxHeightRatio,
               ),
               child: Column(
@@ -1928,7 +2128,9 @@ class _SettingSheetState extends State<SettingSheet> {
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 20),
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
-                        children: items.map((item) => _buildInfoCard(context, item)).toList(),
+                        children: items
+                            .map((item) => _buildInfoCard(context, item))
+                            .toList(),
                       ),
                     ),
                   ),
@@ -1966,9 +2168,7 @@ class _SettingSheetState extends State<SettingSheet> {
               children: [
                 // 播放源使用标签图标
                 Icon(
-                  item.title == '播放源'
-                      ? MdiIcons.tag
-                      : item.icon,
+                  item.title == '播放源' ? MdiIcons.tag : item.icon,
                   size: 16,
                   color: item.color,
                 ),
@@ -2009,7 +2209,9 @@ class _SettingSheetState extends State<SettingSheet> {
               width: double.infinity,
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                color: colorScheme.surfaceContainerHighest.withValues(
+                  alpha: 0.5,
+                ),
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color: colorScheme.outline.withValues(alpha: 0.05),
@@ -2024,7 +2226,9 @@ class _SettingSheetState extends State<SettingSheet> {
                         fontSize: 13,
                         height: 1.6,
                         color: colorScheme.onSurfaceVariant,
-                        fontFamily: item.content.length > 60 ? 'Monospace' : null,
+                        fontFamily: item.content.length > 60
+                            ? 'Monospace'
+                            : null,
                       ),
                     ),
             ),
@@ -2135,7 +2339,9 @@ class _SettingSheetState extends State<SettingSheet> {
     vtt.writeln('WEBVTT');
     vtt.writeln();
     for (var item in jsonData) {
-      if (item['from'] != null && item['to'] != null && item['content'] != null) {
+      if (item['from'] != null &&
+          item['to'] != null &&
+          item['content'] != null) {
         String from = _formatTime(item['from']);
         String to = _formatTime(item['to']);
         vtt.writeln('$from --> $to');
@@ -2326,7 +2532,8 @@ class _SettingSheetState extends State<SettingSheet> {
             child: Container(
               width: _DialogSpec.largeWidth,
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height *
+                maxHeight:
+                    MediaQuery.sizeOf(context).height *
                     _DialogSpec.maxHeightRatio,
               ),
               child: Column(

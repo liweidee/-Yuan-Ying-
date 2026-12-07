@@ -303,9 +303,9 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
       backgroundColor: Colors.transparent,
       builder: (context) {
         return DraggableScrollableSheet(
-          initialChildSize: 0.6,
+          initialChildSize: 0.65,
           minChildSize: 0.4,
-          maxChildSize: 0.9,
+          maxChildSize: 0.85,
           builder: (context, scrollController) {
             return Container(
               decoration: BoxDecoration(

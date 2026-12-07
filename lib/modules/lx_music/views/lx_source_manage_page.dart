@@ -490,9 +490,9 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) => DraggableScrollableSheet(
-        initialChildSize: 0.6,
+        initialChildSize: 0.65,
         minChildSize: 0.4,
-        maxChildSize: 0.9,
+        maxChildSize: 0.85,
         expand: false,
         builder: (ctx, scrollCtrl) {
           return SafeArea(
