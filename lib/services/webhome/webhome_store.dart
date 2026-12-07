@@ -10,7 +10,10 @@ abstract final class WebHomeStore {
   static const userSourceBoxName = 'webhome_extension_sources';
   static const settingsBoxName = 'webhome_extension_settings';
   static const extensionLogsKey = 'extension_logs';
+  static const mediaSnifferEnabledKey = 'media_sniffer_enabled';
+  static const cloudDetectorEnabledKey = 'cloud_detector_enabled';
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
+  static final ValueNotifier<int> capabilitiesRevision = ValueNotifier<int>(0);
   static Future<void> _logWriteChain = Future<void>.value();
 
   static Box get _config => Hive.box(configBoxName);
@@ -34,6 +37,26 @@ abstract final class WebHomeStore {
     await ensureOpen();
     await _settings.put('enabled', value);
     _notifyChanged();
+  }
+
+  static bool get mediaSnifferEnabled =>
+      _settings.get(mediaSnifferEnabledKey, defaultValue: true) as bool? ??
+      true;
+
+  static Future<void> setMediaSnifferEnabled(bool value) async {
+    await ensureOpen();
+    await _settings.put(mediaSnifferEnabledKey, value);
+    capabilitiesRevision.value++;
+  }
+
+  static bool get cloudDetectorEnabled =>
+      _settings.get(cloudDetectorEnabledKey, defaultValue: true) as bool? ??
+      true;
+
+  static Future<void> setCloudDetectorEnabled(bool value) async {
+    await ensureOpen();
+    await _settings.put(cloudDetectorEnabledKey, value);
+    capabilitiesRevision.value++;
   }
 
   static bool extensionEnabled(String id, {required bool defaultValue}) {

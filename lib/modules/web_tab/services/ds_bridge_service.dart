@@ -399,6 +399,26 @@ class DsBridgeService {
 
   var reported = {};
   var reportedWithHeaders = {};
+  var featureState = {
+    mediaSniffer: !(window.ds && window.ds.env && window.ds.env.mediaSnifferEnabled === false),
+    cloudDetector: !(window.ds && window.ds.env && window.ds.env.cloudDetectorEnabled === false)
+  };
+  window.__dsFeatures = featureState;
+  window.__dsSetFeatures = function(next) {
+    var previousMedia = featureState.mediaSniffer;
+    if (next && next.mediaSniffer != null) featureState.mediaSniffer = !!next.mediaSniffer;
+    if (next && next.cloudDetector != null) featureState.cloudDetector = !!next.cloudDetector;
+    window.__dsFeatures = featureState;
+    if (!previousMedia && featureState.mediaSniffer) {
+      reported = {};
+      reportedWithHeaders = {};
+      setTimeout(function() {
+        try { scanPerformance(); } catch (e) {}
+        try { scanDOM(); } catch (e) {}
+      }, 0);
+    }
+    if (featureState.cloudDetector) setTimeout(reportCloudLinks, 0);
+  };
 
   function isMedia(u) {
     if (!u || typeof u !== 'string') return false;
@@ -452,6 +472,7 @@ class DsBridgeService {
   }
 
   function reportMedia(url, title, headers) {
+    if (!featureState.mediaSniffer) return;
     if (!isMedia(url)) return;
     var requestHeaders = headersToObject(headers);
     var headerKeys = Object.keys(requestHeaders);
@@ -711,6 +732,7 @@ class DsBridgeService {
   }
 
   function reportCloudLinks() {
+    if (!featureState.cloudDetector) return;
     var links = extractCloudLinks();
     if (!links.length) return;
     try {

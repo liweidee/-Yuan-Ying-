@@ -33,6 +33,8 @@ class _WebHomeExtensionManagerPageState
   late final ManualSourceController _manual;
   List<Map<String, dynamic>> _sources = const [];
   bool _enabled = true;
+  bool _mediaSnifferEnabled = true;
+  bool _cloudDetectorEnabled = true;
   bool _loading = true;
 
   @override
@@ -57,6 +59,8 @@ class _WebHomeExtensionManagerPageState
       setState(() {
         _sources = WebHomeStore.userSources;
         _enabled = WebHomeStore.enabled;
+        _mediaSnifferEnabled = WebHomeStore.mediaSnifferEnabled;
+        _cloudDetectorEnabled = WebHomeStore.cloudDetectorEnabled;
         _loading = false;
       });
     } catch (e) {
@@ -114,6 +118,41 @@ class _WebHomeExtensionManagerPageState
                       await WebHomeStore.setEnabled(value);
                       setState(() => _enabled = value);
                     },
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Card(
+                  child: Column(
+                    children: [
+                      const ListTile(
+                        leading: Icon(Icons.extension_outlined),
+                        title: Text('系统能力'),
+                        subtitle: Text('由 Web Tab 原生提供，不受普通扩展总开关影响'),
+                      ),
+                      const Divider(height: 1),
+                      SwitchListTile(
+                        title: const Text('媒体嗅探'),
+                        subtitle: const Text('检测页面视频直链，并显示嗅探与播放入口'),
+                        value: _mediaSnifferEnabled,
+                        onChanged: (value) async {
+                          await WebHomeStore.setMediaSnifferEnabled(value);
+                          if (mounted) {
+                            setState(() => _mediaSnifferEnabled = value);
+                          }
+                        },
+                      ),
+                      SwitchListTile(
+                        title: const Text('网盘链接检测'),
+                        subtitle: const Text('检测页面网盘链接，推送仍使用现有 push_agent 源'),
+                        value: _cloudDetectorEnabled,
+                        onChanged: (value) async {
+                          await WebHomeStore.setCloudDetectorEnabled(value);
+                          if (mounted) {
+                            setState(() => _cloudDetectorEnabled = value);
+                          }
+                        },
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 8),

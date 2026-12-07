@@ -15,6 +15,8 @@ class DsEnv {
   final Map<String, dynamic>? theme;
   final String chromeMode;
   final bool systemBarsHidden;
+  final bool mediaSnifferEnabled;
+  final bool cloudDetectorEnabled;
 
   DsEnv({
     required this.version,
@@ -27,6 +29,8 @@ class DsEnv {
     this.theme,
     this.chromeMode = 'normal',
     this.systemBarsHidden = false,
+    this.mediaSnifferEnabled = true,
+    this.cloudDetectorEnabled = true,
   });
 
   static String get _platformStr {
@@ -44,6 +48,8 @@ class DsEnv {
     String gwAuth = '',
     String chromeMode = 'normal',
     bool systemBarsHidden = false,
+    bool mediaSnifferEnabled = true,
+    bool cloudDetectorEnabled = true,
   }) {
     Map<String, dynamic> safe = {'top': 0, 'bottom': 0, 'left': 0, 'right': 0};
     Map<String, dynamic>? theme;
@@ -78,6 +84,8 @@ class DsEnv {
       theme: theme,
       chromeMode: chromeMode,
       systemBarsHidden: systemBarsHidden,
+      mediaSnifferEnabled: mediaSnifferEnabled,
+      cloudDetectorEnabled: cloudDetectorEnabled,
     );
   }
 
@@ -91,6 +99,8 @@ class DsEnv {
     'safeInsets': safeInsets,
     'chromeMode': chromeMode,
     'systemBarsHidden': systemBarsHidden,
+    'mediaSnifferEnabled': mediaSnifferEnabled,
+    'cloudDetectorEnabled': cloudDetectorEnabled,
     if (theme != null) 'theme': theme,
   };
 

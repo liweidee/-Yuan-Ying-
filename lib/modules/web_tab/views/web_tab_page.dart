@@ -66,6 +66,8 @@ class _WebTabPageState extends State<WebTabPage>
 
   /// 嗅探到的媒体资源列表（多视频，去重）
   final _sniffedVideos = <Map<String, dynamic>>[].obs;
+  final _mediaSnifferEnabled = true.obs;
+  final _cloudDetectorEnabled = true.obs;
 
   WebHomeRuntimeEntry? _entry;
   String? _entryForId;
@@ -106,6 +108,7 @@ class _WebTabPageState extends State<WebTabPage>
 
     _setupFullscreenSync();
     WebHomeStore.revision.addListener(_onWebHomeChanged);
+    WebHomeStore.capabilitiesRevision.addListener(_onCapabilitiesChanged);
     _sourceListWorker = ever(_mgr.all, (_) {
       if (!mounted || _currentId == null) return;
       _scheduleEntryResolve();
@@ -114,6 +117,8 @@ class _WebTabPageState extends State<WebTabPage>
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted) return;
       try {
+        await WebHomeStore.ensureOpen();
+        _syncCapabilityValues();
         await _mgr.refresh();
       } catch (_) {}
       if (!mounted) return;
@@ -149,6 +154,40 @@ class _WebTabPageState extends State<WebTabPage>
   void _onWebHomeChanged() {
     if (!mounted || _currentId == null) return;
     _scheduleEntryResolve();
+  }
+
+  void _onCapabilitiesChanged() {
+    if (!mounted) return;
+    _syncCapabilityValues();
+  }
+
+  void _syncCapabilityValues() {
+    final mediaEnabled = WebHomeStore.mediaSnifferEnabled;
+    final cloudEnabled = WebHomeStore.cloudDetectorEnabled;
+    if (_mediaSnifferEnabled.value == mediaEnabled &&
+        _cloudDetectorEnabled.value == cloudEnabled) {
+      return;
+    }
+    _mediaSnifferEnabled.value = mediaEnabled;
+    _cloudDetectorEnabled.value = cloudEnabled;
+    if (!mediaEnabled) _sniffedVideos.clear();
+    if (!cloudEnabled) _cloudLinks.clear();
+    unawaited(_emitCapabilityFlags());
+  }
+
+  Future<void> _emitCapabilityFlags() async {
+    final web = _web;
+    if (web == null) return;
+    try {
+      await web.evaluateJavascript(
+        source:
+            'window.__dsSetFeatures && window.__dsSetFeatures('
+            '{mediaSniffer:${_mediaSnifferEnabled.value},'
+            'cloudDetector:${_cloudDetectorEnabled.value}});',
+      );
+    } catch (e) {
+      debugPrint('[WebTab] 更新系统能力状态失败: $e');
+    }
   }
 
   /// 所有平台记录应用全屏状态；移动端同步切换系统栏。
@@ -353,6 +392,7 @@ class _WebTabPageState extends State<WebTabPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     WebHomeStore.revision.removeListener(_onWebHomeChanged);
+    WebHomeStore.capabilitiesRevision.removeListener(_onCapabilitiesChanged);
     _idleInjectionTimer?.cancel();
     _idleInjectionTimer = null;
     exitAppFullscreen(FullscreenOwner.webTab);
@@ -524,6 +564,7 @@ class _WebTabPageState extends State<WebTabPage>
     String title,
     Map<String, String> headers,
   ) {
+    if (!_mediaSnifferEnabled.value) return;
     if (url.isEmpty) return;
     if (!_isMediaUrl(url)) return;
 
@@ -552,6 +593,7 @@ class _WebTabPageState extends State<WebTabPage>
   }
 
   void _onCloudLinks(List<Map<String, dynamic>> links) {
+    if (!_cloudDetectorEnabled.value) return;
     if (links.isEmpty) return;
     final existing = _cloudLinks.map((e) => e['url']?.toString() ?? '').toSet();
     for (final l in links) {
@@ -600,6 +642,7 @@ class _WebTabPageState extends State<WebTabPage>
 
   /// 参考 web_sniffer_page 的弹窗样式
   void _showSniffedVideosSheet() {
+    if (!_mediaSnifferEnabled.value) return;
     if (_sniffedVideos.isEmpty) return;
 
     showModalBottomSheet(
@@ -721,6 +764,7 @@ class _WebTabPageState extends State<WebTabPage>
   }
 
   void _showCloudLinksSheet() {
+    if (!_cloudDetectorEnabled.value) return;
     if (_cloudLinks.isEmpty) return;
     showModalBottomSheet(
       context: context,
@@ -1250,8 +1294,9 @@ class _WebTabPageState extends State<WebTabPage>
       key: ValueKey('tab_${cur.id}'),
       child: Obx(() {
         final full = _isFullscreen.value;
-        final hasCloud = _cloudLinks.isNotEmpty;
-        final hasSniffed = _sniffedVideos.isNotEmpty;
+        final hasCloud = _cloudDetectorEnabled.value && _cloudLinks.isNotEmpty;
+        final hasSniffed =
+            _mediaSnifferEnabled.value && _sniffedVideos.isNotEmpty;
         final showTopBar = shouldShowWebTabTopBar(fullscreen: full);
         final showFab = full || hasCloud || hasSniffed;
 
@@ -1495,6 +1540,8 @@ class _WebTabPageState extends State<WebTabPage>
             gwAuth: backend.auth,
             chromeMode: _effectiveViewportChromeMode,
             systemBarsHidden: _isFullscreen.value,
+            mediaSnifferEnabled: _mediaSnifferEnabled.value,
+            cloudDetectorEnabled: _cloudDetectorEnabled.value,
           );
           final startCode = [
             DsBridgeService.buildSkeleton(env),
@@ -1551,6 +1598,7 @@ class _WebTabPageState extends State<WebTabPage>
           await _runEndCode(c, entry, generation);
           _scheduleIdleCode(c, entry, generation);
           await _applyWebContentBottomInset(_desiredWebContentBottomInset ?? 0);
+          await _emitCapabilityFlags();
           _emitViewport();
         },
         onProgressChanged: (c, p) {
