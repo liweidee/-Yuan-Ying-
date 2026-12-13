@@ -16,14 +16,11 @@ class HikerController extends GetxController {
   final rules = <HikerRule>[].obs;
   final loading = false.obs;
   final error = ''.obs;
-  final selectedTitle = RxnString();
   final selectedGroup = RxnString();
-  final selectedType = RxnString();
 
   @override
   void onInit() {
     super.onInit();
-    selectedTitle.value = store.lastUsedTitle;
     load();
   }
 
@@ -31,9 +28,9 @@ class HikerController extends GetxController {
     loading.value = true;
     try {
       rules.assignAll(store.allRules);
-      if (selectedTitle.value == null ||
-          !rules.any((rule) => rule.title == selectedTitle.value)) {
-        selectedTitle.value = rules.isEmpty ? null : rules.first.title;
+      final selected = selectedGroup.value;
+      if (selected != null && !store.groups.contains(selected)) {
+        selectedGroup.value = null;
       }
       error.value = '';
     } catch (value) {
@@ -43,17 +40,9 @@ class HikerController extends GetxController {
     }
   }
 
-  Future<void> select(String title) async {
-    selectedTitle.value = title;
-    await store.setLastUsedTitle(title);
-  }
-
   Future<bool> rename(String oldTitle, String newTitle) async {
     final renamed = await store.renameRule(oldTitle, newTitle);
     if (renamed) {
-      if (selectedTitle.value == oldTitle) {
-        selectedTitle.value = newTitle.trim();
-      }
       await load();
     }
     return renamed;
@@ -69,18 +58,75 @@ class HikerController extends GetxController {
   }
 
   Future<void> delete(String title) async {
-    await store.deleteRule(title);
+    await store.deleteRules([title]);
     await load();
+  }
+
+  Future<void> deleteMany(Iterable<String> titles) async {
+    await store.deleteRules(titles);
+    await load();
+  }
+
+  Future<void> moveManyToTop(Iterable<String> titles) async {
+    await store.moveRulesToTop(titles);
+    await load();
+  }
+
+  Future<void> moveManyToBottom(Iterable<String> titles) async {
+    await store.moveRulesToBottom(titles);
+    await load();
+  }
+
+  Future<void> reorderVisible(Iterable<String> titles) async {
+    await store.reorderRules(titles);
+    await load();
+  }
+
+  Future<void> clearData(Iterable<String> titles) async {
+    await store.clearRuleData(titles);
+  }
+
+  Future<void> moveManyToGroup(
+    Iterable<String> titles,
+    String group,
+  ) async {
+    await store.setRulesGroup(titles, group);
+    await load();
+  }
+
+  Future<void> moveToGroupAndFollow(String title, String group) async {
+    final sourceGroup = selectedGroup.value;
+    await moveToGroup(title, group);
+    _followMovedGroup(sourceGroup, group);
+  }
+
+  Future<void> moveManyToGroupAndFollow(
+    Iterable<String> titles,
+    String group,
+  ) async {
+    final sourceGroup = selectedGroup.value;
+    await moveManyToGroup(titles, group);
+    _followMovedGroup(sourceGroup, group);
+  }
+
+  void _followMovedGroup(String? sourceGroup, String targetGroup) {
+    final normalizedTarget = HikerRuleStore.normalizeGroupName(targetGroup);
+    if (normalizedTarget.isNotEmpty) {
+      setGroup(normalizedTarget);
+      return;
+    }
+    if (sourceGroup != null &&
+        !store.allRules.any((candidate) => candidate.group == sourceGroup)) {
+      setGroup(null);
+    }
   }
 
   List<HikerRule> filteredRules(String query) {
     final normalized = query.trim().toLowerCase();
     final group = selectedGroup.value;
-    final type = selectedType.value;
     return rules
         .where((rule) {
           if (group != null && rule.group != group) return false;
-          if (type != null && _typeBucket(rule.type) != type) return false;
           if (normalized.isEmpty) return true;
           return rule.title.toLowerCase().contains(normalized) ||
               rule.author.toLowerCase().contains(normalized) ||
@@ -89,9 +135,15 @@ class HikerController extends GetxController {
         .toList(growable: false);
   }
 
-  void setGroup(String? group) => selectedGroup.value = group;
-
-  void setType(String? type) => selectedType.value = type;
+  void setGroup(String? group) {
+    final normalized = group == null
+        ? null
+        : HikerRuleStore.normalizeGroupName(group);
+    selectedGroup.value =
+        normalized != null && store.groups.contains(normalized)
+        ? normalized
+        : null;
+  }
 
   Future<HikerImportResult> importClipboard() async {
     final data = await Clipboard.getData(Clipboard.kTextPlain);
@@ -115,7 +167,10 @@ class HikerController extends GetxController {
       text,
       conflictPolicy: conflictPolicy,
     );
-    if (result.success) await load();
+    if (result.success) {
+      await load();
+      followGroupOf(result.rules.isEmpty ? null : result.rules.first);
+    }
     return result;
   }
 
@@ -128,7 +183,10 @@ class HikerController extends GetxController {
       entries,
       conflictPolicy: conflictPolicy,
     );
-    if (result.success) await load();
+    if (result.success) {
+      await load();
+      followGroupOf(result.rules.isEmpty ? null : result.rules.first);
+    }
     return result;
   }
 
@@ -137,32 +195,20 @@ class HikerController extends GetxController {
     HikerImportConflictPolicy conflictPolicy =
         HikerImportConflictPolicy.overwrite,
   }) async {
-    final result = await importService.importUrl(
+    final result = await importService.importExternalSource(
       url,
       conflictPolicy: conflictPolicy,
     );
-    if (result.success) await load();
+    if (result.success) {
+      await load();
+      followGroupOf(result.rules.isEmpty ? null : result.rules.first);
+    }
     return result;
   }
 
-  static String _typeBucket(String type) {
-    switch (type.toLowerCase()) {
-      case 'video':
-        return '视频';
-      case 'music':
-      case 'audio':
-        return '音乐';
-      case 'read':
-      case 'news':
-        return '小说';
-      case 'cartoon':
-        return '漫画';
-      case 'live':
-        return '直播';
-      case 'tool':
-        return '工具';
-      default:
-        return '其他';
-    }
+  void followGroupOf(HikerRule? rule) {
+    if (rule == null) return;
+    final group = HikerRuleStore.normalizeGroupName(rule.group);
+    setGroup(group.isEmpty ? null : group);
   }
 }

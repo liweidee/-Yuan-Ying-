@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/utils/storage.dart';
 import 'package:yuanying/core/constants/app_constants.dart';
+import 'package:yuanying/t4/models/play_url.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
@@ -15,6 +16,18 @@ import 'package:yuanying/common/widgets/image_viewer/hero.dart';
 
 const int kGroupSize = 50;
 
+class _DirectMusicTrack {
+  const _DirectMusicTrack({
+    required this.title,
+    required this.url,
+    required this.headers,
+  });
+
+  final String title;
+  final String url;
+  final Map<String, String> headers;
+}
+
 class MusicDetailPage extends StatefulWidget {
   const MusicDetailPage({super.key});
 
@@ -26,6 +39,9 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
   late String _vodId;
   late String _pwd;
   Map<String, dynamic>? _site;
+  List<_DirectMusicTrack> _directTracks = const [];
+  String _directTitle = '';
+  String _directPic = '';
 
   // ===== 历史恢复参数 =====
   int? _resumeEpisodeIndex;
@@ -34,8 +50,8 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
   bool _loading = true;
   String? _error;
   VideoDetail? _detail;
-  String _playSourceName = '';    // 播放源名称（线路名称）
-  String _currentSiteName = '';   // 当前爬虫源名称（首页显示的源名）
+  String _playSourceName = ''; // 播放源名称（线路名称）
+  String _currentSiteName = ''; // 当前爬虫源名称（首页显示的源名）
 
   late final MusicPlayerController _controller;
 
@@ -51,6 +67,13 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
     _vodId = args?['vodId'] ?? '';
     _pwd = args?['pwd'] ?? 'tinydust';
     _site = args?['site'] as Map<String, dynamic>?;
+    _directTitle = args?['directTitle']?.toString() ?? '';
+    _directPic = args?['directPic']?.toString() ?? '';
+    _directTracks = _parseDirectTracks(args);
+    if (_directTracks.isNotEmpty) {
+      _vodId = _vodId.isEmpty ? 'hiker:${_directTracks.first.url}' : _vodId;
+      _pwd = '';
+    }
 
     // ===== 解析历史恢复参数（仅集数，无进度） =====
     _resumeEpisodeIndex = args?['resumeEpisodeIndex'] is int
@@ -70,7 +93,12 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
     // ===== 重置跳过片头片尾（新详情页生命周期） =====
     _controller.skipStartDuration.value = 0;
     _controller.skipEndDuration.value = 0;
-  
+
+    if (_directTracks.isNotEmpty) {
+      await _loadDirectDetail();
+      return;
+    }
+
     try {
       // 获取当前站点名称（爬虫源）
       final sourceManager = Get.find<SourceManager>();
@@ -78,7 +106,8 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
       _currentSiteName = currentSite?['name']?.toString() ?? '未知源';
       _controller.setPlaybackSite(_site ?? currentSite);
 
-      if (_controller.currentVodId == _vodId && _controller.playlist.isNotEmpty) {
+      if (_controller.currentVodId == _vodId &&
+          _controller.playlist.isNotEmpty) {
         final api = _site != null
             ? sourceManager.createIndependentService(_site!)
             : sourceManager.currentApiService;
@@ -98,14 +127,13 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
           _loadFavoriteStatus();
 
           if (_resumeEpisodeIndex != null ||
-              (_resumeEpisodeName != null &&
-                  _resumeEpisodeName!.isNotEmpty)) {
+              (_resumeEpisodeName != null && _resumeEpisodeName!.isNotEmpty)) {
             final episodes = _controller.playlist;
             var targetIndex = _resumeEpisodeIndex ?? -1;
-            if (_resumeEpisodeName != null &&
-                _resumeEpisodeName!.isNotEmpty) {
-              final namedIndex =
-                  episodes.indexWhere((e) => e.name == _resumeEpisodeName);
+            if (_resumeEpisodeName != null && _resumeEpisodeName!.isNotEmpty) {
+              final namedIndex = episodes.indexWhere(
+                (e) => e.name == _resumeEpisodeName,
+              );
               if (namedIndex >= 0) targetIndex = namedIndex;
             }
             if (targetIndex >= 0 && targetIndex < episodes.length) {
@@ -183,6 +211,71 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
     }
   }
 
+  Future<void> _loadDirectDetail() async {
+    try {
+      final title = _directTitle.trim().isEmpty
+          ? _directTracks.first.title
+          : _directTitle.trim();
+      final episodes = [
+        for (final track in _directTracks)
+          Episode(
+            name: track.title.isEmpty ? title : track.title,
+            url: track.url,
+          ),
+      ];
+      final detail = VideoDetail(
+        vodId: _vodId,
+        vodName: title,
+        vodPic: _directPic,
+        vodContent: '',
+        vodActor: '',
+        vodYear: '',
+        vodDirector: '',
+        vodRemarks: '',
+        typeName: '小程序音乐',
+        playSources: [PlaySource(name: '小程序', episodes: episodes)],
+      );
+      const directSite = <String, dynamic>{
+        'name': '小程序',
+        'api': '',
+        'key': 'hiker',
+        'type': 'hiker',
+      };
+      _controller
+        ..setPlaybackSite(directSite)
+        ..setPlaylist(
+          episodes,
+          initialIndex: 0,
+          vodId: _vodId,
+          sourceName: '小程序',
+          channel: 't4',
+          playbackSite: directSite,
+          urlFetcher: (episode) async => _directPlayUrl(episode.url),
+        );
+      if (!mounted) return;
+      setState(() {
+        _detail = detail;
+        _playSourceName = '小程序';
+        _currentSiteName = '小程序';
+        _loading = false;
+        _error = null;
+      });
+      _controller.updateSongInfo(
+        cover: _directPic,
+        author: '',
+        album: title,
+      );
+      _loadFavoriteStatus();
+      await _playSong(0);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = '加载失败：$error';
+        _loading = false;
+      });
+    }
+  }
+
   void _onPlayCompleted() {
     final index = _controller.currentIndex.value;
     if (index < _controller.playlist.length) {
@@ -197,16 +290,20 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
     // 在开始网络请求前切换渠道，避免请求期间短暂按洛雪逻辑收藏。
     _controller.setChannel('t4');
 
-    final api = _site != null
-        ? Get.find<SourceManager>().createIndependentService(_site!)
-        : Get.find<SourceManager>().currentApiService;
-
     try {
-      final playUrl = await api.getPlayUrl(
-        playParams: episodes[index].url,
-        flag: _playSourceName,
-        pwd: _pwd,
-      );
+      final PlayUrl? playUrl;
+      if (_directTracks.isNotEmpty) {
+        playUrl = _directPlayUrl(episodes[index].url);
+      } else {
+        final api = _site != null
+            ? Get.find<SourceManager>().createIndependentService(_site!)
+            : Get.find<SourceManager>().currentApiService;
+        playUrl = await api.getPlayUrl(
+          playParams: episodes[index].url,
+          flag: _playSourceName,
+          pwd: _pwd,
+        );
+      }
 
       if (playUrl == null) {
         ToastUtils.show('获取播放地址失败');
@@ -217,6 +314,55 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
     } catch (e) {
       ToastUtils.show('播放失败: $e');
     }
+  }
+
+  PlayUrl _directPlayUrl(String url) {
+    Map<String, String>? headers;
+    for (final track in _directTracks) {
+      if (track.url == url) {
+        headers = track.headers;
+        break;
+      }
+    }
+    return PlayUrl(
+      parse: 0,
+      qualities: [PlayQuality(label: '默认', url: url)],
+      headers: headers,
+    );
+  }
+
+  static List<_DirectMusicTrack> _parseDirectTracks(Map? args) {
+    if (args == null) return const [];
+    final rawPlaylist = args['directPlaylist'];
+    if (rawPlaylist is List) {
+      return [
+        for (final value in rawPlaylist)
+          if (value is Map)
+            if (value['url']?.toString().trim().isNotEmpty == true)
+              _DirectMusicTrack(
+                title: value['title']?.toString().trim() ?? '',
+                url: value['url'].toString().trim(),
+                headers: _stringHeaders(value['headers']),
+              ),
+      ];
+    }
+    final directUrl = args['directPlayUrl']?.toString().trim() ?? '';
+    if (directUrl.isEmpty) return const [];
+    return [
+      _DirectMusicTrack(
+        title: args['directTitle']?.toString().trim() ?? '',
+        url: directUrl,
+        headers: _stringHeaders(args['directHeaders']),
+      ),
+    ];
+  }
+
+  static Map<String, String> _stringHeaders(Object? value) {
+    if (value is! Map) return const {};
+    return {
+      for (final entry in value.entries)
+        if (entry.value != null) entry.key.toString(): entry.value.toString(),
+    };
   }
 
   // ===== 获取可见索引（倒序 + 分组） =====
@@ -295,7 +441,11 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
   }
 
   // ===== 简介详情底部弹窗（完全复用小说详情页） =====
-  void _showIntroDetailPanel(BuildContext context, String title, String content) {
+  void _showIntroDetailPanel(
+    BuildContext context,
+    String title,
+    String content,
+  ) {
     final colorScheme = Theme.of(context).colorScheme;
     showModalBottomSheet(
       context: context,
@@ -310,12 +460,17 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
             return Container(
               decoration: BoxDecoration(
                 color: colorScheme.surface,
-                borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(16),
+                ),
               ),
               child: Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                     child: Row(
                       children: [
                         Expanded(
@@ -380,7 +535,8 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
             final episodeUrl = sameDetail
                 ? _controller.currentEpisode?.url ?? ''
                 : '';
-            final isFav = episodeUrl.isNotEmpty &&
+            final isFav =
+                episodeUrl.isNotEmpty &&
                 GStorage.isAudioFavorite(
                   vodId: _vodId,
                   apiUrl: apiUrl,
@@ -400,26 +556,26 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _buildError(colorScheme)
-              : Stack(
+          ? _buildError(colorScheme)
+          : Stack(
+              children: [
+                Column(
                   children: [
-                    Column(
-                      children: [
-                        _buildHeader(colorScheme),
-                        _buildListHeader(colorScheme),
-                        Expanded(
-                          child: _buildPlaylist(colorScheme),
-                        ),
-                      ],
-                    ),
-                    Positioned(
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      child: const MusicPlayerView(cancelMargin: true),
+                    _buildHeader(colorScheme),
+                    _buildListHeader(colorScheme),
+                    Expanded(
+                      child: _buildPlaylist(colorScheme),
                     ),
                   ],
                 ),
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: const MusicPlayerView(cancelMargin: true),
+                ),
+              ],
+            ),
     );
   }
 
@@ -428,7 +584,8 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
     if (_detail == null) return const SizedBox.shrink();
 
     final detail = _detail!;
-    final hasContent = detail.vodContent != null && detail.vodContent!.isNotEmpty;
+    final hasContent =
+        detail.vodContent != null && detail.vodContent!.isNotEmpty;
 
     return Padding(
       padding: const EdgeInsets.all(16),
@@ -502,7 +659,11 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
                 const SizedBox(height: 4),
                 if (hasContent)
                   GestureDetector(
-                    onTap: () => _showIntroDetailPanel(context, '简介', detail.vodContent!),
+                    onTap: () => _showIntroDetailPanel(
+                      context,
+                      '简介',
+                      detail.vodContent!,
+                    ),
                     child: Text(
                       detail.vodContent!,
                       maxLines: 2,
@@ -516,7 +677,10 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
                   ),
                 const SizedBox(height: 4),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: colorScheme.primaryContainer,
                     borderRadius: BorderRadius.circular(10),
@@ -589,13 +753,17 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               _CatalogIconButton(
-                icon: _desc ? Icons.vertical_align_top : Icons.vertical_align_bottom,
+                icon: _desc
+                    ? Icons.vertical_align_top
+                    : Icons.vertical_align_bottom,
                 tooltip: _desc ? '正序' : '倒序',
                 isActive: _desc,
                 onTap: () => setState(() => _desc = !_desc),
               ),
               _CatalogIconButton(
-                icon: _isGrid ? Icons.grid_view_rounded : Icons.view_list_rounded,
+                icon: _isGrid
+                    ? Icons.grid_view_rounded
+                    : Icons.view_list_rounded,
                 tooltip: _isGrid ? '网格' : '列表',
                 isActive: _isGrid,
                 onTap: () {
@@ -652,7 +820,9 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
                 decoration: BoxDecoration(
                   color: isCurrent
                       ? colorScheme.primaryContainer
-                      : colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+                      : colorScheme.surfaceContainerHighest.withValues(
+                          alpha: 0.5,
+                        ),
                   borderRadius: BorderRadius.circular(8),
                   border: isCurrent
                       ? Border.all(color: colorScheme.primary, width: 1.5)
@@ -664,7 +834,9 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
-                    color: isCurrent ? colorScheme.primary : colorScheme.onSurface,
+                    color: isCurrent
+                        ? colorScheme.primary
+                        : colorScheme.onSurface,
                     fontWeight: isCurrent ? FontWeight.w600 : FontWeight.normal,
                   ),
                 ),
@@ -810,13 +982,17 @@ class _CatalogIconButton extends StatelessWidget {
           padding: const EdgeInsets.all(6),
           margin: const EdgeInsets.only(right: 4),
           decoration: BoxDecoration(
-            color: isActive ? colorScheme.primary.withValues(alpha: 0.12) : Colors.transparent,
+            color: isActive
+                ? colorScheme.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(
             icon,
             size: 20,
-            color: isActive ? colorScheme.primary : colorScheme.onSurface.withValues(alpha: 0.6),
+            color: isActive
+                ? colorScheme.primary
+                : colorScheme.onSurface.withValues(alpha: 0.6),
           ),
         ),
       ),
@@ -855,16 +1031,18 @@ class _CatalogGroupButton extends StatelessWidget {
       final start = g * kGroupSize + 1;
       final end = ((g + 1) * kGroupSize).clamp(0, total);
       final isSel = selectedGroup == g;
-      items.add(PopupMenuItem<int?>(
-        value: g,
-        child: Text(
-          '$start-$end',
-          style: TextStyle(
-            fontSize: 13,
-            color: isSel ? colorScheme.primary : null,
+      items.add(
+        PopupMenuItem<int?>(
+          value: g,
+          child: Text(
+            '$start-$end',
+            style: TextStyle(
+              fontSize: 13,
+              color: isSel ? colorScheme.primary : null,
+            ),
           ),
         ),
-      ));
+      );
     }
     return items;
   }
@@ -877,10 +1055,14 @@ class _CatalogGroupButton extends StatelessWidget {
       child: InkWell(
         onTap: () async {
           final RenderBox button = context.findRenderObject() as RenderBox;
-          final RenderBox overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+          final RenderBox overlay =
+              Overlay.of(context).context.findRenderObject() as RenderBox;
           final Rect rect = Rect.fromPoints(
             button.localToGlobal(Offset.zero, ancestor: overlay),
-            button.localToGlobal(button.size.bottomRight(Offset.zero), ancestor: overlay),
+            button.localToGlobal(
+              button.size.bottomRight(Offset.zero),
+              ancestor: overlay,
+            ),
           );
           final result = await showMenu<int?>(
             context: context,
@@ -894,13 +1076,17 @@ class _CatalogGroupButton extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
-            color: selectedGroup != null ? colorScheme.primary.withValues(alpha: 0.12) : Colors.transparent,
+            color: selectedGroup != null
+                ? colorScheme.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(
             Icons.segment_rounded,
             size: 20,
-            color: selectedGroup != null ? colorScheme.primary : colorScheme.onSurface.withValues(alpha: 0.6),
+            color: selectedGroup != null
+                ? colorScheme.primary
+                : colorScheme.onSurface.withValues(alpha: 0.6),
           ),
         ),
       ),

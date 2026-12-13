@@ -153,6 +153,9 @@ pili_release.json
 # Local-only tests
 /test/
 
+# Local Hiker diagnostics and screenshot artifacts
+/hiker-screenshots/
+
 # Vendored plugin tests are local maintenance aids, not YuanYing CI tests.
 /third_party/flutter_inappwebview_windows/test/
 /third_party/flutter_inappwebview_windows/example/test/

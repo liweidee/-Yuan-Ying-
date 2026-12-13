@@ -16,7 +16,7 @@ import 'package:yuanying/http/init.dart';
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
 import 'package:yuanying/modules/web_tab/models/webhome_extension.dart';
-import 'package:yuanying/modules/web_tab/services/web_media_link_utils.dart';
+import 'package:yuanying/services/media/web_media_link_utils.dart';
 import 'package:yuanying/modules/web_tab/services/web_tab_ds_store.dart';
 import 'package:yuanying/services/search_filter_service.dart';
 import 'package:yuanying/services/webhome/webhome_store.dart';

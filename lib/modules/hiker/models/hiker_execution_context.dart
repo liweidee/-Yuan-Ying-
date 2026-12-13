@@ -32,6 +32,9 @@ class HikerExecutionContext {
     this.input = '',
     this.callbackKey = '',
     this.fromHistory = false,
+    this.currentItems = const [],
+    this.scriptOverride,
+    this.includePreRule = false,
   });
 
   final HikerRule rule;
@@ -52,6 +55,44 @@ class HikerExecutionContext {
   final String input;
   final String callbackKey;
   final bool fromHistory;
+  final List<Map<String, dynamic>> currentItems;
+  final String? scriptOverride;
+  final bool includePreRule;
+
+  HikerExecutionContext copyWith({
+    HikerExecutionType? type,
+    String? url,
+    Map<String, dynamic>? params,
+    String? input,
+    String? callbackKey,
+    List<Map<String, dynamic>>? currentItems,
+    String? scriptOverride,
+    bool? includePreRule,
+  }) {
+    return HikerExecutionContext(
+      rule: rule,
+      type: type ?? this.type,
+      page: page,
+      url: url ?? this.url,
+      pageNumber: pageNumber,
+      keyword: keyword,
+      className: className,
+      classUrl: classUrl,
+      areaName: areaName,
+      areaUrl: areaUrl,
+      yearName: yearName,
+      yearUrl: yearUrl,
+      sortName: sortName,
+      sortUrl: sortUrl,
+      params: params ?? this.params,
+      input: input ?? this.input,
+      callbackKey: callbackKey ?? this.callbackKey,
+      fromHistory: fromHistory,
+      currentItems: currentItems ?? this.currentItems,
+      scriptOverride: scriptOverride ?? this.scriptOverride,
+      includePreRule: includePreRule ?? this.includePreRule,
+    );
+  }
 
   String get typeName {
     switch (type) {

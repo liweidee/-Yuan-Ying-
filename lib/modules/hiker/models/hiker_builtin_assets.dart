@@ -13,8 +13,8 @@ class HikerBuiltinAsset {
 abstract final class HikerBuiltinAssets {
   static const hikerUrl = HikerBuiltinAsset(
     assetPath: 'assets/hiker/Hikerurl.compat.js',
-    bytes: 18366,
-    sha256: 'ea2455308ec248560e4fbdf597b515099b551812d85ab25d881c3741c8e9d531',
+    bytes: 22326,
+    sha256: 'c4cdf75ced5eb0d13c2be423c7c01493acdf85dfee2a07d1de5ed7a110e2febb',
   );
 
   static const plugin = HikerBuiltinAsset(

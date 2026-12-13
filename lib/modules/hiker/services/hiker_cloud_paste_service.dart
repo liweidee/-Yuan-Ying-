@@ -37,6 +37,8 @@ class HikerCloudPasteService {
 
   final Dio _dio;
 
+  static const defaultProviderName = '云剪贴板6';
+
   static final RegExp _cloudTokenPattern = RegExp(
     r'(?:云(?:2|5|6|7|9|10)oooole/[^\s]+|'
     r'https?://(?:netcut\.cn|pasteme\.tyrantg\.com|cmd\.im|'
@@ -48,8 +50,8 @@ class HikerCloudPasteService {
   );
 
   static const providers = <HikerCloudPasteProvider>[
-    HikerCloudPasteProvider(name: '云剪贴板2', kind: HikerCloudPasteKind.netCut),
     HikerCloudPasteProvider(name: '云剪贴板6', kind: HikerCloudPasteKind.bailan),
+    HikerCloudPasteProvider(name: '云剪贴板2', kind: HikerCloudPasteKind.netCut),
     HikerCloudPasteProvider(name: '云剪贴板5', kind: HikerCloudPasteKind.cmd),
   ];
 
@@ -94,7 +96,7 @@ class HikerCloudPasteService {
 
   Future<String> sharePaste(
     String content, {
-    String provider = '云剪贴板2',
+    String provider = defaultProviderName,
   }) async {
     if (content.trim().isEmpty) return 'error:分享内容不能为空';
     final selected = providers

@@ -12,6 +12,28 @@ String detectWebMediaType(String url) {
   return 'video';
 }
 
+bool isWebMediaUrl(String url) {
+  final lower = url.toLowerCase();
+  if (lower.startsWith('blob:') ||
+      lower.startsWith('data:') ||
+      lower.startsWith('javascript:')) {
+    return false;
+  }
+  return RegExp(
+        r'\.(m3u8|mpd|mp4|flv|m4v|mkv|mov|webm|ts|mp3|m4a|aac|flac|wav|ogg)(\?|#|$)',
+      ).hasMatch(lower) ||
+      lower.contains('videoplayback') ||
+      lower.contains('mime=video%2f') ||
+      lower.contains('/video/stream') ||
+      lower.contains('/audio/stream');
+}
+
+bool isAudioWebMediaUrl(String url) {
+  final lower = url.toLowerCase();
+  return RegExp(r'\.(mp3|m4a|aac|flac|wav|ogg)(\?|#|$)').hasMatch(lower) ||
+      lower.contains('/audio/');
+}
+
 int webMediaTypePriority(String type) {
   return switch (type) {
     'm3u8' => 100,
@@ -58,7 +80,7 @@ List<Map<String, dynamic>> prioritizeSniffedMedia(
 /// 同名请求头大小写不敏感，后者覆盖前者；空值和含控制字符的值会被丢弃。
 /// 这里只负责清洗，不记录或输出请求头，避免 Cookie、Authorization 泄露。
 Map<String, String> normalizeWebRequestHeaders(Object? raw) {
-  if (raw is! Map || raw.isEmpty) return const {};
+  if (raw is! Map || raw.isEmpty) return <String, String>{};
 
   final result = <String, String>{};
   for (final entry in raw.entries) {

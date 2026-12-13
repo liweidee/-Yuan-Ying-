@@ -8,6 +8,7 @@ import 'package:get/get.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/download/services/cache_service.dart';
@@ -406,11 +407,11 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
             ],
           ),
           body: ListView(
-            padding: const EdgeInsets.fromLTRB(
+            padding: EdgeInsets.fromLTRB(
               Style.safeSpace,
               Style.safeSpace,
               Style.safeSpace,
-              100,
+              MainBottomBarInsets.contentPadding(context),
             ),
             children: [
               if (_error != null) ...[

@@ -10,6 +10,8 @@ import 'package:yuanying/modules/plugin_center/models/installed_plugin.dart';
 import 'package:yuanying/modules/plugin_center/services/install_manager.dart';
 import 'package:yuanying/utils/business_exception.dart';
 
+enum QjsPluginState { ready, notInstalled, disabled }
+
 /// qjs_ultra 插件运行时解析。
 ///
 /// QJS 由插件中心提供、在宿主进程内通过 Dart FFI 加载：
@@ -33,6 +35,18 @@ class QjsPlatformHelper {
   static List<String> get _pluginIds =>
       Platform.isWindows ? const [_windowsPluginId] : _androidPluginIds;
 
+  static QjsPluginState get pluginState {
+    if (!isSupported || _installedPlugin() != null) {
+      return QjsPluginState.ready;
+    }
+    final installed = _pluginIds
+        .map(InstallManager.instance.findInstalled)
+        .whereType<InstalledPlugin>();
+    return installed.isEmpty
+        ? QjsPluginState.notInstalled
+        : QjsPluginState.disabled;
+  }
+
   static InstalledPlugin? _installedPlugin() {
     for (final id in _pluginIds) {
       final plugin = InstallManager.instance.findInstalled(id);
@@ -45,17 +59,14 @@ class QjsPlatformHelper {
   static String? checkPluginUsable() {
     if (!isSupported) return null;
 
-    final plugin = _installedPlugin();
-    if (plugin != null) return null;
-
-    final installed = _pluginIds
-        .map(InstallManager.instance.findInstalled)
-        .whereType<InstalledPlugin>()
-        .toList();
-    if (installed.isEmpty) {
-      return '未安装 QJS 爬虫引擎插件，请前往「插件中心 → 市场」安装后重试。';
+    switch (pluginState) {
+      case QjsPluginState.ready:
+        return null;
+      case QjsPluginState.notInstalled:
+        return '未安装 QJS 爬虫引擎插件，请前往「插件中心 → 市场」安装后重试。';
+      case QjsPluginState.disabled:
+        return 'QJS 爬虫引擎插件已关闭，请前往「插件中心 → 插件」开启后重试。';
     }
-    return 'QJS 爬虫引擎插件已关闭，请前往「插件中心 → 插件」开启后重试。';
   }
 
   /// 动态解析当前启用插件中的 QJS 动态库绝对路径。

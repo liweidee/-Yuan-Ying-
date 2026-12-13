@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:hive_ce/hive.dart';
 import 'package:yuanying/core/constants/hiker_storage_keys.dart';
+import 'package:yuanying/modules/hiker/models/hiker_rule_draft.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_paths.dart';
 
@@ -19,6 +20,15 @@ class HikerRuleWriteResult {
   final HikerRule rule;
   final HikerRuleWriteAction action;
   final String? previousTitle;
+}
+
+class HikerRuleTitleConflict implements Exception {
+  const HikerRuleTitleConflict(this.title);
+
+  final String title;
+
+  @override
+  String toString() => '小程序名称已存在：$title';
 }
 
 class HikerRuleStore {
@@ -49,7 +59,7 @@ class HikerRuleStore {
       return Hive.openBox<dynamic>(name);
     }
 
-    return HikerRuleStore._(
+    final store = HikerRuleStore._(
       paths: paths,
       rulesBox: await openBox(HikerStorageKeys.rulesBox),
       groupsBox: await openBox(HikerStorageKeys.groupsBox),
@@ -59,6 +69,8 @@ class HikerRuleStore {
       subscriptionsBox: await openBox(HikerStorageKeys.subscriptionsBox),
       settingsBox: await openBox(HikerStorageKeys.settingsBox),
     );
+    await store._repairLegacyGroupData();
+    return store;
   }
 
   List<HikerRule> get allRules {
@@ -86,10 +98,32 @@ class HikerRuleStore {
     return raw.map((value) => value.toString()).toList(growable: false);
   }
 
+  List<String> get groupOrder {
+    final raw = settingsBox.get(HikerStorageKeys.groupOrderKey);
+    if (raw is! List) return const [];
+    final values = <String>[];
+    for (final value in raw) {
+      final group = _normalizeGroup(value.toString());
+      if (group.isNotEmpty && !values.contains(group)) values.add(group);
+    }
+    return values;
+  }
+
   String? get lastUsedTitle {
     final value = settingsBox.get(HikerStorageKeys.lastUsedTitleKey);
     final title = value?.toString() ?? '';
     return title.isEmpty ? null : title;
+  }
+
+  String get developerName =>
+      settingsBox.get(HikerStorageKeys.developerNameKey)?.toString() ?? '';
+
+  Future<void> setDeveloperName(String value) {
+    final name = value.trim();
+    if (name.isEmpty) {
+      return settingsBox.delete(HikerStorageKeys.developerNameKey);
+    }
+    return settingsBox.put(HikerStorageKeys.developerNameKey, name);
   }
 
   HikerRule? rule(String title) {
@@ -103,7 +137,11 @@ class HikerRuleStore {
   }) async {
     final results = <HikerRuleWriteResult>[];
     for (final source in rules) {
-      final originalTitle = source.title;
+      final normalizedGroup = _normalizeGroup(source.group);
+      final normalizedSource = normalizedGroup == source.group
+          ? source
+          : HikerRule(raw: {...source.raw, 'group': normalizedGroup});
+      final originalTitle = normalizedSource.title;
       final existing = rule(originalTitle);
       if (existing != null) {
         switch (conflictPolicy) {
@@ -119,11 +157,15 @@ class HikerRuleStore {
             final saved = HikerRule(
               raw: {
                 ...existing.raw,
-                ...source.raw,
+                ...normalizedSource.raw,
                 'title': originalTitle,
               },
             );
             await rulesBox.put(originalTitle, saved.toJson());
+            if (normalizedGroup.isNotEmpty) {
+              await _appendGroupOrder(normalizedGroup);
+            }
+            await _removeEmptyGroups({_normalizeGroup(existing.group)});
             results.add(
               HikerRuleWriteResult(
                 rule: saved,
@@ -135,10 +177,13 @@ class HikerRuleStore {
           case HikerImportConflictPolicy.keepBoth:
             final title = _uniqueTitle(originalTitle);
             final saved = HikerRule(
-              raw: {...source.raw, 'title': title},
+              raw: {...normalizedSource.raw, 'title': title},
             );
             await rulesBox.put(title, saved.toJson());
             await _appendOrder(title);
+            if (normalizedGroup.isNotEmpty) {
+              await _appendGroupOrder(normalizedGroup);
+            }
             results.add(
               HikerRuleWriteResult(
                 rule: saved,
@@ -150,11 +195,12 @@ class HikerRuleStore {
         }
       }
 
-      await rulesBox.put(originalTitle, source.toJson());
+      await rulesBox.put(originalTitle, normalizedSource.toJson());
       await _appendOrder(originalTitle);
+      if (normalizedGroup.isNotEmpty) await _appendGroupOrder(normalizedGroup);
       results.add(
         HikerRuleWriteResult(
-          rule: source,
+          rule: normalizedSource,
           action: HikerRuleWriteAction.imported,
         ),
       );
@@ -165,11 +211,101 @@ class HikerRuleStore {
   Future<void> setLastUsedTitle(String title) =>
       settingsBox.put(HikerStorageKeys.lastUsedTitleKey, title);
 
+  /// 编辑页的统一保存入口。
+  ///
+  /// 保留旧规则未知字段；标题变化时同步迁移排序、收藏、历史、最近使用及
+  /// rules/data/data2/libs 目录。任何一步失败都会尽量恢复到调用前状态。
+  Future<HikerRule> saveDraft(
+    HikerRuleDraft draft, {
+    bool preserveGroupAndIcon = false,
+  }) async {
+    final validation = HikerRuleValidator.validate(draft);
+    if (!validation.valid) throw ArgumentError(validation.firstMessage);
+
+    final oldTitle = draft.originalTitle;
+    final oldRule = oldTitle == null ? null : rule(oldTitle);
+    final nextTitle = draft.title.trim();
+    if (nextTitle != oldTitle && rulesBox.containsKey(nextTitle)) {
+      throw HikerRuleTitleConflict(nextTitle);
+    }
+
+    final oldOrder = [...ruleOrder];
+    final oldGroupOrder = [...groupOrder];
+    final oldLastUsed = lastUsedTitle;
+    final wasFavorite = oldTitle != null && isFavorite(oldTitle);
+    final oldHistory = oldTitle == null ? null : historyBox.get(oldTitle);
+    final oldRaw = oldRule?.raw;
+    var renamed = false;
+    try {
+      if (oldTitle != null && nextTitle != oldTitle) {
+        final success = await renameRule(oldTitle, nextTitle);
+        if (!success) throw HikerRuleTitleConflict(nextTitle);
+        renamed = true;
+      }
+
+      final mergedRaw = <String, dynamic>{
+        ...?oldRaw,
+        ...draft.raw,
+        if (preserveGroupAndIcon && oldRaw != null) ...{
+          'group': oldRaw['group'],
+          'icon': oldRaw['icon'],
+        },
+        'title': nextTitle,
+      };
+      final mergedGroup = _normalizeGroup(
+        mergedRaw['group']?.toString() ?? '',
+      );
+      mergedRaw['group'] = mergedGroup;
+      final saved = HikerRule(raw: mergedRaw);
+      await rulesBox.put(nextTitle, saved.toJson());
+      if (oldRule == null && !ruleOrder.contains(nextTitle)) {
+        await _appendOrder(nextTitle);
+      }
+      if (mergedGroup.isNotEmpty) await _appendGroupOrder(mergedGroup);
+      await _removeEmptyGroups({_normalizeGroup(oldRule?.group ?? '')});
+      return saved;
+    } catch (_) {
+      try {
+        if (renamed && rulesBox.containsKey(nextTitle)) {
+          await renameRule(nextTitle, oldTitle!);
+        }
+        if (oldTitle != null && oldRaw != null) {
+          await rulesBox.put(oldTitle, oldRaw);
+        } else if (oldRule == null) {
+          await rulesBox.delete(nextTitle);
+        }
+        await settingsBox.put(HikerStorageKeys.ruleOrderKey, oldOrder);
+        await settingsBox.put(
+          HikerStorageKeys.groupOrderKey,
+          oldGroupOrder,
+        );
+        if (oldLastUsed != null) {
+          await setLastUsedTitle(oldLastUsed);
+        } else {
+          await settingsBox.delete(HikerStorageKeys.lastUsedTitleKey);
+        }
+        if (oldTitle != null) {
+          await setFavorite(oldTitle, wasFavorite);
+          if (oldHistory != null) {
+            await historyBox.put(oldTitle, oldHistory);
+          }
+        }
+      } catch (_) {
+        // Best-effort rollback; the original exception remains the useful one.
+      }
+      rethrow;
+    }
+  }
+
   Future<void> deleteRule(String title) async {
+    final previous = rule(title);
     await rulesBox.delete(title);
     await historyBox.delete(title);
     final order = ruleOrder.where((value) => value != title).toList();
     await settingsBox.put(HikerStorageKeys.ruleOrderKey, order);
+    if (previous != null) {
+      await _removeEmptyGroups({previous.group});
+    }
   }
 
   Future<bool> renameRule(String oldTitle, String newTitle) async {
@@ -208,20 +344,171 @@ class HikerRuleStore {
   Future<void> setRuleGroup(String title, String group) async {
     final current = rule(title);
     if (current == null) return;
+    final previousGroup = _normalizeGroup(current.group);
+    final normalized = _normalizeGroup(group);
     await rulesBox.put(
       title,
-      HikerRule(raw: {...current.raw, 'group': group}).toJson(),
+      HikerRule(raw: {...current.raw, 'group': normalized}).toJson(),
     );
-    if (group.trim().isNotEmpty) await groupsBox.put(group, true);
+    if (normalized.isNotEmpty) await _appendGroupOrder(normalized);
+    if (previousGroup.isNotEmpty && previousGroup != normalized) {
+      await _removeEmptyGroups({previousGroup});
+    }
+  }
+
+  Future<void> setRulesGroup(Iterable<String> titles, String group) async {
+    final normalized = _normalizeGroup(group);
+    final affected = <String>{};
+    for (final title in titles.toSet()) {
+      final current = rule(title);
+      if (current == null) continue;
+      final previous = _normalizeGroup(current.group);
+      if (previous.isNotEmpty && previous != normalized) {
+        affected.add(previous);
+      }
+      await rulesBox.put(
+        title,
+        HikerRule(raw: {...current.raw, 'group': normalized}).toJson(),
+      );
+    }
+    if (normalized.isNotEmpty) await _appendGroupOrder(normalized);
+    await _removeEmptyGroups(affected);
   }
 
   List<String> get groups {
-    final values = <String>{
-      for (final key in groupsBox.keys) key.toString(),
+    final values = _occupiedGroups();
+    final order = groupOrder;
+    final ordered = <String>[];
+    for (final group in order) {
+      if (values.remove(group)) ordered.add(group);
+    }
+    final remaining = values.toList()..sort();
+    return ordered..addAll(remaining);
+  }
+
+  /// Groups are derived from rules. Keeping this safe no-op prevents legacy
+  /// callers from creating an empty group.
+  Future<bool> addGroup(String value) async => groups.contains(
+    _normalizeGroup(value),
+  );
+
+  Future<void> setGroupOrder(Iterable<String> values) async {
+    final available = _occupiedGroups();
+    final ordered = <String>[];
+    for (final value in values) {
+      final group = _normalizeGroup(value);
+      if (group.isNotEmpty && available.remove(group)) ordered.add(group);
+    }
+    ordered.addAll(available.toList()..sort());
+    await settingsBox.put(HikerStorageKeys.groupOrderKey, ordered);
+  }
+
+  Future<bool> renameGroup(String oldName, String newName) async {
+    final oldGroup = _normalizeGroup(oldName);
+    final nextGroup = _normalizeGroup(newName);
+    if (oldGroup.isEmpty || nextGroup.isEmpty || oldGroup == nextGroup) {
+      return false;
+    }
+    final affected = allRules
+        .where((rule) => _normalizeGroup(rule.group) == oldGroup)
+        .toList(growable: false);
+    if (affected.isEmpty) return false;
+    for (final rule in affected) {
+      await rulesBox.put(
+        rule.title,
+        HikerRule(raw: {...rule.raw, 'group': nextGroup}).toJson(),
+      );
+    }
+    await _deleteGroupKeys({oldGroup});
+    await _appendGroupOrder(nextGroup);
+    await _removeEmptyGroups({oldGroup});
+    return true;
+  }
+
+  Future<void> deleteGroup(String value) async {
+    final group = _normalizeGroup(value);
+    if (group.isEmpty) return;
+    final affected = allRules
+        .where((rule) => _normalizeGroup(rule.group) == group)
+        .toList(growable: false);
+    for (final rule in affected) {
+      await rulesBox.put(
+        rule.title,
+        HikerRule(raw: {...rule.raw, 'group': ''}).toJson(),
+      );
+    }
+    await _deleteGroupKeys({group});
+    await setGroupOrder(groupOrder.where((entry) => entry != group));
+  }
+
+  Future<void> reorderRules(Iterable<String> orderedSubset) async {
+    final titles = allRules.map((rule) => rule.title).toList();
+    final requested = <String>[];
+    final seen = <String>{};
+    for (final title in orderedSubset) {
+      if (titles.contains(title) && seen.add(title)) requested.add(title);
+    }
+    if (requested.isEmpty) return;
+    final requestedSet = requested.toSet();
+    final slots = <int>[
+      for (var index = 0; index < titles.length; index++)
+        if (requestedSet.contains(titles[index])) index,
+    ];
+    if (slots.length != requested.length) return;
+    for (var index = 0; index < slots.length; index++) {
+      titles[slots[index]] = requested[index];
+    }
+    await settingsBox.put(HikerStorageKeys.ruleOrderKey, titles);
+  }
+
+  Future<void> moveRulesToTop(Iterable<String> ruleTitles) async {
+    await _moveRulesWithinGroups(ruleTitles, toBottom: false);
+  }
+
+  Future<void> moveRulesToBottom(Iterable<String> ruleTitles) async {
+    await _moveRulesWithinGroups(ruleTitles, toBottom: true);
+  }
+
+  Future<void> deleteRules(
+    Iterable<String> ruleTitles, {
+    bool deleteDependencies = true,
+  }) async {
+    final titles = ruleTitles.toSet();
+    final affectedGroups = <String>{
       for (final rule in allRules)
-        if (rule.group.trim().isNotEmpty) rule.group,
-    }.toList();
-    return values..sort();
+        if (titles.contains(rule.title)) _normalizeGroup(rule.group),
+    };
+    for (final title in titles) {
+      await rulesBox.delete(title);
+      await historyBox.delete(title);
+      await favoritesBox.delete(title);
+      await ticketsBox.delete(title);
+      await subscriptionsBox.delete(title);
+      if (deleteDependencies) {
+        _deleteDirectory(paths.libsFor(title));
+        _deleteDirectory(paths.dataFor(title));
+        _deleteDirectory(paths.data2For(title));
+        _deleteDirectory(paths.rulePackageFor(title));
+      }
+    }
+    final order = ruleOrder
+        .where((title) => !titles.contains(title))
+        .toList(growable: false);
+    await settingsBox.put(HikerStorageKeys.ruleOrderKey, order);
+    if (titles.contains(lastUsedTitle)) {
+      await settingsBox.delete(HikerStorageKeys.lastUsedTitleKey);
+    }
+    await _removeEmptyGroups(affectedGroups);
+  }
+
+  Future<void> clearRuleData(Iterable<String> ruleTitles) async {
+    for (final title in ruleTitles.toSet()) {
+      await historyBox.delete(title);
+      await ticketsBox.delete(title);
+      await subscriptionsBox.delete(title);
+      _deleteDirectory(paths.dataFor(title));
+      _deleteDirectory(paths.data2For(title));
+    }
   }
 
   Future<void> setFavorite(String title, bool favorite) async {
@@ -245,6 +532,128 @@ class HikerRuleStore {
     await settingsBox.put(HikerStorageKeys.ruleOrderKey, order);
   }
 
+  Future<void> _moveRulesWithinGroups(
+    Iterable<String> ruleTitles, {
+    required bool toBottom,
+  }) async {
+    final selected = ruleTitles.toSet();
+    if (selected.isEmpty) return;
+    final groups = <String>[];
+    for (final rule in allRules) {
+      if (selected.contains(rule.title) && !groups.contains(rule.group)) {
+        groups.add(rule.group);
+      }
+    }
+    for (final group in groups) {
+      final current = allRules;
+      final selectedInGroup = current
+          .where((rule) => rule.group == group && selected.contains(rule.title))
+          .map((rule) => rule.title)
+          .toList(growable: false);
+      if (selectedInGroup.isEmpty) continue;
+      final selectedInGroupSet = selectedInGroup.toSet();
+      final sameGroup = current
+          .where(
+            (rule) =>
+                rule.group == group && !selectedInGroupSet.contains(rule.title),
+          )
+          .map((rule) => rule.title)
+          .toList(growable: false);
+      final allTitles = current.map((rule) => rule.title).toList();
+      final originalStart = allTitles.indexWhere(
+        selectedInGroupSet.contains,
+      );
+      final remaining = allTitles
+          .where((title) => !selectedInGroupSet.contains(title))
+          .toList();
+      final insertAt = sameGroup.isEmpty
+          ? originalStart
+          : toBottom
+          ? remaining.indexOf(sameGroup.last) + 1
+          : remaining.indexOf(sameGroup.first);
+      remaining.insertAll(
+        insertAt.clamp(0, remaining.length),
+        selectedInGroup,
+      );
+      await settingsBox.put(HikerStorageKeys.ruleOrderKey, remaining);
+    }
+  }
+
+  Future<void> _appendGroupOrder(String group) async {
+    final order = [...groupOrder];
+    if (order.contains(group)) return;
+    order.add(group);
+    await settingsBox.put(HikerStorageKeys.groupOrderKey, order);
+  }
+
+  static String _normalizeGroup(String value) {
+    final normalized = value
+        .trim()
+        .replaceFirst(RegExp(r'^(?:类型|分组)\s*[：:]\s*'), '')
+        .trim();
+    return const {'全部', '全部分组'}.contains(normalized) ? '' : normalized;
+  }
+
+  static String normalizeGroupName(String value) => _normalizeGroup(value);
+
+  Set<String> _occupiedGroups() => {
+    for (final rule in allRules)
+      if (_normalizeGroup(rule.group).isNotEmpty) _normalizeGroup(rule.group),
+  };
+
+  Future<void> _deleteGroupKeys(Set<String> groups) async {
+    if (groups.isEmpty) return;
+    final keys = [
+      for (final key in groupsBox.keys)
+        if (groups.contains(_normalizeGroup(key.toString()))) key,
+    ];
+    for (final key in keys) {
+      await groupsBox.delete(key);
+    }
+  }
+
+  Future<void> _removeEmptyGroups(Iterable<String> candidates) async {
+    final affected = {
+      for (final value in candidates)
+        if (_normalizeGroup(value).isNotEmpty) _normalizeGroup(value),
+    };
+    if (affected.isEmpty) return;
+    final occupied = _occupiedGroups();
+    final empty = affected.where((group) => !occupied.contains(group)).toSet();
+    if (empty.isEmpty) return;
+    await _deleteGroupKeys(empty);
+    final order = groupOrder.where((group) => !empty.contains(group)).toList();
+    await settingsBox.put(HikerStorageKeys.groupOrderKey, order);
+  }
+
+  Future<void> _repairLegacyGroupData() async {
+    for (final rule in allRules.toList(growable: false)) {
+      final group = _normalizeGroup(rule.group);
+      if (group == rule.group) continue;
+      await rulesBox.put(
+        rule.title,
+        HikerRule(raw: {...rule.raw, 'group': group}).toJson(),
+      );
+    }
+
+    final occupied = {
+      for (final rule in allRules) _normalizeGroup(rule.group),
+    };
+    // groupsBox is legacy metadata. Rule.group is the only source of truth.
+    await groupsBox.clear();
+
+    final seen = <String>{};
+    final order = <String>[];
+    for (final value in groupOrder) {
+      final group = _normalizeGroup(value);
+      if (group.isEmpty || !occupied.contains(group) || !seen.add(group)) {
+        continue;
+      }
+      order.add(group);
+    }
+    await settingsBox.put(HikerStorageKeys.groupOrderKey, order);
+  }
+
   String _uniqueTitle(String title) {
     var index = 2;
     var candidate = '$title ($index)';
@@ -259,5 +668,9 @@ class HikerRuleStore {
     if (!source.existsSync() || target.existsSync()) return;
     target.parent.createSync(recursive: true);
     source.renameSync(target.path);
+  }
+
+  static void _deleteDirectory(Directory directory) {
+    if (directory.existsSync()) directory.deleteSync(recursive: true);
   }
 }

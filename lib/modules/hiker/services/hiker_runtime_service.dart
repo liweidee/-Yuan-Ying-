@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -6,26 +7,84 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:qjs_ultra/qjs_ultra.dart';
+import 'package:yuanying/core/constants/hiker_storage_keys.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_context.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_result.dart';
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
 import 'package:yuanying/modules/hiker/services/hiker_host_bridge.dart';
+import 'package:yuanying/modules/hiker/services/hiker_proxy_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_script_builder.dart';
-import 'package:yuanying/t4/services/qjs_catvod_runtime_js.dart';
+import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
+import 'package:yuanying/t4/services/qjs_hiker_runtime_js.dart';
 import 'package:yuanying/utils/qjs_platform_helper.dart';
 
 class HikerRuntimeService {
   HikerRuntimeService(
     this.store, {
     this.libraryPathOverride,
-  });
+    this.selectFileOverride,
+  }) {
+    final grants = store.settingsBox.get(
+      HikerStorageKeys.externalFileGrantsKey,
+    );
+    if (grants is List) {
+      _approvedExternalPaths.addAll(
+        grants
+            .map((value) => value.toString())
+            .where(
+              (value) => value.trim().isNotEmpty,
+            ),
+      );
+    }
+  }
 
   final HikerRuleStore store;
   final String? libraryPathOverride;
+  final Future<String?> Function(String fileType, int pattern)?
+  selectFileOverride;
 
+  final Set<String> _approvedExternalPaths = <String>{};
   String? _hikerUrlSource;
   String? _pluginSource;
+  String? _javaShimSource;
+  String? _cryptoJsSource;
+  final Map<String, Map<String, List<_HikerListener>>> _listeners = {};
+  final Map<String, _HikerTask> _tasks = {};
+
+  void clearListeners(String callbackKey) {
+    _listeners.remove(callbackKey);
+    final prefix = '$callbackKey\u0000';
+    for (final entry in _tasks.entries.toList()) {
+      if (entry.key.startsWith(prefix)) {
+        entry.value.timer.cancel();
+        _tasks.remove(entry.key);
+      }
+    }
+  }
+
+  Future<List<HikerExecutionResult>> emitListeners(
+    String callbackKey,
+    String event, {
+    String input = '',
+  }) async {
+    final listeners = _listeners[callbackKey]?[event];
+    if (listeners == null || listeners.isEmpty) return const [];
+    final results = <HikerExecutionResult>[];
+    for (final listener in List<_HikerListener>.of(listeners)) {
+      results.add(
+        await execute(
+          listener.context.copyWith(
+            type: HikerExecutionType.eval,
+            input: input,
+            callbackKey: callbackKey,
+            scriptOverride: _listenerScript(listener.source, input),
+          ),
+        ),
+      );
+    }
+    return results;
+  }
 
   Future<HikerExecutionResult> execute(
     HikerExecutionContext context,
@@ -38,21 +97,69 @@ class HikerRuntimeService {
     final libraryPath = await _resolveLibraryPath();
     final sources = await _loadSources();
     final program = HikerScriptBuilder.build(context);
-    final bridge = await HikerHostBridge.open(store, context.rule.title);
+    final callbackKey = context.callbackKey.trim();
+    final bridge = await HikerHostBridge.open(
+      store,
+      context.rule.title,
+      onListener: callbackKey.isEmpty
+          ? null
+          : (event, source) {
+              _listeners
+                  .putIfAbsent(callbackKey, () => {})
+                  .putIfAbsent(event, () => [])
+                ..removeWhere(
+                  (listener) =>
+                      listener.source == source &&
+                      listener.context.url == context.url &&
+                      listener.context.page?.path == context.page?.path,
+                )
+                ..add(_HikerListener(context, source));
+            },
+      onRegisterTask: callbackKey.isEmpty
+          ? null
+          : (id, intervalMs, source) {
+              _registerTask(
+                callbackKey,
+                context,
+                id,
+                intervalMs,
+                source,
+              );
+            },
+      onUnregisterTask: callbackKey.isEmpty
+          ? null
+          : (id) => _unregisterTask(callbackKey, id),
+      onStartProxyServer: (source) => _startProxyServer(context, source),
+      onSelectFile: selectFileOverride,
+      approvedExternalPaths: _approvedExternalPaths,
+      hikerUrlSource: sources.$1,
+      lazyPluginSource: sources.$2,
+      cryptoJsSource: sources.$4,
+    );
     final hostPort = bridge.port;
     final hostToken = bridge.token;
     try {
-      final result = await Isolate.run(
-        () => _runScriptWorker({
-          'libraryPath': libraryPath,
-          'hostPort': hostPort,
-          'hostToken': hostToken,
-          'program': program.script,
-          'userLine': program.userLine,
-          'hikerUrl': sources.$1,
-          'plugin': sources.$2,
-        }),
-      );
+      if (program.usesResponseBody) {
+        final prefetchUrl = _prefetchUrl(program.resolvedUrl);
+        if (prefetchUrl != null) {
+          await bridge.prefetch(
+            prefetchUrl,
+            userAgent: HikerUrlCodec.hasHeader(prefetchUrl, 'User-Agent')
+                ? null
+                : HikerScriptBuilder.mobileUa,
+          );
+        }
+      }
+      final result = await _runHikerIsolate({
+        'libraryPath': libraryPath,
+        'hostPort': hostPort,
+        'hostToken': hostToken,
+        'program': program.script,
+        'userLine': program.userLine,
+        'hikerUrl': sources.$1,
+        'plugin': sources.$2,
+        'javaShim': sources.$3,
+      });
       final decoded = jsonDecode(result) as Map<String, dynamic>;
       final output = decoded['output'];
       if (output is! Map) {
@@ -74,7 +181,11 @@ class HikerRuntimeService {
         items: HikerItem.parseMany(rawData),
         pageTitle: output['pageTitle']?.toString() ?? '',
         pagePic: output['pagePic']?.toString() ?? '',
-        actionUrl: output['actionUrl']?.toString(),
+        actionUrl: output['actionUrl']?.toString().trim().isNotEmpty == true
+            ? output['actionUrl'].toString()
+            : bridge.actionUrl.trim().isEmpty
+            ? null
+            : bridge.actionUrl,
         error: outputError == null
             ? null
             : [
@@ -83,6 +194,8 @@ class HikerRuntimeService {
                 if (allWarnings.isNotEmpty) ...allWarnings,
               ].join('\n'),
         warnings: allWarnings,
+        resultSet: output['resultSet'] == true,
+        refreshRequested: output['refreshRequested'] == true,
       );
     } catch (error) {
       return HikerExecutionResult(
@@ -102,13 +215,99 @@ class HikerRuntimeService {
     return QjsPlatformHelper.requireLibraryPath();
   }
 
-  Future<(String, String)> _loadSources() async {
+  void _registerTask(
+    String callbackKey,
+    HikerExecutionContext context,
+    String id,
+    int intervalMs,
+    String source,
+  ) {
+    final key = '$callbackKey\u0000$id';
+    _tasks.remove(key)?.timer.cancel();
+    final duration = Duration(
+      milliseconds: intervalMs < 500 ? 500 : intervalMs,
+    );
+    late final _HikerTask task;
+    task = _HikerTask(
+      context,
+      source,
+      Timer.periodic(duration, (_) async {
+        if (task.running) return;
+        task.running = true;
+        try {
+          final result = await execute(
+            context.copyWith(
+              type: HikerExecutionType.eval,
+              input: id,
+              callbackKey: callbackKey,
+              scriptOverride: _listenerScript(source, id),
+            ),
+          );
+          if (result.error != null) _unregisterTask(callbackKey, id);
+        } catch (_) {
+          _unregisterTask(callbackKey, id);
+        } finally {
+          task.running = false;
+        }
+      }),
+    );
+    _tasks[key] = task;
+  }
+
+  void _unregisterTask(String callbackKey, String id) {
+    _tasks.remove('$callbackKey\u0000$id')?.timer.cancel();
+  }
+
+  Future<String> _startProxyServer(
+    HikerExecutionContext context,
+    String source,
+  ) {
+    if (source.trim().isEmpty) {
+      return HikerProxyService.instance.start();
+    }
+    return HikerProxyService.instance.start(
+      transform: (requestUri) async {
+        final result = await execute(
+          context.copyWith(
+            type: HikerExecutionType.eval,
+            url: requestUri.toString(),
+            params: Map<String, dynamic>.from(requestUri.queryParameters),
+            input: requestUri.path,
+            scriptOverride: source,
+          ),
+        );
+        final error = result.error;
+        if (error != null) throw StateError(error);
+        return result.rawResult;
+      },
+    );
+  }
+
+  Future<(String, String, String, String)> _loadSources() async {
     _hikerUrlSource ??= await rootBundle.loadString(
       'assets/hiker/Hikerurl.compat.js',
     );
     _pluginSource ??= await rootBundle.loadString('assets/hiker/plugin.js');
-    return (_hikerUrlSource!, _pluginSource!);
+    _javaShimSource ??=
+        '${await rootBundle.loadString(
+          'assets/hiker/java_shim.js',
+        )}\n${await rootBundle.loadString(
+          'assets/hiker/e4x_shim.js',
+        )}\n${await rootBundle.loadString('assets/hiker/web_compat.js')}';
+    _cryptoJsSource ??= await rootBundle.loadString(
+      'assets/hiker/cryptojs.compat.js',
+    );
+    return (
+      _hikerUrlSource!,
+      _pluginSource!,
+      _javaShimSource!,
+      _cryptoJsSource!,
+    );
   }
+}
+
+Future<String> _runHikerIsolate(Map<String, dynamic> payload) {
+  return Isolate.run(() => _runScriptWorker(payload));
 }
 
 Future<String> _runScriptWorker(Map<String, dynamic> payload) async {
@@ -166,10 +365,12 @@ Future<String> _runScriptWorker(Map<String, dynamic> payload) async {
     final userScript = programLines.skip(userLine - 1).join('\n');
     final hikerUrl = payload['hikerUrl'] as String;
     final plugin = payload['plugin'] as String;
+    final javaShim = payload['javaShim'] as String;
     final injectedLineCount =
         _lineCount(hikerUrl) +
         _lineCount(plugin) +
-        _lineCount(qjsCatVodHtmlParserJs);
+        _lineCount(javaShim) +
+        _lineCount(qjsHikerHtmlParserJs);
     final adjustedPrelude = prelude.replaceFirst(
       RegExp(r'const MY_PRE_LINE = \d+;'),
       'const MY_PRE_LINE = ${userLine - 1 + injectedLineCount};',
@@ -183,7 +384,9 @@ var __hikerOutput = {
   pageTitle: '',
   pagePic: '',
   actionUrl: '',
-  error: null
+  refreshRequested: false,
+  error: null,
+  reverseItems: false
 };
 function __hikerCallHost(name, args) {
   return __hikerHostBridge(name, args || []);
@@ -235,10 +438,13 @@ function __hikerItems(value) {
   if (Array.isArray(value)) return value;
   return value == null ? [] : [value];
 }
+function __hikerItemId(item) {
+  return String(item && item.extra && item.extra.id || '');
+}
 globalThis._findItem = function(url) {
   var data = __hikerResultData(false) || [];
   for (var i = 0; i < data.length; i++) {
-    if (String(data[i] && data[i].url || '') === String(url || '')) return data[i];
+    if (__hikerItemId(data[i]) === String(url || '')) return data[i];
   }
   return null;
 };
@@ -248,38 +454,48 @@ globalThis._findItemsByCls = function(cls) {
     return String(item && (item.col_type || item.type) || '') === String(cls || '');
   });
 };
+// 883 JSEngine.updateItem/addItemAfter/addItemBefore are void. Returning the
+// patched item would become the eval result and replace the whole page.
 globalThis.addItemAfter = function(url, value) {
   var data = __hikerResultData(true);
   var index = data.findIndex(function(item) {
-    return String(item && item.url || '') === String(url || '');
+    return __hikerItemId(item) === String(url || '');
   });
-  var at = index < 0 ? data.length : index + 1;
+  if (index < 0) return void 0;
+  var at = index + 1;
   data.splice.apply(data, [at, 0].concat(__hikerItems(value)));
-  return value;
+  return void 0;
 };
 globalThis.addItemBefore = function(url, value) {
   var data = __hikerResultData(true);
   var index = data.findIndex(function(item) {
-    return String(item && item.url || '') === String(url || '');
+    return __hikerItemId(item) === String(url || '');
   });
-  data.splice.apply(data, [index < 0 ? data.length : index, 0].concat(__hikerItems(value)));
-  return value;
+  if (index < 0) return void 0;
+  data.splice.apply(data, [index, 0].concat(__hikerItems(value)));
+  return void 0;
 };
 globalThis.updateItem = function(url, value) {
+  var patch = value;
+  var itemId = String(url == null ? '' : url);
+  if (value === void 0 && url && typeof url === 'object') {
+    patch = url;
+    itemId = __hikerItemId(patch);
+  }
   var data = __hikerResultData(true);
   for (var i = 0; i < data.length; i++) {
-    if (String(data[i] && data[i].url || '') === String(url || '')) {
-      data[i] = Object.assign({}, data[i], value || {});
-      return data[i];
+    if (__hikerItemId(data[i]) === itemId) {
+      data[i] = Object.assign({}, data[i], patch || {});
+      return void 0;
     }
   }
-  return null;
+  return void 0;
 };
 globalThis.deleteItem = function(url) {
   var data = __hikerResultData(false);
   if (!data) return;
   for (var i = data.length - 1; i >= 0; i--) {
-    if (String(data[i] && data[i].url || '') === String(url || '')) data.splice(i, 1);
+    if (__hikerItemId(data[i]) === String(url || '')) data.splice(i, 1);
   }
 };
 globalThis.deleteItemByCls = function(cls) {
@@ -294,6 +510,23 @@ globalThis.findItemsByCls = globalThis._findItemsByCls;
 globalThis.toast = function(value) {
   __hikerCallHost('toast', [String(value == null ? '' : value)]);
 };
+function __hikerBridgeFunction(name) {
+  return function() {
+    return __hikerCallHost(name, Array.prototype.slice.call(arguments));
+  };
+}
+globalThis.fy_bridge_app = {
+  open: __hikerBridgeFunction('open'),
+  openThirdApp: __hikerBridgeFunction('openThirdApp'),
+  toast: __hikerBridgeFunction('toast'),
+  log: __hikerBridgeFunction('log'),
+  copy: __hikerBridgeFunction('copy'),
+  newPage: __hikerBridgeFunction('newPage'),
+  playVideo: __hikerBridgeFunction('playVideo'),
+  setWebTitle: __hikerBridgeFunction('setWebTitle'),
+  call: __hikerBridgeFunction('call')
+};
+globalThis.fba = globalThis.fy_bridge_app;
 globalThis.log = function() {
   var text = Array.prototype.map.call(arguments, function(value) {
     return String(value);
@@ -301,13 +534,72 @@ globalThis.log = function() {
   __hikerCallHost('log', [text]);
 };
 globalThis.print = globalThis.log;
+globalThis.xlog = globalThis.xlog || globalThis.log;
+// Some published Hiker rules call a companion loader before using remote
+// modules. Resolve the documented SrcJu companion script on demand so its
+// top-level helpers are installed into the same evaluation scope.
+globalThis.downloadPlugins = globalThis.downloadPlugins || function(force) {
+  var loaded = globalThis.__hikerCompanionBootstrap || {};
+  var configValues = [];
+  try {
+    if (globalThis.config && typeof globalThis.config === 'object') {
+      Object.keys(globalThis.config).forEach(function(key) {
+        var value = String(globalThis.config[key] || '');
+        if (/^https?:\\/\\//i.test(value)) configValues.push(value);
+      });
+    }
+  } catch (_) {}
+  configValues.forEach(function(value) {
+    var match = value.match(/^(.*\\/)SrcJu\\.js(?:[?#].*)?/i);
+    if (!match) return;
+    var companion = match[1] + 'SrcJuMethod.js';
+    if (loaded[companion] || typeof globalThis.require !== 'function') return;
+    loaded[companion] = true;
+    try {
+      globalThis.require(companion);
+    } catch (error) {
+      loaded[companion] = false;
+      __hikerCallHost('log', [
+        'companion module failed: ' + companion + ' > ' + String(error)
+      ]);
+    }
+  });
+  globalThis.__hikerCompanionBootstrap = loaded;
+  if (force === true) {
+    __hikerCallHost('log', ['dependency companion refresh checked']);
+  }
+  return true;
+};
 function __hikerPageSource(url) {
   var target = String(url || '');
   if (target.indexOf('hiker://page/') !== 0) return null;
-  var path = target.substring('hiker://page/'.length).split('?')[0].split('#')[0];
+  var withoutPrefix = target.substring('hiker://page/'.length);
+  var hashIndex = withoutPrefix.indexOf('#');
+  if (hashIndex >= 0) withoutPrefix = withoutPrefix.substring(0, hashIndex);
+  var queryIndex = withoutPrefix.indexOf('?');
+  var path = queryIndex >= 0
+    ? withoutPrefix.substring(0, queryIndex)
+    : withoutPrefix;
+  var query = queryIndex >= 0 ? withoutPrefix.substring(queryIndex + 1) : '';
+  if (query) {
+    var ruleParam = '';
+    query.split('&').forEach(function(pair) {
+      var parts = pair.split('=');
+      if (parts[0] === 'rule') {
+        try {
+          ruleParam = decodeURIComponent(parts.slice(1).join('='));
+        } catch (_) {
+          ruleParam = parts.slice(1).join('=');
+        }
+      }
+    });
+    if (ruleParam && ruleParam !== String(MY_RULE && MY_RULE.title || '')) {
+      return null;
+    }
+  }
   if (path === 'fileSelection') {
     return JSON.stringify({
-      rule: "js:\$.exports={fileSelection:function(configs){configs=configs||{};var pattern=Number(configs.pattern||0);if(pattern===1){toast('源影桌面端暂不支持目录选择');return 'hiker://empty';}try{var selected=__hikerCallHost('selectFile',[String(configs.fileType||''),pattern]);if(!selected){toast('已取消选择');return 'hiker://empty';}globalThis.PATH=String(selected);input=String(selected);var result='';var callback=String(configs.callback||'');if(callback){var fn=eval('('+callback+')');result=fn();}if(typeof result==='string'&&result){__hikerOutput.actionUrl=result;}return result||'hiker://empty';}catch(e){toast('文件选择失败：'+String(e));return 'hiker://empty';}}};"
+      rule: "js:\$.exports={fileSelection:function(configs){configs=configs||{};var pattern=Number(configs.pattern||0);try{var selected=__hikerCallHost('selectFile',[String(configs.fileType||''),pattern]);if(!selected){toast('已取消选择');return 'hiker://empty';}globalThis.PATH=String(selected);input=String(selected);var result='';var callback=String(configs.callback||'');if(callback){var fn=eval('('+callback+')');result=fn();}if(typeof result==='string'&&result){__hikerOutput.actionUrl=result;}return result||'hiker://empty';}catch(e){toast('文件选择失败：'+String(e));return 'hiker://empty';}}};"
     });
   }
   try {
@@ -316,7 +608,10 @@ function __hikerPageSource(url) {
     if (Array.isArray(pages)) {
       for (var i = 0; i < pages.length; i++) {
         if (String(pages[i].path || '') === path) {
-          return JSON.stringify({rule: String(pages[i].rule || '')});
+          var rule = String(pages[i].rule || '');
+          if (rule.toLowerCase().indexOf('js:') === 0) rule = rule.substring(3);
+          rule = __hikerCallHost('prepareEvalRule', [rule]);
+          return JSON.stringify({rule: rule});
         }
       }
     }
@@ -391,8 +686,23 @@ globalThis.setPagePicUrl = function(value) {
   __hikerOutput.pagePic = value == null ? '' : String(value);
 };
 globalThis.getParam = function(key, fallback, url) {
+  var raw = String(url || MY_URL || '');
+  var queryAt = raw.indexOf('?');
+  if (queryAt >= 0) {
+    var query = String(raw.substring(queryAt + 1).split('#')[0] || '');
+    var pairs = query.split('&');
+    for (var i = 0; i < pairs.length; i++) {
+      var pair = pairs[i];
+      var eq = pair.indexOf('=');
+      var name = eq < 0 ? pair : pair.substring(0, eq);
+      var value = eq < 0 ? '' : pair.substring(eq + 1);
+      try { name = decodeURIComponent(name); } catch (_) {}
+      try { value = decodeURIComponent(value); } catch (_) {}
+      if (name === String(key)) return value;
+    }
+  }
   try {
-    var target = new URL(url || MY_URL || '');
+    var target = new URL(raw);
     return target.searchParams.has(String(key))
       ? target.searchParams.get(String(key))
       : fallback;
@@ -420,16 +730,218 @@ globalThis.buildUrl = function(base, params) {
   });
   return target.href;
 };
+function __hikerUtf8Bytes(value) {
+  var text = String(value == null ? '' : value);
+  var bytes = [];
+  for (var i = 0; i < text.length; i++) {
+    var code = text.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      var next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        code = 0x10000 + ((code - 0xd800) << 10) + (next - 0xdc00);
+        i++;
+      }
+    }
+    if (code <= 0x7f) {
+      bytes.push(code);
+    } else if (code <= 0x7ff) {
+      bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+    } else if (code <= 0xffff) {
+      bytes.push(
+        0xe0 | (code >> 12),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f)
+      );
+    } else {
+      bytes.push(
+        0xf0 | (code >> 18),
+        0x80 | ((code >> 12) & 0x3f),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f)
+      );
+    }
+  }
+  return bytes;
+}
+function __hikerUtf8Binary(value) {
+  var bytes = __hikerUtf8Bytes(value);
+  var output = '';
+  for (var i = 0; i < bytes.length; i++) {
+    output += String.fromCharCode(bytes[i]);
+  }
+  return output;
+}
+function __hikerBinaryUtf8(value) {
+  var input = String(value == null ? '' : value);
+  var output = '';
+  for (var i = 0; i < input.length;) {
+    var first = input.charCodeAt(i++);
+    if (first < 0x80) {
+      output += String.fromCharCode(first);
+      continue;
+    }
+    var count = first >= 0xf0 ? 3 : first >= 0xe0 ? 2 : 1;
+    var code = first & (count === 3 ? 0x07 : count === 2 ? 0x0f : 0x1f);
+    for (var j = 0; j < count && i < input.length; j++) {
+      code = (code << 6) | (input.charCodeAt(i++) & 0x3f);
+    }
+    if (code <= 0xffff) {
+      output += String.fromCharCode(code);
+    } else {
+      code -= 0x10000;
+      output += String.fromCharCode(
+        0xd800 + (code >> 10),
+        0xdc00 + (code & 0x3ff)
+      );
+    }
+  }
+  return output;
+}
+if (typeof globalThis.btoa !== 'function') {
+  globalThis.btoa = function(value) {
+    var input = String(value == null ? '' : value);
+    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var output = '';
+    for (var i = 0; i < input.length; i += 3) {
+      var a = input.charCodeAt(i);
+      var b = i + 1 < input.length ? input.charCodeAt(i + 1) : 0;
+      var c = i + 2 < input.length ? input.charCodeAt(i + 2) : 0;
+      if (a > 255 || b > 255 || c > 255) {
+        throw new TypeError('btoa input contains non-byte characters');
+      }
+      output += chars.charAt(a >> 2);
+      output += chars.charAt(((a & 3) << 4) | (b >> 4));
+      output += i + 1 < input.length
+        ? chars.charAt(((b & 15) << 2) | (c >> 6))
+        : '=';
+      output += i + 2 < input.length ? chars.charAt(c & 63) : '=';
+    }
+    return output;
+  };
+}
+if (typeof globalThis.atob !== 'function') {
+  globalThis.atob = function(value) {
+    var input = String(value == null ? '' : value)
+      .replace(/\\s+/g, '')
+      .replace(/-/g, '+')
+      .replace(/_/g, '/')
+      .split('=')[0];
+    var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    var output = '';
+    var bits = 0;
+    var buffer = 0;
+    for (var i = 0; i < input.length; i++) {
+      var code = chars.indexOf(input.charAt(i));
+      if (code < 0) throw new TypeError('Invalid base64 input');
+      buffer = (buffer << 6) | code;
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        output += String.fromCharCode((buffer >> bits) & 255);
+      }
+    }
+    return output;
+  };
+}
+function __hikerMd5(value) {
+  var bytes = __hikerUtf8Bytes(value);
+  var bitLength = bytes.length * 8;
+  bytes.push(0x80);
+  while (bytes.length % 64 !== 56) bytes.push(0);
+  var low = bitLength >>> 0;
+  var high = Math.floor(bitLength / 0x100000000) >>> 0;
+  for (var lengthIndex = 0; lengthIndex < 4; lengthIndex++) {
+    bytes.push((low >>> (lengthIndex * 8)) & 255);
+  }
+  for (var highIndex = 0; highIndex < 4; highIndex++) {
+    bytes.push((high >>> (highIndex * 8)) & 255);
+  }
+  var shifts = [
+    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21
+  ];
+  var constants = [];
+  for (var constantIndex = 0; constantIndex < 64; constantIndex++) {
+    constants.push(
+      Math.floor(Math.abs(Math.sin(constantIndex + 1)) * 0x100000000) >>> 0
+    );
+  }
+  function rotate(valueToRotate, amount) {
+    return ((valueToRotate << amount) |
+      (valueToRotate >>> (32 - amount))) >>> 0;
+  }
+  var a0 = 0x67452301;
+  var b0 = 0xefcdab89;
+  var c0 = 0x98badcfe;
+  var d0 = 0x10325476;
+  for (var offset = 0; offset < bytes.length; offset += 64) {
+    var words = [];
+    for (var wordIndex = 0; wordIndex < 16; wordIndex++) {
+      var wordOffset = offset + wordIndex * 4;
+      words.push(
+        (bytes[wordOffset] |
+          (bytes[wordOffset + 1] << 8) |
+          (bytes[wordOffset + 2] << 16) |
+          (bytes[wordOffset + 3] << 24)) >>> 0
+      );
+    }
+    var a = a0, b = b0, c = c0, d = d0;
+    for (var round = 0; round < 64; round++) {
+      var f, g;
+      if (round < 16) {
+        f = (b & c) | ((~b) & d);
+        g = round;
+      } else if (round < 32) {
+        f = (d & b) | ((~d) & c);
+        g = (5 * round + 1) % 16;
+      } else if (round < 48) {
+        f = b ^ c ^ d;
+        g = (3 * round + 5) % 16;
+      } else {
+        f = c ^ (b | (~d));
+        g = (7 * round) % 16;
+      }
+      var nextD = d;
+      d = c;
+      c = b;
+      var sum = (a + f + constants[round] + words[g]) >>> 0;
+      b = (b + rotate(sum, shifts[round])) >>> 0;
+      a = nextD;
+    }
+    a0 = (a0 + a) >>> 0;
+    b0 = (b0 + b) >>> 0;
+    c0 = (c0 + c) >>> 0;
+    d0 = (d0 + d) >>> 0;
+  }
+  function hex(valueToFormat) {
+    var result = '';
+    for (var byteIndex = 0; byteIndex < 4; byteIndex++) {
+      result += ((valueToFormat >>> (byteIndex * 8)) & 255)
+        .toString(16)
+        .padStart(2, '0');
+    }
+    return result;
+  }
+  return hex(a0) + hex(b0) + hex(c0) + hex(d0);
+}
 globalThis.base64Encode = function(value) {
-  return btoa(unescape(encodeURIComponent(String(value == null ? '' : value))));
+  return btoa(__hikerUtf8Binary(value));
 };
 globalThis.base64Decode = function(value) {
-  try { return decodeURIComponent(escape(atob(String(value || '')))); }
+  try { return __hikerBinaryUtf8(atob(String(value || ''))); }
   catch (_) { return ''; }
 };
 globalThis.md5 = function(value) {
-  try { return crypto.createHash('md5').update(String(value || '')).digest('hex'); }
-  catch (_) { return ''; }
+  try { return __hikerMd5(String(value == null ? '' : value)); }
+  catch (_) {
+    try {
+      return crypto.createHash('md5').update(String(value || '')).digest('hex');
+    } catch (_) {
+      return '';
+    }
+  }
 };
 globalThis.hexToBytes = function(value) {
   var text = String(value || '').replace(/\\s+/g, '');
@@ -463,6 +975,54 @@ globalThis.copyFiles = function(from, to) {
 globalThis.downloadFile = function(url, target, headers) {
   return __hikerCallHost('downloadFile', [String(url), String(target || ''), headers || {}]);
 };
+globalThis.requireDownload = function(url, target, headers) {
+  if (target && fileExist(target)) return;
+  return downloadFile(url, target, headers);
+};
+globalThis.batchFetch = function(params, threadNum) {
+  var list = Array.isArray(params) ? params : [];
+  var results = [];
+  for (var i = 0; i < list.length; i++) {
+    var item = list[i] || {};
+    try {
+      results.push(item.url ? fetch(item.url, item.options || {}) : null);
+    } catch (_) {
+      results.push(null);
+    }
+  }
+  return JSON.stringify(results);
+};
+globalThis.bf = globalThis.batchFetch;
+globalThis.syncExecute = function(task) {
+  task = task || {};
+  if (typeof task.func !== 'function') throw new Error('syncExecute.func is required');
+  return task.func(task.param);
+};
+globalThis.batchExecute = function(tasks, listener0, success) {
+  tasks = Array.isArray(tasks) ? tasks : [];
+  listener0 = listener0 || {};
+  var finished = 0;
+  var target = Number(success || 0);
+  if (target <= 0 || target > tasks.length) target = tasks.length;
+  var successCount = 0;
+  for (var i = 0; i < tasks.length; i++) {
+    var task = tasks[i] || {};
+    if (typeof task.func !== 'function') continue;
+    var result = null, error = null;
+    try {
+      result = task.func(task.param);
+      successCount++;
+    } catch (e) {
+      error = e;
+    }
+    finished++;
+    if (typeof listener0.func === 'function') {
+      var signal = listener0.func(listener0.param, task.id, error, result);
+      if (signal === 'break' || successCount >= target) break;
+    }
+  }
+};
+globalThis.be = globalThis.batchExecute;
 globalThis.getPastes = function() { return __hikerCallHost('getPastes', []); };
 globalThis.parsePaste = function(url) { return __hikerCallHost('parsePaste', [String(url)]); };
 globalThis.sharePaste = function(content, provider) {
@@ -470,15 +1030,18 @@ globalThis.sharePaste = function(content, provider) {
 };
 globalThis.getLastRules = function(count) { return __hikerCallHost('getLastRules', [count || 20]); };
 globalThis.getRuleCount = function() { return __hikerCallHost('getRuleCount', []); };
-globalThis.getColTypes = function() { return ${jsonEncode(hikerColumnTypes)}; };
+globalThis.getColTypes = function() {
+  return ${jsonEncode(hikerColumnTypes.where((type) => type != 'header' && type != 'footer').toList(growable: false))};
+};
 globalThis.getIP = function() { return __hikerCallHost('getIP', []); };
 globalThis.getCookie = function(url) {
   return __hikerCallHost('getCookie', [String(url || MY_URL || '')]);
 };
 globalThis.getCpuAbi = function() { return __hikerCallHost('getCpuAbi', []); };
 globalThis.getAppVersion = function() { return __hikerCallHost('getAppVersion', []); };
-globalThis.isLogin = function() { return false; };
-globalThis.getSearchMode = function() { return 0; };
+globalThis.isLogin = function() { return true; };
+globalThis.isShorthand = function() { return false; };
+globalThis.getSearchMode = function() { return __hikerCallHost('getSearchMode', []); };
 globalThis.setSearchMode = function(value) { return __hikerCallHost('setSearchMode', [value]); };
 globalThis.searchContains = function(text, key, ignoreCase) {
   return __hikerCallHost('searchContains', [String(text || ''), String(key || ''), ignoreCase === true]);
@@ -486,9 +1049,18 @@ globalThis.searchContains = function(text, key, ignoreCase) {
 globalThis.isVideoOrMusic = function(url) { return __hikerCallHost('isVideoOrMusic', [String(url)]); };
 globalThis.getPrivacyPasswordLen = function() { return 0; };
 globalThis.checkPrivacyPassword = function() { return true; };
-globalThis.getJsPlugin = function() { return ''; };
-globalThis.getJsLazyPlugin = function() { return ''; };
-globalThis.getCryptoJS = function() { return globalThis.crypto; };
+globalThis.getUaObject = function() {
+  return JSON.stringify(MY_UA || {mobileUa: MOBILE_UA, pcUa: PC_UA});
+};
+globalThis.getJsPlugin = function() {
+  return __hikerCallHost('getJsPlugin', []);
+};
+globalThis.getJsLazyPlugin = function() {
+  return __hikerCallHost('getJsLazyPlugin', []);
+};
+globalThis.getCryptoJS = function() {
+  return __hikerCallHost('getCryptoJS', []);
+};
 globalThis.getCurrentActivity = function() { return {}; };
 globalThis.__hikerImportDefault = function(module) {
   if (module && typeof module === 'object' && module.default !== undefined) {
@@ -496,14 +1068,64 @@ globalThis.__hikerImportDefault = function(module) {
   }
   return module;
 };
-globalThis.closeMe = function() {};
+globalThis.__hikerPrepareEvalSource = function(source) {
+  return __hikerCallHost(
+    'prepareEvalSource',
+    [String(source == null ? '' : source)]
+  );
+};
+globalThis.closeMe = function() {
+  __hikerOutput.actionUrl = 'hiker-close://';
+};
 globalThis.showLoading = function(message) { return __hikerCallHost('showLoading', [String(message || '')]); };
 globalThis.hideLoading = function() { return __hikerCallHost('hideLoading', []); };
-globalThis.refreshPage = function() {};
-globalThis.back = function() {};
-globalThis.backToHome = function() {};
+globalThis.refreshPage = function() {
+  __hikerOutput.refreshRequested = true;
+  __hikerOutput.actionUrl = 'hiker-refresh://';
+};
+globalThis.setPageReverse = function(reverse) {
+  __hikerOutput.reverseItems = reverse !== false;
+};
+// 官方 JSEngine 中 refreshPage 与 setPageReverse 共用 refresh 别名，
+// 后注册的 setPageReverse 覆盖前者；refreshPage 只能通过 Java 名调用。
+globalThis.refresh = globalThis.setPageReverse;
+globalThis.back = function() {
+  __hikerOutput.actionUrl = 'hiker-back://';
+};
+globalThis.backToHome = function() {
+  __hikerOutput.actionUrl = 'hiker-home://';
+};
 globalThis.copy = function(value) { return __hikerCallHost('copy', [String(value || '')]); };
-globalThis.confirm = function(title, content) { return __hikerCallHost('confirm', [String(title || ''), String(content || '')]); };
+globalThis.confirm = function(value, content) {
+  var event = value && typeof value === 'object'
+    ? value
+    : {
+        title: String(value == null ? '' : value),
+        content: String(content == null ? '' : content)
+      };
+  var accepted = __hikerCallHost('confirm', [event]) === true;
+  var action = accepted ? event.confirm : event.cancel;
+  if (typeof action === 'string' && action.trim()) {
+    var source = action.trim();
+    if (source.toLowerCase().indexOf('js:') === 0) source = source.substring(3);
+    var actionBefore = __hikerOutput.actionUrl;
+    var result = (0, eval)(source);
+    if (typeof result === 'function') result = result();
+    if (!__hikerOutput.actionUrl &&
+        result === void 0 &&
+        actionBefore) {
+      __hikerOutput.actionUrl = actionBefore;
+    }
+    if (!__hikerOutput.actionUrl &&
+        typeof result === 'string' &&
+        result &&
+        result !== 'hiker://empty' &&
+        result !== 'false') {
+      __hikerOutput.actionUrl = result;
+    }
+  }
+  return accepted;
+};
 globalThis.showSelectOptions = function(event) { return __hikerCallHost('showSelectOptions', [event || {}]); };
 globalThis.addListener = function() { return __hikerCallHost('addListener', Array.prototype.slice.call(arguments)); };
 globalThis.registerTask = function() { return __hikerCallHost('registerTask', Array.prototype.slice.call(arguments)); };
@@ -523,6 +1145,54 @@ __hikerStubNames.forEach(function(name) {
     };
   }
 });
+globalThis.buildWebDav = function(url, user, password) {
+  var baseUrl = String(url == null ? '' : url).trim();
+  if (baseUrl.indexOf('davs://') === 0) {
+    baseUrl = 'https://' + baseUrl.substring(7);
+  } else if (baseUrl.indexOf('dav://') === 0) {
+    baseUrl = 'http://' + baseUrl.substring(6);
+  }
+  user = String(user == null ? '' : user);
+  password = String(password == null ? '' : password);
+  function childUrl(name) {
+    return (baseUrl.charAt(baseUrl.length - 1) === '/' ? baseUrl : baseUrl + '/') +
+      encodeURIComponent(String(name == null ? '' : name));
+  }
+  function create(target) {
+    return {
+      list: function() {
+        return __hikerCallHost('webdavList', [target, user, password]);
+      },
+      download: function(name, path) {
+        return __hikerCallHost('webdavDownload', [
+          target, user, password, String(name == null ? '' : name),
+          String(path == null ? '' : path)
+        ]);
+      },
+      upload: function(name, path) {
+        return __hikerCallHost('webdavUpload', [
+          target, user, password, String(name == null ? '' : name),
+          String(path == null ? '' : path)
+        ]);
+      },
+      child: function(name) {
+        return create(childUrl(name));
+      },
+      makeDir: function(name) {
+        __hikerCallHost('webdavMakeDir', [
+          target, user, password, String(name == null ? '' : name)
+        ]);
+        return create(childUrl(name));
+      },
+      delete: function(name) {
+        return __hikerCallHost('webdavDelete', [
+          target, user, password, String(name == null ? '' : name)
+        ]);
+      }
+    };
+  }
+  return create(baseUrl);
+};
 globalThis.com = {
   example: {
     hikerview: {
@@ -542,37 +1212,878 @@ globalThis.com = {
 };
 try {
 $adjustedPrelude
+$javaShim
 $hikerUrl
 if (typeof globalThis.requirejs === 'undefined' && globalThis.\$ && typeof globalThis.\$.require === 'function') {
   globalThis.requirejs = globalThis.\$.require;
-  globalThis.require = globalThis.\$.require;
 }
+globalThis.__hikerTopLevelRequireCache = globalThis.__hikerTopLevelRequireCache || {};
+globalThis.require = function(modulePath, importParam, headers, time) {
+  var requestPath = String(modulePath == null ? '' : modulePath);
+  if (!requestPath) throw new Error('require地址不能为空');
+  var resolved = globalThis.\$ && globalThis.\$.require &&
+    typeof globalThis.\$.require.resolve === 'function'
+    ? globalThis.\$.require.resolve(requestPath)
+    : requestPath;
+  var cacheKey = 'top:' + String(resolved);
+  if (Object.prototype.hasOwnProperty.call(
+    globalThis.__hikerTopLevelRequireCache,
+    cacheKey
+  )) {
+    return globalThis.__hikerTopLevelRequireCache[cacheKey];
+  }
+  var source = '';
+  if (String(resolved).indexOf('hiker://page/') === 0) {
+    var pageSource = request(String(resolved));
+    if (!pageSource) throw new Error('Module "' + requestPath + '" cannot be found.');
+    source = JSON.parse(pageSource).rule || '';
+  } else if (/^https?:\\/\\//i.test(requestPath) &&
+      String(resolved) !== requestPath) {
+    if (fileExist(String(resolved))) {
+      source = request(String(resolved));
+    }
+    if (!String(source || '').trim()) {
+      source = request(requestPath, headers || {});
+      if (String(source || '').trim()) {
+        writeFile(String(resolved), String(source));
+      }
+    }
+  } else {
+    source = request(String(resolved), headers || {});
+  }
+  source = String(source == null ? '' : source);
+  if (source.toLowerCase().indexOf('js:') === 0) source = source.substring(3);
+  if (!source.trim()) throw new Error('Module "' + requestPath + '" is empty.');
+  var previousModule = globalThis.module;
+  var previousExports = globalThis.exports;
+  var previousHikerExports = globalThis.\$ ? globalThis.\$.exports : void 0;
+  var moduleObject = {exports: {}};
+  globalThis.module = moduleObject;
+  globalThis.exports = moduleObject.exports;
+  if (globalThis.\$) globalThis.\$.exports = moduleObject.exports;
+  var result;
+  var moduleHikerExports = moduleObject.exports;
+  try {
+    try {
+      result = (0, eval)(__hikerExposeModuleSource(source));
+    } catch (__hikerRequireError) {
+      var __hikerRequireMessage = String(__hikerRequireError).toLowerCase();
+      if (__hikerRequireMessage.indexOf('invalid redefinition') < 0 &&
+          __hikerRequireMessage.indexOf('redeclaration') < 0 &&
+          __hikerRequireMessage.indexOf('lexical declarations can\\'t appear') < 0) {
+        throw __hikerRequireError;
+      }
+      try {
+        result = (0, eval)(__hikerExposeModuleSource(
+          __hikerCallHost('prepareLegacyDeclaration', [source])
+        ));
+      } catch (__hikerRetryError) {
+        throw new Error(
+          'Module "' + requestPath + '" legacy transform failed: ' +
+          String(__hikerRetryError)
+        );
+      }
+    }
+    if (globalThis.\$) moduleHikerExports = globalThis.\$.exports;
+  } finally {
+    if (previousModule === void 0) {
+      delete globalThis.module;
+    } else {
+      globalThis.module = previousModule;
+    }
+    if (previousExports === void 0) {
+      delete globalThis.exports;
+    } else {
+      globalThis.exports = previousExports;
+    }
+    if (globalThis.\$) {
+      if (previousHikerExports === void 0) {
+        delete globalThis.\$.exports;
+      } else {
+        globalThis.\$.exports = previousHikerExports;
+      }
+    }
+  }
+  if (moduleHikerExports !== moduleObject.exports &&
+      moduleHikerExports !== previousHikerExports) {
+    moduleObject.exports = moduleHikerExports;
+    result = moduleHikerExports;
+  }
+  if (result === void 0 &&
+      moduleObject.exports &&
+      Object.keys(moduleObject.exports).length > 0) {
+    result = moduleObject.exports;
+  }
+  globalThis.__hikerTopLevelRequireCache[cacheKey] = result;
+  return result;
+};
+globalThis.__hikerRealRequireReady = true;
+globalThis.__hikerDynamicImport = function(modulePath) {
+  try {
+    return Promise.resolve(globalThis.require(modulePath));
+  } catch (error) {
+    return Promise.reject(error);
+  }
+};
 $plugin
-$qjsCatVodHtmlParserJs
+globalThis.addListener = function(event, listener) {
+  var source = typeof listener === 'function'
+    ? String(listener)
+    : String(listener == null ? '' : listener);
+  return __hikerCallHost('addListener', [String(event || ''), source]);
+};
+globalThis.listen = globalThis.addListener;
+globalThis.registerTask = function(id, time, task) {
+  if (typeof time !== 'number') {
+    task = time;
+    time = 10000;
+  }
+  var source = typeof task === 'function'
+    ? String(task)
+    : String(task == null ? '' : task);
+  return __hikerCallHost('registerTask', [
+    String(id == null ? '' : id),
+    Number(time) || 10000,
+    source
+  ]);
+};
+globalThis.unRegisterTask = function(id) {
+  return __hikerCallHost('unRegisterTask', [String(id == null ? '' : id)]);
+};
+globalThis.fetchCache = function(url, hours, options) {
+  return __hikerCallHost('fetchCache', [String(url || ''), hours == null ? 24 : hours, options || {}]);
+};
+globalThis.fc = globalThis.fetchCache;
+if (typeof globalThis.__hikerGoPreRule === 'function') {
+  globalThis.__hikerGoPreRule();
+}
+globalThis.requireCache = function(url, hours, options, version) {
+  var source = fetchCache(url, hours, options);
+  var module = {exports: {}};
+  var loader = new Function(
+    'module', 'exports', 'require',
+    source + '\\n;return module.exports;'
+  );
+  return loader(module, module.exports, globalThis.require);
+};
+globalThis.rc = globalThis.requireCache;
+globalThis.cacheM3u8 = function(url, options, fileName) {
+  return __hikerCallHost('cacheM3u8', [
+    String(url || ''),
+    options || {},
+    String(fileName == null ? '' : fileName)
+  ]);
+};
+globalThis.batchCacheM3u8 = function(params) {
+  var results = [];
+  var list = Array.isArray(params) ? params : [];
+  for (var i = 0; i < list.length; i++) {
+    try {
+      var item = list[i] || {};
+      results.push(cacheM3u8(
+        item.url,
+        item.options || {},
+        item.fileName || item.name || ''
+      ));
+    } catch (_) {
+      results.push(null);
+    }
+  }
+  return JSON.stringify(results);
+};
+globalThis.bcm = globalThis.batchCacheM3u8;
+globalThis.deleteCache = function(value) {
+  return __hikerCallHost('deleteCache', [String(value == null ? '-1' : value)]);
+};
+globalThis.fixM3u8 = function(url, content) {
+  try {
+    var base = new URL(String(url || MY_URL || ''));
+    var lines = String(content || '').split('\\n');
+    var output = [];
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      var trimmed = line.trim();
+      if (!trimmed) {
+        output.push(line);
+      } else if (trimmed.indexOf('#EXT-X-KEY:') === 0 ||
+                 trimmed.indexOf('#EXT-X-MAP:') === 0) {
+        output.push(line.replace(/URI="([^"]+)"/, function(_, value) {
+          return 'URI="' + new URL(value, base).href + '"';
+        }));
+      } else if (trimmed.charAt(0) === '#') {
+        output.push(line);
+      } else {
+        output.push(new URL(trimmed, base).href);
+      }
+    }
+    return output.join('\\n');
+  } catch (_) {
+    return String(content || '');
+  }
+};
+globalThis.createQRCode = function(text, direct) {
+  var value = text == null ? '' : String(text);
+  __hikerOutput.actionUrl = 'hiker://qrcode?text=' + encodeURIComponent(value) +
+    '&direct=' + (direct === false ? '0' : '1');
+};
+globalThis.createQRCodeToFile = function(text) {
+  return __hikerCallHost('createQRCodeToFile', [String(text == null ? '' : text)]);
+};
+globalThis.getPrivateJS = function(value) {
+  return __hikerCallHost('getPrivateJS', [String(value == null ? '' : value)]);
+};
+globalThis.evalPrivateJS = function(value, callback) {
+  var source = __hikerCallHost('evalPrivateJS', [String(value == null ? '' : value)]);
+  if (source == null) return undefined;
+  if (typeof callback === 'function') {
+    try {
+      return callback(source);
+    } catch (_) {}
+  }
+  return new Function(source)();
+};
+globalThis.toCorrectJSONString = function(value) {
+  if (value == null) return null;
+  var text = String(value);
+  if (!text) return '';
+  try {
+    var parsed = JSON.parse(text);
+    if (parsed == null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return 'null';
+    }
+    return JSON.stringify(parsed);
+  } catch (_) {
+    return 'null';
+  }
+};
+$qjsHikerHtmlParserJs
 globalThis.parseDomForHtml = globalThis.pdfh;
 globalThis.parseDomForArray = globalThis.pdfa;
 globalThis.parseDom = globalThis.pd;
-globalThis._pdfh = globalThis.pdfh;
-globalThis._pdfa = globalThis.pdfa;
-globalThis._pd = globalThis.pd;
-globalThis._pdfl = globalThis.pdfl;
-$userScript
+globalThis._pdfh = globalThis._pdfh || globalThis.pdfh;
+globalThis._pdfa = globalThis._pdfa || globalThis.pdfa;
+globalThis._pd = globalThis._pd || globalThis.pd;
+globalThis._pdfl = globalThis._pdfl || globalThis.pdfl;
+function __hikerLegacyDeclarationSource(source) {
+  var value = String(source == null ? '' : source);
+  var prepared = __hikerCallHost('prepareLegacyDeclaration', [value]);
+  if (typeof prepared === 'string' && prepared) return prepared;
+  function whitespace(character) {
+    return character === ' ' || character === '\\t' ||
+      character === '\\n' || character === '\\r';
+  }
+  function identifierStart(character) {
+    if (!character) return false;
+    var at = character.charCodeAt(0);
+    return at === 36 || at === 95 ||
+      (at >= 65 && at <= 90) || (at >= 97 && at <= 122);
+  }
+  function identifierPart(character) {
+    if (!identifierStart(character)) return false;
+    var at = character.charCodeAt(0);
+    return at >= 48 && at <= 57;
+  }
+  function scanCodeMask(text) {
+    var code = new Array(text.length);
+    var canEndExpression = false;
+    var index = 0;
+    function mark(start, end) {
+      for (var at = start; at < end && at < code.length; at++) {
+        code[at] = false;
+      }
+    }
+    function digit(character) {
+      var at = character.charCodeAt(0);
+      return at >= 48 && at <= 57;
+    }
+    function quotedEnd(start, quote) {
+      var at = start + 1;
+      while (at < text.length) {
+        if (text.charAt(at) === '\\\\') {
+          at += 2;
+          continue;
+        }
+        if (text.charAt(at) === quote) return at + 1;
+        at++;
+      }
+      return text.length;
+    }
+    function regexEnd(start) {
+      var inClass = false;
+      var at = start + 1;
+      while (at < text.length) {
+        var character = text.charAt(at);
+        if (character === '\\\\') {
+          at += 2;
+          continue;
+        }
+        if (character === '[') inClass = true;
+        if (character === ']') inClass = false;
+        if (character === '/' && !inClass) {
+          at++;
+          while (at < text.length && identifierPart(text.charAt(at))) at++;
+          return at;
+        }
+        if (character === '\\n' || character === '\\r') return start;
+        at++;
+      }
+      return start;
+    }
+    for (index = 0; index < text.length; index++) {
+      code[index] = true;
+    }
+    index = 0;
+    while (index < text.length) {
+      var character = text.charAt(index);
+      var next = index + 1 < text.length ? text.charAt(index + 1) : '';
+      if (character === '/' && next === '/') {
+        var lineEnd = text.indexOf('\\n', index + 2);
+        var lineStop = lineEnd < 0 ? text.length : lineEnd;
+        mark(index, lineStop);
+        index = lineStop;
+        continue;
+      }
+      if (character === '/' && next === '*') {
+        var blockEnd = text.indexOf('*/', index + 2);
+        var blockStop = blockEnd < 0 ? text.length : blockEnd + 2;
+        mark(index, blockStop);
+        index = blockStop;
+        continue;
+      }
+      if (character === "'" || character === '"' || character === '`') {
+        var quoteStop = quotedEnd(index, character);
+        mark(index, quoteStop);
+        canEndExpression = true;
+        index = quoteStop;
+        continue;
+      }
+      if (character === '/' && !canEndExpression) {
+        var literalStop = regexEnd(index);
+        if (literalStop > index + 1) {
+          mark(index, literalStop);
+          canEndExpression = true;
+          index = literalStop;
+          continue;
+        }
+      }
+      if (identifierStart(character)) {
+        var wordStart = index;
+        index++;
+        while (index < text.length && identifierPart(text.charAt(index))) {
+          index++;
+        }
+        var word = text.substring(wordStart, index);
+        canEndExpression = [
+          'await', 'case', 'delete', 'do', 'else', 'in', 'instanceof',
+          'new', 'of', 'return', 'throw', 'typeof', 'void', 'yield'
+        ].indexOf(word) < 0;
+        continue;
+      }
+      if (digit(character)) {
+        index++;
+        while (index < text.length) {
+          var numeric = text.charAt(index);
+          if (!(digit(numeric) || /[A-Fa-fxX._]/.test(numeric))) break;
+          index++;
+        }
+        canEndExpression = true;
+        continue;
+      }
+      if (character === ')' || character === ']' || character === '}') {
+        canEndExpression = true;
+      } else if (!whitespace(character) &&
+          character !== '+' && character !== '-') {
+        canEndExpression = false;
+      }
+      index++;
+    }
+    return code;
+  }
+  function isCodeRange(mask, start, end) {
+    for (var at = start; at < end; at++) {
+      if (!mask[at]) return false;
+    }
+    return true;
+  }
+  function replaceCode(text, pattern, replacement, anchorOnly) {
+    var mask = scanCodeMask(text);
+    var output = '';
+    var offset = 0;
+    var match;
+    while ((match = pattern.exec(text)) !== null) {
+      if (match[0] === '') {
+        pattern.lastIndex++;
+        continue;
+      }
+      var accepted = anchorOnly
+        ? (function() {
+            var anchor = match.index;
+            while (anchor < text.length && whitespace(text.charAt(anchor))) {
+              anchor++;
+            }
+            return anchor < match.index + match[0].length &&
+              isCodeRange(mask, anchor, anchor + 1);
+          })()
+        : isCodeRange(mask, match.index, match.index + match[0].length);
+      if (!accepted) continue;
+      output += text.substring(offset, match.index);
+      output += replacement(match);
+      offset = match.index + match[0].length;
+    }
+    if (!offset) return text;
+    return output + text.substring(offset);
+  }
+  function skipSpace(text, start) {
+    var at = start;
+    while (at < text.length && whitespace(text.charAt(at))) at++;
+    return at;
+  }
+  function skipSpaceBackward(text, start) {
+    var at = start;
+    while (at >= 0 && whitespace(text.charAt(at))) at--;
+    return at;
+  }
+  function matchingDelimiter(text, mask, start, open, close) {
+    var depth = 0;
+    for (var at = start; at < text.length; at++) {
+      if (!isCodeRange(mask, at, at + 1)) continue;
+      var character = text.charAt(at);
+      if (character === open) depth++;
+      if (character !== close) continue;
+      depth--;
+      if (depth === 0) return at;
+    }
+    return -1;
+  }
+  function matchingDelimiterBackward(text, mask, start, open, close) {
+    var depth = 0;
+    for (var at = start; at >= 0; at--) {
+      if (!isCodeRange(mask, at, at + 1)) continue;
+      var character = text.charAt(at);
+      if (character === close) depth++;
+      if (character !== open) continue;
+      depth--;
+      if (depth === 0) return at;
+    }
+    return -1;
+  }
+  function topLevelEquals(text) {
+    var depth = 0;
+    for (var at = 0; at < text.length; at++) {
+      var character = text.charAt(at);
+      if (character === '(' || character === '[' || character === '{') depth++;
+      if (character === ')' || character === ']' || character === '}') depth--;
+      if (character === '=' && depth === 0) return at;
+    }
+    return -1;
+  }
+  function parameterNames(text) {
+    var names = {};
+    var start = 0;
+    var depth = 0;
+    for (var at = 0; at <= text.length; at++) {
+      var character = at < text.length ? text.charAt(at) : ',';
+      if (character === '(' || character === '[' || character === '{') depth++;
+      if (character === ')' || character === ']' || character === '}') depth--;
+      if (character !== ',' || depth !== 0) continue;
+      var binding = text.substring(start, at).trim();
+      start = at + 1;
+      if (binding.indexOf('...') === 0) binding = binding.substring(3).trim();
+      var equals = topLevelEquals(binding);
+      if (equals >= 0) binding = binding.substring(0, equals).trim();
+      var namePattern = /[A-Za-z_\$][\\w\$]*/g;
+      var match;
+      while ((match = namePattern.exec(binding)) !== null) {
+        var after = match.index + match[0].length;
+        while (after < binding.length && !binding.charAt(after).trim()) after++;
+        if (after < binding.length && binding.charAt(after) === ':') continue;
+        names[match[0]] = true;
+      }
+    }
+    return names;
+  }
+  function functionScopeRanges(text, mask) {
+    var output = [];
+    var pattern = /\\bfunction\\b/g;
+    var identifier = /[A-Za-z_\$][\\w\$]*/y;
+    var match;
+    while ((match = pattern.exec(text)) !== null) {
+      if (!isCodeRange(mask, match.index, match.index + match[0].length)) {
+        continue;
+      }
+      var cursor = skipSpace(text, match.index + match[0].length);
+      identifier.lastIndex = cursor;
+      var name = identifier.exec(text);
+      if (name) cursor = skipSpace(text, identifier.lastIndex);
+      if (text.charAt(cursor) !== '(') continue;
+      var parameterEnd = matchingDelimiter(text, mask, cursor, '(', ')');
+      if (parameterEnd < 0) continue;
+      var bodyStart = skipSpace(text, parameterEnd + 1);
+      if (text.charAt(bodyStart) !== '{') continue;
+      var bodyEnd = matchingDelimiter(text, mask, bodyStart, '{', '}');
+      if (bodyEnd < 0) continue;
+      output.push({
+        bodyStart: bodyStart,
+        bodyEnd: bodyEnd,
+        parameters: text.substring(cursor + 1, parameterEnd)
+      });
+    }
+    var arrowPattern = /=>/g;
+    while ((match = arrowPattern.exec(text)) !== null) {
+      if (!isCodeRange(mask, match.index, match.index + match[0].length)) {
+        continue;
+      }
+      var parameterEnd = skipSpaceBackward(text, match.index - 1);
+      if (parameterEnd < 0) continue;
+      var parameters = null;
+      if (text.charAt(parameterEnd) === ')') {
+        var parameterStart = matchingDelimiterBackward(
+          text, mask, parameterEnd, '(', ')'
+        );
+        if (parameterStart >= 0) {
+          parameters = text.substring(parameterStart + 1, parameterEnd);
+        }
+      } else {
+        var parameterStart = parameterEnd;
+        while (parameterStart >= 0 &&
+            identifierPart(text.charAt(parameterStart))) {
+          parameterStart--;
+        }
+        parameterStart++;
+        if (parameterStart <= parameterEnd &&
+            identifierStart(text.charAt(parameterStart))) {
+          parameters = text.substring(parameterStart, parameterEnd + 1);
+        }
+      }
+      if (parameters == null) continue;
+      var bodyStart = skipSpace(text, match.index + match[0].length);
+      if (text.charAt(bodyStart) !== '{') continue;
+      var bodyEnd = matchingDelimiter(text, mask, bodyStart, '{', '}');
+      if (bodyEnd < 0) continue;
+      output.push({
+        bodyStart: bodyStart,
+        bodyEnd: bodyEnd,
+        parameters: parameters
+      });
+    }
+    return output;
+  }
+  function rewriteParameterShadowing(text) {
+    var mask = scanCodeMask(text);
+    var scopes = functionScopeRanges(text, mask);
+    var edits = [];
+    for (var scopeIndex = 0; scopeIndex < scopes.length; scopeIndex++) {
+      var scope = scopes[scopeIndex];
+      var names = parameterNames(scope.parameters);
+      if (!Object.keys(names).length) continue;
+      var depth = 0;
+      for (var at = scope.bodyStart + 1; at < scope.bodyEnd; at++) {
+        if (!isCodeRange(mask, at, at + 1)) continue;
+        var character = text.charAt(at);
+        if (character === '{') {
+          depth++;
+          continue;
+        }
+        if (character === '}') {
+          if (depth > 0) depth--;
+          continue;
+        }
+        if (depth !== 0) continue;
+        var declaration = /\\b(let|const)\\s+([A-Za-z_\$][\\w\$]*)/.exec(
+          text.substring(at)
+        );
+        if (!declaration || declaration.index !== 0 ||
+            !names[declaration[2]]) {
+          continue;
+        }
+        edits.push({
+          start: at,
+          end: at + declaration[1].length
+        });
+        at += declaration[0].length - 1;
+      }
+    }
+    return applyEdits(text, edits);
+  }
+  function rewriteImplicitLoopLexicalConflicts(text) {
+    var mask = scanCodeMask(text);
+    var scopes = functionScopeRanges(text, mask);
+    var loopPattern =
+      /\\bfor\\s*\\(\\s*([A-Za-z_\$][\\w\$]*)\\s+(?:in|of)\\b/g;
+    var declarationPattern =
+      /\\b(let|const)\\s+([A-Za-z_\$][\\w\$]*)/g;
+    var loops = [];
+    var match;
+    while ((match = loopPattern.exec(text)) !== null) {
+      if (!isCodeRange(mask, match.index, match.index + match[0].length)) {
+        continue;
+      }
+      var containing = [];
+      for (var at = 0; at < scopes.length; at++) {
+        if (match.index > scopes[at].bodyStart &&
+            match.index < scopes[at].bodyEnd) {
+          containing.push(scopes[at]);
+        }
+      }
+      containing.sort(function(left, right) {
+        return (left.bodyEnd - left.bodyStart) -
+          (right.bodyEnd - right.bodyStart);
+      });
+      loops.push({
+        name: match[1],
+        nameStart: match.index + match[0].indexOf(match[1]),
+        scopeStart: containing.length ? containing[0].bodyStart : 0,
+        scopeEnd: containing.length ? containing[0].bodyEnd : text.length
+      });
+    }
+    if (!loops.length) return text;
+    var edits = [];
+    var rewritten = {};
+    loops.forEach(function(loop) {
+      var loopKey = loop.scopeStart + ':' + loop.name;
+      if (rewritten[loopKey]) return;
+      declarationPattern.lastIndex = 0;
+      var declaration;
+      while ((declaration = declarationPattern.exec(text)) !== null) {
+        if (declaration[2] !== loop.name ||
+            declaration.index <= loop.nameStart ||
+            declaration.index >= loop.scopeEnd ||
+            !isCodeRange(
+              mask,
+              declaration.index,
+              declaration.index + declaration[0].length
+            )) {
+          continue;
+        }
+        var declarationScopes = [];
+        for (var scopeIndex = 0;
+            scopeIndex < scopes.length;
+            scopeIndex++) {
+          if (declaration.index > scopes[scopeIndex].bodyStart &&
+              declaration.index < scopes[scopeIndex].bodyEnd) {
+            declarationScopes.push(scopes[scopeIndex]);
+          }
+        }
+        declarationScopes.sort(function(left, right) {
+          return (left.bodyEnd - left.bodyStart) -
+            (right.bodyEnd - right.bodyStart);
+        });
+        var declarationScopeStart =
+          declarationScopes.length ? declarationScopes[0].bodyStart : 0;
+        if (declarationScopeStart !== loop.scopeStart) continue;
+        rewritten[loopKey] = true;
+        edits.push({start: loop.nameStart, end: loop.nameStart, text: 'var '});
+        edits.push({
+          start: declaration.index,
+          end: declaration.index + declaration[1].length,
+          text: 'var'
+        });
+        break;
+      }
+    });
+    return applyImplicitLoopEdits(text, edits);
+  }
+  function applyImplicitLoopEdits(text, edits) {
+    edits.sort(function(left, right) { return right.start - left.start; });
+    var output = text;
+    for (var at = 0; at < edits.length; at++) {
+      output = output.substring(0, edits[at].start) + edits[at].text +
+        output.substring(edits[at].end);
+    }
+    return output;
+  }
+  function rewriteLexicalVarConflicts(text) {
+    var mask = scanCodeMask(text);
+    var scopes = functionScopeRanges(text, mask);
+    var declarations = [];
+    var pattern = /\\b(let|const|var)\\s+([A-Za-z_\$][\\w\$]*)/g;
+    var match;
+    while ((match = pattern.exec(text)) !== null) {
+      if (!isCodeRange(mask, match.index, match.index + match[0].length)) {
+        continue;
+      }
+      var containing = [];
+      for (var at = 0; at < scopes.length; at++) {
+        if (match.index > scopes[at].bodyStart &&
+            match.index < scopes[at].bodyEnd) {
+          containing.push(scopes[at]);
+        }
+      }
+      containing.sort(function(left, right) {
+        return (left.bodyEnd - left.bodyStart) -
+          (right.bodyEnd - right.bodyStart);
+      });
+      declarations.push({
+        keyword: match[1],
+        name: match[2],
+        start: match.index,
+        scopeStart: containing.length ? containing[0].bodyStart : 0,
+        scopeEnd: containing.length ? containing[0].bodyEnd : text.length
+      });
+    }
+    var groups = {};
+    for (var index = 0; index < declarations.length; index++) {
+      var item = declarations[index];
+      var key = item.scopeStart + ':' + item.scopeEnd + ':' + item.name;
+      (groups[key] || (groups[key] = [])).push(item);
+    }
+    var edits = [];
+    Object.keys(groups).forEach(function(key) {
+      var values = groups[key];
+      var hasVar = values.some(function(item) { return item.keyword === 'var'; });
+      var hasLexical = values.some(function(item) {
+        return item.keyword === 'let' || item.keyword === 'const';
+      });
+      if (!hasVar || !hasLexical) return;
+      values.forEach(function(item) {
+        if (item.keyword === 'var') return;
+        edits.push({
+          start: item.start,
+          end: item.start + item.keyword.length
+        });
+      });
+    });
+    return applyEdits(text, edits);
+  }
+  function applyEdits(text, edits) {
+    edits.sort(function(left, right) { return right.start - left.start; });
+    var output = text;
+    for (var at = 0; at < edits.length; at++) {
+      output = output.substring(0, edits[at].start) + 'var' +
+        output.substring(edits[at].end);
+    }
+    return output;
+  }
+  value = replaceCode(
+    value,
+    /([(,]\\s*)\\[([^\\]\\r\\n]+)\\]\\s*=>/g,
+    function(match) { return match[1] + '([' + match[2] + ']) =>'; },
+    false
+  );
+  value = replaceCode(
+    value,
+    /\\b(?:let|const)\\s+([A-Za-z_\$][\\w\$]*)\\s*=\\s*\\1\\b/g,
+    function(match) { return match[1] + ' = ' + match[1]; },
+    false
+  );
+  value = replaceCode(
+    value,
+    /(\\b(?:let|const)\\s+[A-Za-z_\$][\\w\$]*)\\s*,\\s*([A-Za-z_\$][\\w\$]*)\\s*=\\s*\\2\\b/g,
+    function(match) { return match[1] + '; ' + match[2] + ' = ' + match[2]; },
+    false
+  );
+  value = replaceCode(
+    value,
+    /\\b(?:if|while|for)\\s*\\([^)]*\\)\\s*(let|const)\\b/g,
+    function(match) {
+      var index = match[0].lastIndexOf(match[1]);
+      return match[0].substring(0, index) + 'var' +
+        match[0].substring(index + match[1].length);
+    },
+    false
+  );
+  value = rewriteImplicitLoopLexicalConflicts(value);
+  value = rewriteParameterShadowing(value);
+  return rewriteLexicalVarConflicts(value);
+}
+function __hikerExposeModuleSource(source) {
+  var names = {};
+  var patterns = [
+    /(?:^|[;}\\n])\\s*(?:var|let|const)\\s+([^\\s=,;]+)/g,
+    /(?:^|[;}\\n])\\s*(?:async\\s+)?function\\s+([^\\s(]+)/g,
+    /(?:^|[;}\\n])\\s*class\\s+([^\\s{]+)/g
+  ];
+  for (var i = 0; i < patterns.length; i++) {
+    var match;
+    while ((match = patterns[i].exec(source)) !== null) {
+      names[match[1]] = true;
+    }
+  }
+  var exposure = Object.keys(names).map(function(name) {
+    return 'try { if (typeof ' + name + " !== 'undefined') globalThis['" +
+      name + "'] = " + name + '; } catch (__hikerExposeError) {}';
+  });
+  return source + '\\n;' + exposure.join('\\n') + '\\n;void 0;';
+}
+var __hikerUserReturn;
+var __hikerUserSource = ${jsonEncode(userScript)};
+try {
+  // Rhino evaluates Hiker's rule body in the script's top-level scope. A
+  // wrapper function changes `var`/`let` visibility and makes an inner
+  // eval unable to see values such as `var 网站`.
+  __hikerUserReturn = eval(__hikerUserSource);
+} catch (__hikerEvalError) {
+  var __hikerEvalMessage = String(__hikerEvalError).toLowerCase();
+  var __hikerNeedsFunction = (
+    __hikerEvalMessage.indexOf('return not in function') >= 0 ||
+    __hikerEvalMessage.indexOf('return not in a function') >= 0 ||
+    __hikerEvalMessage.indexOf('return outside of function') >= 0 ||
+    __hikerEvalMessage.indexOf('return statement') >= 0
+  );
+  var __hikerNeedsLegacyDeclarations = (
+    __hikerEvalMessage.indexOf('invalid redefinition') >= 0 ||
+    __hikerEvalMessage.indexOf('redeclaration') >= 0 ||
+    __hikerEvalMessage.indexOf('lexical declarations can\\'t appear') >= 0 ||
+    __hikerEvalMessage.indexOf('is not initialized') >= 0
+  );
+  if (!__hikerNeedsFunction && !__hikerNeedsLegacyDeclarations) {
+    throw __hikerEvalError;
+  }
+  var __hikerRetrySource = __hikerNeedsLegacyDeclarations
+    ? __hikerLegacyDeclarationSource(__hikerUserSource)
+    : __hikerUserSource;
+  if (__hikerNeedsFunction) {
+    __hikerUserReturn = new Function(__hikerRetrySource).call(globalThis);
+  } else {
+    __hikerUserReturn = eval(__hikerRetrySource);
+  }
+}
+if (MY_TYPE === 'eval' && !__hikerOutput.resultSet && __hikerUserReturn !== void 0) {
+  if (typeof __hikerUserReturn === 'string') {
+    var __hikerReturnText = __hikerUserReturn.trim();
+    if (__hikerReturnText && __hikerReturnText !== 'hiker://empty') {
+      __hikerOutput.actionUrl = __hikerReturnText;
+    }
+  } else {
+    __hikerOutput.result = __hikerUserReturn;
+    __hikerOutput.resultSet = true;
+  }
+}
+if (!__hikerOutput.resultSet && __hikerOutput.preData) {
+  __hikerOutput.result = __hikerOutput.preData;
+  __hikerOutput.resultSet = true;
+  __hikerOutput.preData = null;
+}
+if (__hikerOutput.reverseItems && __hikerOutput.result &&
+    Array.isArray(__hikerOutput.result.data)) {
+  __hikerOutput.result.data.reverse();
+}
 } catch (__hikerError) {
-  __hikerOutput.error = String(__hikerError && __hikerError.stack ? __hikerError.stack : __hikerError);
+  __hikerOutput.error = String(__hikerError);
+  if (__hikerError && __hikerError.stack) {
+    __hikerOutput.error += '\\n' + String(__hikerError.stack);
+  }
 }
 JSON.stringify({output: __hikerOutput});
 ''';
     final scriptLines = script.split('\n');
     final result = engine.evaluate(script);
     final text = result is String ? result : jsonEncode(result);
-    if (scriptLines.length >= 243) {
-      final decoded = jsonDecode(text);
-      if (decoded is Map) {
-        decoded['debugLine'] = scriptLines[242];
+    final decoded = jsonDecode(text);
+    if (decoded is Map) {
+      final errorText = decoded['output'] is Map
+          ? (decoded['output'] as Map)['error']?.toString() ?? ''
+          : '';
+      final stackLine = RegExp(
+        r'script\.js:(\d+):',
+      ).firstMatch(errorText)?.group(1);
+      final lineNumber = int.tryParse(stackLine ?? '');
+      if (lineNumber != null &&
+          lineNumber > 0 &&
+          lineNumber <= scriptLines.length) {
+        decoded['debugLine'] = scriptLines[lineNumber - 1].trim();
       }
-      if (decoded is Map) {
-        decoded['warnings'] = warnings;
-      }
+      decoded['warnings'] = warnings;
       return jsonEncode(decoded);
     }
     return text;
@@ -588,10 +2099,6 @@ const hikerColumnTypes = <String>[
   'text_4',
   'text_5',
   'text_center_1',
-  'long_text',
-  'rich_text',
-  'avatar',
-  'text_icon',
   'movie_1',
   'movie_2',
   'movie_3',
@@ -600,13 +2107,19 @@ const hikerColumnTypes = <String>[
   'movie_1_vertical_pic_blur',
   'movie_3_marquee',
   'pic_1',
+  'pic_2',
+  'pic_3',
   'pic_1_full',
   'pic_1_center',
-  'pic_1_card',
-  'pic_2',
-  'pic_2_card',
-  'pic_3',
   'pic_3_square',
+  'pic_1_card',
+  'pic_2_card',
+  'icon_1_search',
+  'icon_2',
+  'icon_2_round',
+  'icon_3_round_fill',
+  'icon_3_fill',
+  'icon_small_3',
   'icon_4',
   'icon_4_card',
   'icon_small_4',
@@ -614,31 +2127,29 @@ const hikerColumnTypes = <String>[
   'icon_round_small_4',
   'icon_5',
   'icon_5_no_crop',
-  'icon_2',
-  'icon_2_round',
-  'icon_small_3',
-  'icon_3_fill',
-  'icon_3_round_fill',
-  'icon_1_search',
-  'icon_1_left_pic',
-  'card_pic_1',
-  'card_pic_2',
-  'card_pic_3',
-  'card_pic_3_center',
-  'card_pic_2_2',
-  'card_pic_2_2_left',
-  'flex_button',
-  'scroll_button',
-  'input',
+  'long_text',
+  'rich_text',
+  'avatar',
+  'text_icon',
+  'x5_webview_single',
+  'video',
+  'header',
+  'footer',
   'line',
   'line_blank',
   'blank_block',
   'big_blank_block',
+  'flex_button',
+  'scroll_button',
+  'card_pic_2',
+  'card_pic_3',
+  'card_pic_3_center',
+  'card_pic_1',
+  'card_pic_2_2',
+  'card_pic_2_2_left',
+  'input',
   'big_big_blank_block',
-  'header',
-  'footer',
-  'x5_webview_single',
-  'video',
+  'icon_1_left_pic',
 ];
 
 const hikerApiNames = <String>[
@@ -739,6 +2250,7 @@ const hikerApiNames = <String>[
   'initChaquopy',
   'ipping',
   'isLogin',
+  'isShorthand',
   'isVideoOrMusic',
   'joinUrl',
   'justTestSign',
@@ -825,6 +2337,51 @@ Map<String, dynamic> _bridgeRequest(
   String method,
   List<dynamic> args,
 ) {
+  for (var attempt = 0; attempt < 2; attempt++) {
+    try {
+      return _bridgeRequestOnce(port, token, method, args);
+    } on SocketException catch (error) {
+      final retryable =
+          error.message.contains('truncated') &&
+          _retryableBridgeMethods.contains(method);
+      if (!retryable || attempt > 0) rethrow;
+    }
+  }
+  throw const SocketException('Hiker host request retry exhausted');
+}
+
+const _retryableBridgeMethods = <String>{
+  'fetch',
+  'request',
+  'fetchCookie',
+  'getResCode',
+  'getCode',
+  'getCookie',
+  'getItem',
+  'getPublicItem',
+  'getVar',
+  'getMyVar',
+  'listMyVarKeys',
+  'readFile',
+  'fileExist',
+  'getPath',
+  'fetchCache',
+  'cacheM3u8',
+  'getLastRules',
+  'getRuleCount',
+  'getIP',
+  'getCpuAbi',
+  'getAppVersion',
+  'getPastes',
+  'parsePaste',
+};
+
+Map<String, dynamic> _bridgeRequestOnce(
+  int port,
+  String token,
+  String method,
+  List<dynamic> args,
+) {
   RawSynchronousSocket? socket;
   try {
     socket = RawSynchronousSocket.connectSync('127.0.0.1', port);
@@ -834,28 +2391,56 @@ Map<String, dynamic> _bridgeRequest(
     final lengthBytes = ByteData(4)..setUint32(0, payload.length);
     socket.writeFromSync([...lengthBytes.buffer.asUint8List(), ...payload]);
 
-    final builder = BytesBuilder(copy: false);
+    final builder = BytesBuilder(copy: true);
     final scratch = Uint8List(16384);
-    while (true) {
+    var emptyReads = 0;
+    while (builder.length < 4) {
       final count = socket.readIntoSync(scratch);
-      if (count <= 0) break;
+      if (count < 0) break;
+      if (count == 0) {
+        if (++emptyReads > 1000) break;
+        sleep(const Duration(milliseconds: 1));
+        continue;
+      }
+      emptyReads = 0;
       builder.add(Uint8List.sublistView(scratch, 0, count));
     }
-    final responseBytes = builder.takeBytes();
-    if (responseBytes.length < 4) {
+    final headerBytes = builder.takeBytes();
+    if (headerBytes.length < 4) {
       throw const SocketException('Hiker host response frame missing');
     }
     final responseLength = ByteData.sublistView(
-      Uint8List.fromList(responseBytes.sublist(0, 4)),
+      Uint8List.fromList(headerBytes.sublist(0, 4)),
     ).getUint32(0);
-    if (responseBytes.length < responseLength + 4) {
+    if (responseLength > 64 * 1024 * 1024) {
+      throw const SocketException('Hiker host response frame is too large');
+    }
+    final responseBuilder = BytesBuilder(copy: true)
+      ..add(headerBytes.sublist(4));
+    emptyReads = 0;
+    while (responseBuilder.length < responseLength) {
+      final count = socket.readIntoSync(scratch);
+      if (count < 0) break;
+      if (count == 0) {
+        if (++emptyReads > 1000) break;
+        sleep(const Duration(milliseconds: 1));
+        continue;
+      }
+      emptyReads = 0;
+      final remaining = responseLength - responseBuilder.length;
+      responseBuilder.add(
+        Uint8List.sublistView(
+          scratch,
+          0,
+          count > remaining ? remaining : count,
+        ),
+      );
+    }
+    final responseBytes = responseBuilder.takeBytes();
+    if (responseBytes.length < responseLength) {
       throw const SocketException('Hiker host response frame truncated');
     }
-    final bodyBytes = Uint8List.sublistView(
-      responseBytes,
-      4,
-      responseLength + 4,
-    );
+    final bodyBytes = Uint8List.sublistView(responseBytes, 0, responseLength);
     final decoded = jsonDecode(utf8.decode(bodyBytes, allowMalformed: true));
     return decoded is Map
         ? decoded.map((key, value) => MapEntry(key.toString(), value))
@@ -866,3 +2451,48 @@ Map<String, dynamic> _bridgeRequest(
 }
 
 int _lineCount(String value) => '\n'.allMatches(value).length + 1;
+
+String? _prefetchUrl(String resolvedUrl) {
+  var value = resolvedUrl.trim();
+  final separator = value.lastIndexOf('##');
+  if (separator >= 0) value = value.substring(separator + 2);
+  final spec = HikerUrlCodec.parseRequest(value);
+  final requestUrl = HikerUrlCodec.requestUrlWithoutFragment(spec.url);
+  final uri = Uri.tryParse(requestUrl);
+  if (uri != null &&
+      uri.scheme == 'hiker' &&
+      requestUrl.startsWith('hiker://home')) {
+    return requestUrl;
+  }
+  if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+    return null;
+  }
+  return value;
+}
+
+String _listenerScript(String source, String input) {
+  final trimmed = source.trim();
+  final isFunction =
+      trimmed.startsWith('function') ||
+      RegExp(
+        r'^(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>',
+      ).hasMatch(trimmed);
+  if (!isFunction) return trimmed;
+  return 'return ($trimmed)(${jsonEncode(input)});';
+}
+
+class _HikerListener {
+  const _HikerListener(this.context, this.source);
+
+  final HikerExecutionContext context;
+  final String source;
+}
+
+class _HikerTask {
+  _HikerTask(this.context, this.source, this.timer);
+
+  final HikerExecutionContext context;
+  final String source;
+  final Timer timer;
+  bool running = false;
+}

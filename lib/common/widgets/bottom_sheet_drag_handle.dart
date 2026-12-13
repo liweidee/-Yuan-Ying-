@@ -6,6 +6,9 @@ abstract final class BottomSheetLayout {
   static const double draggableMinFactor = 0.4;
   static const double maxHeightFactor = 0.85;
   static const double contentGap = 10;
+  static const ValueKey<String> contentGapKey = ValueKey(
+    'hiker-sheet-content-gap',
+  );
 }
 
 /// 与首页一致的底部弹窗顶部拖拽条。

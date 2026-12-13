@@ -8,5 +8,8 @@ abstract final class HikerStorageKeys {
   static const String settingsBox = 'hiker_settings';
 
   static const String ruleOrderKey = 'rule_order';
+  static const String groupOrderKey = 'group_order';
   static const String lastUsedTitleKey = 'last_used_title';
+  static const String developerNameKey = 'developer_name';
+  static const String externalFileGrantsKey = 'external_file_grants';
 }

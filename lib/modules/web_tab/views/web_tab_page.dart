@@ -27,7 +27,7 @@ import 'package:yuanying/modules/web_tab/models/webhome_site.dart';
 import 'package:yuanying/modules/web_tab/services/ds_bridge_service.dart';
 import 'package:yuanying/modules/web_tab/services/ds_handlers.dart';
 import 'package:yuanying/modules/web_tab/services/webhome_runtime_service.dart';
-import 'package:yuanying/modules/web_tab/services/web_media_link_utils.dart';
+import 'package:yuanying/services/media/web_media_link_utils.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_tab_link_card.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_source_switch_dialog.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_tab_topbar.dart';

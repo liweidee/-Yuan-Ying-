@@ -2,6 +2,8 @@
 ///
 /// 这些函数依赖 QuickJS 内置 cheerio（或 CatLib 加载的 cheerio），
 /// 用于兼容 pdfh/pdfa/pd/pdfl、jsp 等 TVBox/CatVod 公共函数。
+///
+/// 该常量保持 CatVod 原有语义，不得混入 Hiker CommonParser 行为。
 const qjsCatVodHtmlParserJs = r'''
 (function() {
   var cheerio = globalThis.cheerio || globalThis.__full_cheerio__;
@@ -114,6 +116,17 @@ const qjsCatVodHtmlParserJs = r'''
       .replace(/\n/g, ' ');
   }
 
+  function nodeText(node) {
+    try {
+      if (node && typeof node.text === 'function') return node.text();
+      if (node && typeof node === 'function') {
+        var root = typeof node.root === 'function' ? node.root() : node('body');
+        if (root && typeof root.text === 'function') return root.text();
+      }
+    } catch (e) {}
+    return String(node == null ? '' : node);
+  }
+
   globalThis.pdfa = function(html, parse) {
     if (!html || !parse) return [];
     parse = parseHikerToJq(parse, false);
@@ -129,7 +142,13 @@ const qjsCatVodHtmlParserJs = r'''
     try { items = ret && ret.toArray ? ret.toArray() : []; } catch (e) {}
     for (var j = 0; j < items.length; j++) {
       try {
-        var itemHtml = doc.html(items[j]);
+        var selection = ret.eq(j);
+        var itemHtml = selection && selection.toString
+          ? selection.toString()
+          : '';
+        if (!itemHtml || itemHtml.indexOf('<') < 0) {
+          itemHtml = doc.html(items[j]);
+        }
         if (itemHtml) result.push(itemHtml);
       } catch (e) {}
     }
@@ -140,7 +159,7 @@ const qjsCatVodHtmlParserJs = r'''
     if (!html || !parse) return '';
     var doc = cheerio.load(html);
     if (parse === 'body&&Text' || parse === 'Text') {
-      return parseText(doc.text());
+      return parseText(nodeText(doc));
     }
     if (parse === 'body&&Html' || parse === 'Html') return doc.html();
 
@@ -158,7 +177,7 @@ const qjsCatVodHtmlParserJs = r'''
       if (!ret) return '';
     }
     if (!option) return String(ret);
-    if (option === 'Text') return ret ? parseText(ret.text()) : '';
+    if (option === 'Text') return ret ? parseText(nodeText(ret)) : '';
     if (option === 'Html') return ret ? ret.html() : '';
 
     var original = ret.clone();

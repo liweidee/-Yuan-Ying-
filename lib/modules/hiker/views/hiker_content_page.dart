@@ -1,17 +1,32 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/common/widgets/clearable_text_field.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_content_controller.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_expand_button.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_interaction_theme.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_styled_text.dart';
 
 class HikerContentPage extends StatefulWidget {
-  const HikerContentPage({super.key, this.rule, this.runtime});
+  const HikerContentPage({
+    super.key,
+    this.rule,
+    this.runtime,
+    this.onControllerCreated,
+  });
 
   final HikerRule? rule;
   final HikerRuntimeService? runtime;
+  final ValueChanged<HikerContentController>? onControllerCreated;
 
   @override
   State<HikerContentPage> createState() => _HikerContentPageState();
@@ -19,7 +34,11 @@ class HikerContentPage extends StatefulWidget {
 
 class _HikerContentPageState extends State<HikerContentPage> {
   late final HikerContentController controller;
+  late final ScrollController _scrollController;
+  late final Worker _pageWorker;
   late final String _tag;
+  bool _nextPageScheduled = false;
+  bool _immersiveToolbarScrolled = false;
 
   @override
   void initState() {
@@ -45,10 +64,38 @@ class _HikerContentPageState extends State<HikerContentPage> {
       ),
       tag: _tag,
     );
+    widget.onControllerCreated?.call(controller);
+    _scrollController = ScrollController();
+    _pageWorker = ever(controller.pageRevision, (_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _scrollController.hasClients) {
+          _scrollController.jumpTo(0);
+        }
+        if (mounted && _immersiveToolbarScrolled) {
+          setState(() => _immersiveToolbarScrolled = false);
+        }
+      });
+    });
+    final openSearch = arguments is Map && arguments['openSearch'] == true;
+    final initialSearch = arguments is Map
+        ? arguments['initialSearch']?.toString().trim() ?? ''
+        : '';
+    if (openSearch || initialSearch.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (initialSearch.isNotEmpty) {
+          controller.search(initialSearch);
+        } else {
+          _showSearch(controller.rule);
+        }
+      });
+    }
   }
 
   @override
   void dispose() {
+    _pageWorker.dispose();
+    _scrollController.dispose();
     Get.delete<HikerContentController>(tag: _tag, force: true);
     super.dispose();
   }
@@ -56,117 +103,452 @@ class _HikerContentPageState extends State<HikerContentPage> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return PopScope(
-      canPop: false,
-      onPopInvokedWithResult: (didPop, _) async {
-        if (didPop) return;
-        if (controller.history.isNotEmpty) {
-          await controller.goBack();
-          return;
-        }
-        if (mounted) Navigator.of(context).pop();
-      },
-      child: Scaffold(
-        appBar: AppBar(
-          title: Obx(() => Text(controller.displayTitle)),
-          actions: [
-            IconButton(
-              tooltip: '搜索',
-              onPressed: () => _showSearch(controller.rule),
-              icon: const Icon(Icons.search),
-            ),
-            IconButton(
-              tooltip: '刷新',
-              onPressed: controller.refreshPage,
-              icon: const Icon(Icons.refresh),
-            ),
-            const SizedBox(width: 6),
-          ],
-        ),
-        body: Obx(() {
-          if (controller.loading.value && controller.items.isEmpty) {
-            return const Center(
-              child: CircularProgressIndicator(strokeWidth: 2),
-            );
+    return HikerInteractionTheme(
+      child: PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) async {
+          if (didPop) return;
+          if (controller.loading.value && controller.items.isNotEmpty) return;
+          if (controller.history.isNotEmpty) {
+            await controller.goBack();
+            return;
           }
-          if (controller.error.value.isNotEmpty) {
-            return _HikerError(
-              message: controller.error.value,
-              warnings: controller.warnings,
-              onRetry: controller.refreshPage,
-            );
-          }
-          return RefreshIndicator(
-            onRefresh: controller.refreshPage,
-            child: CustomScrollView(
-              slivers: [
-                if (controller.warnings.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: _WarningBar(warnings: controller.warnings),
-                  ),
-                SliverToBoxAdapter(
-                  child: _HeaderFilters(controller: controller),
-                ),
-                SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(8, 2, 8, 24),
-                  sliver: SliverToBoxAdapter(
-                    child: controller.items.isEmpty
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: 80),
-                            child: Center(
-                              child: Text(
-                                '这个页面没有返回内容',
-                                style: TextStyle(
-                                  color: colors.onSurfaceVariant,
+          final navigator = Navigator.of(context);
+          await controller.closePage();
+          if (mounted) navigator.pop();
+        },
+        child: Obx(() {
+          final flags =
+              controller.pageFlags.value ??
+              HikerUrlFlags.parse(controller.currentUrl);
+          final secondaryPage = controller.isSecondaryPage;
+          final overlayToolbar = secondaryPage && flags.usesOverlayToolbar;
+          final fullBleed = secondaryPage && flags.usesFullBleed;
+          final hideAppBar = overlayToolbar || fullBleed;
+          final gameClose = secondaryPage && flags.usesGameCloseButton;
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              Scaffold(
+                extendBodyBehindAppBar: overlayToolbar,
+                appBar: hideAppBar
+                    ? overlayToolbar
+                          ? AppBar(
+                              backgroundColor: Colors.transparent,
+                              elevation: 0,
+                              scrolledUnderElevation: 0,
+                              surfaceTintColor: Colors.transparent,
+                              flexibleSpace: _ImmersiveToolbarBackground(
+                                visible: _immersiveToolbarScrolled,
+                              ),
+                              title: Obx(
+                                () => Text(controller.displayTitle),
+                              ),
+                              actions: _pageActions(includeMenu: true),
+                            )
+                          : null
+                    : AppBar(
+                        title: Obx(() => Text(controller.displayTitle)),
+                        actions: _pageActions(),
+                      ),
+                body: Obx(() {
+                  if (controller.loading.value && controller.items.isEmpty) {
+                    return const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    );
+                  }
+                  if (controller.error.value.isNotEmpty &&
+                      controller.items.isEmpty) {
+                    return _HikerError(
+                      message: controller.error.value,
+                      warnings: controller.warnings,
+                      onRetry: controller.refreshPage,
+                    );
+                  }
+                  final scrollView = NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification.metrics.axis == Axis.vertical) {
+                        _setImmersiveToolbarScrolled(
+                          notification.metrics.pixels > 0,
+                        );
+                        if (notification.metrics.extentAfter < 320) {
+                          _scheduleNextPage();
+                        }
+                      }
+                      return false;
+                    },
+                    child: CustomScrollView(
+                      controller: _scrollController,
+                      slivers: [
+                        if (controller.history.isEmpty)
+                          SliverToBoxAdapter(
+                            child: _HeaderFilters(controller: controller),
+                          ),
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(0, 2, 0, 0),
+                          sliver: SliverToBoxAdapter(
+                            child: controller.items.isEmpty
+                                ? Padding(
+                                    padding: const EdgeInsets.only(top: 80),
+                                    child: Center(
+                                      child: Text(
+                                        '这个页面没有返回内容',
+                                        style: TextStyle(
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : HikerListRenderer(
+                                    items: controller.items,
+                                    onOpen: controller.openItem,
+                                    onInput: controller.executeInput,
+                                    onInputChange:
+                                        controller.executeInputChange,
+                                    onLoadMore: controller.loadNextPage,
+                                    onLongAction: controller.executeLongAction,
+                                    onOpenUrl: (url) => controller.openUrl(url),
+                                    onWebPlayback: (payload) =>
+                                        controller.openWebPlayback(payload),
+                                    onWebRule: (payload) =>
+                                        controller.openWebRule(payload),
+                                    onWebUrlInterceptor:
+                                        controller.evaluateWebUrlInterceptor,
+                                    pageHorizontalInset: 0,
+                                    revision: controller.pageRevision.value,
+                                    forceSyncRevision:
+                                        controller.inputCommitRevision.value,
+                                  ),
+                          ),
+                        ),
+                        if (controller.loadingNext.value)
+                          const SliverToBoxAdapter(
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                              child: Center(
+                                child: SizedBox.square(
+                                  dimension: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 ),
                               ),
                             ),
-                          )
-                        : HikerListRenderer(
-                            items: controller.items,
-                            onOpen: controller.openItem,
-                            onInput: controller.executeInput,
-                            onLoadMore: controller.loadNextPage,
                           ),
+                        if (controller.noMore.value)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              key: const ValueKey('hiker-no-more'),
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                12,
+                                16,
+                                8,
+                              ),
+                              child: Center(
+                                child: Text(
+                                  '没有更多了',
+                                  style: TextStyle(
+                                    color: colors.onSurfaceVariant,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        SliverToBoxAdapter(
+                          child: SizedBox(
+                            key: const ValueKey('hiker-content-bottom-inset'),
+                            height: HikerPageInsets.scrollBottom(context),
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                  return flags.noRefresh
+                      ? scrollView
+                      : RefreshIndicator(
+                          onRefresh: controller.refreshPage,
+                          child: scrollView,
+                        );
+                }),
+              ),
+              Obx(() {
+                if (!controller.loadingOverlayEnabled.value ||
+                    !controller.loading.value ||
+                    controller.items.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+                return const _HikerLoadingOverlay();
+              }),
+              if (gameClose)
+                Positioned(
+                  top: MediaQuery.paddingOf(context).top + 15,
+                  right: 15,
+                  child: Semantics(
+                    button: true,
+                    label: '退出页面',
+                    child: Material(
+                      key: const ValueKey('hiker-game-close'),
+                      color: const Color(0x80FFFFFF),
+                      shape: const CircleBorder(),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: _exitPage,
+                        child: const SizedBox.square(
+                          dimension: 24,
+                          child: Icon(
+                            Icons.adjust_rounded,
+                            size: 18,
+                            color: Color(0xFF4A4A4A),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ],
-            ),
+            ],
           );
         }),
       ),
     );
   }
 
+  List<Widget> _pageActions({bool includeMenu = false}) {
+    return [
+      IconButton(
+        tooltip: '搜索',
+        onPressed: () => _showSearch(controller.rule),
+        icon: const Icon(Icons.search),
+      ),
+      IconButton(
+        tooltip: '刷新',
+        onPressed: controller.refreshPage,
+        icon: const Icon(Icons.refresh),
+      ),
+      if (includeMenu)
+        IconButton(
+          tooltip: '页面菜单',
+          onPressed: _showPageMenu,
+          icon: const Icon(Icons.more_vert),
+        ),
+      const SizedBox(width: 6),
+    ];
+  }
+
+  void _setImmersiveToolbarScrolled(bool scrolled) {
+    if (!mounted || _immersiveToolbarScrolled == scrolled) return;
+    setState(() => _immersiveToolbarScrolled = scrolled);
+  }
+
+  Future<void> _exitPage() async {
+    final navigator = Navigator.of(context);
+    await controller.closePage();
+    if (mounted) navigator.pop();
+  }
+
   Future<void> _showSearch(HikerRule rule) async {
-    final editor = TextEditingController();
     final value = await showDialog<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text('搜索 ${rule.displayTitle}'),
-        content: ClearableTextField(
-          controller: editor,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: rule.searchFind.trim().isEmpty ? '当前小程序未配置搜索' : '输入关键词',
-          ),
-          onSubmitted: (value) => Navigator.pop(context, value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, editor.text),
-            child: const Text('搜索'),
-          ),
-        ],
+      builder: (context) => _HikerSearchDialog(
+        title: rule.displayTitle,
+        enabled: rule.searchFind.trim().isNotEmpty,
       ),
     );
-    editor.dispose();
     if (value == null || value.trim().isEmpty) return;
     await controller.search(value);
+  }
+
+  Future<void> _showPageMenu() async {
+    final action = await showHikerAdaptiveBottomSheet<String>(
+      context: context,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.refresh),
+              title: const Text('刷新页面'),
+              onTap: () => Navigator.pop(context, 'refresh'),
+            ),
+            if (controller.rule.searchFind.trim().isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.search),
+                title: const Text('搜索'),
+                onTap: () => Navigator.pop(context, 'search'),
+              ),
+            ListTile(
+              leading: const Icon(Icons.copy_outlined),
+              title: const Text('复制页面链接'),
+              onTap: () => Navigator.pop(context, 'copy'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.exit_to_app),
+              title: const Text('退出页面'),
+              onTap: () => Navigator.pop(context, 'exit'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case 'refresh':
+        await controller.refreshPage();
+      case 'search':
+        await _showSearch(controller.rule);
+      case 'copy':
+        await Clipboard.setData(
+          ClipboardData(text: controller.currentUrl),
+        );
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('页面链接已复制')),
+          );
+        }
+      case 'exit':
+        await controller.closePage();
+        if (mounted) Navigator.of(context).pop();
+    }
+  }
+
+  void _scheduleNextPage() {
+    if (_nextPageScheduled ||
+        controller.loading.value ||
+        controller.loadingNext.value ||
+        !controller.hasNextPage.value) {
+      return;
+    }
+    _nextPageScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _nextPageScheduled = false;
+      if (mounted) {
+        controller.loadNextPage();
+      }
+    });
+  }
+}
+
+class _HikerLoadingOverlay extends StatelessWidget {
+  const _HikerLoadingOverlay();
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Stack(
+      key: const ValueKey('hiker-navigation-loading'),
+      children: [
+        const ModalBarrier(
+          dismissible: false,
+          color: Color(0x66000000),
+        ),
+        Center(
+          child: Material(
+            color: colors.surface,
+            elevation: 12,
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox(
+              width: 156,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 22,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox.square(
+                      dimension: 28,
+                      child: CircularProgressIndicator(strokeWidth: 2.5),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      '加载中...',
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: colors.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _HikerSearchDialog extends StatefulWidget {
+  const _HikerSearchDialog({required this.title, required this.enabled});
+
+  final String title;
+  final bool enabled;
+
+  @override
+  State<_HikerSearchDialog> createState() => _HikerSearchDialogState();
+}
+
+class _HikerSearchDialogState extends State<_HikerSearchDialog> {
+  final TextEditingController _editor = TextEditingController();
+
+  @override
+  void dispose() {
+    _editor.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text('搜索 ${widget.title}'),
+      content: ClearableTextField(
+        controller: _editor,
+        autofocus: true,
+        decoration: InputDecoration(
+          hintText: widget.enabled ? '输入关键词' : '当前小程序未配置搜索',
+        ),
+        onSubmitted: widget.enabled
+            ? (value) => Navigator.pop(context, value)
+            : null,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: widget.enabled
+              ? () => Navigator.pop(context, _editor.text)
+              : null,
+          child: const Text('搜索'),
+        ),
+      ],
+    );
+  }
+}
+
+class _ImmersiveToolbarBackground extends StatelessWidget {
+  const _ImmersiveToolbarBackground({required this.visible});
+
+  final bool visible;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox.expand(
+      key: const ValueKey('hiker-immersive-toolbar-blur'),
+      child: visible
+          ? ClipRect(
+              child: BackdropFilter(
+                filter: ui.ImageFilter.blur(sigmaX: 10, sigmaY: 10),
+                child: const ColoredBox(color: Color(0x80FFFFFF)),
+              ),
+            )
+          : null,
+    );
   }
 }
 
@@ -193,7 +575,6 @@ class _HeaderFilters extends StatelessWidget {
         _FilterRow(
           label: label,
           values: [
-            (name: '全部', url: ''),
             for (var index = 0; index < items.length; index++)
               (
                 name: items[index],
@@ -240,7 +621,8 @@ class _HeaderFilters extends StatelessWidget {
 
   static List<String> _splitValues(String value) {
     return value
-        .split(RegExp(r'[,，]'))
+        .replaceAll('&amp;', '&')
+        .split('&')
         .map((entry) => entry.trim())
         .where((entry) => entry.isNotEmpty)
         .toList(growable: false);
@@ -262,59 +644,109 @@ class _FilterRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 42,
-      child: Row(
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(left: 12),
-            child: Text(label, style: const TextStyle(fontSize: 12)),
+    return Semantics(
+      label: label,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(5, 0, 5, 9),
+        child: SizedBox(
+          height: 30,
+          child: Row(
+            children: [
+              Expanded(
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  padding: EdgeInsets.zero,
+                  itemCount: values.length,
+                  itemBuilder: (context, index) {
+                    final item = values[index];
+                    return Padding(
+                      padding: EdgeInsets.only(
+                        left: 5,
+                        right: index == values.length - 1 ? 5 : 0,
+                      ),
+                      child: _FilterChip(
+                        title: item.name,
+                        selected: selected == item.name,
+                        onTap: () => onSelect(item.name, item.url),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 3),
+                child: HikerExpandButton(
+                  onPressed: () => _showExpanded(context),
+                ),
+              ),
+            ],
           ),
-          Expanded(
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              itemCount: values.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 6),
-              itemBuilder: (context, index) {
-                final item = values[index];
-                return ChoiceChip(
-                  label: Text(item.name),
-                  selected: item.name == '全部'
-                      ? selected.isEmpty
-                      : selected == item.name,
-                  onSelected: (_) => onSelect(item.name, item.url),
-                  visualDensity: VisualDensity.compact,
-                );
-              },
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
+
+  Future<void> _showExpanded(BuildContext context) {
+    return showHikerChoiceGridDialog<String>(
+      context: context,
+      title: '请选择分类',
+      entries: [
+        for (final item in values)
+          HikerChoiceEntry(
+            value: item.name,
+            label: item.name,
+            selected: selected == item.name,
+          ),
+      ],
+    ).then((value) {
+      if (value != null) {
+        final item = values.firstWhere((entry) => entry.name == value);
+        onSelect(item.name, item.url);
+      }
+    });
+  }
 }
 
-class _WarningBar extends StatelessWidget {
-  const _WarningBar({required this.warnings});
+class _FilterChip extends StatelessWidget {
+  const _FilterChip({
+    required this.title,
+    required this.selected,
+    required this.onTap,
+  });
 
-  final List<String> warnings;
+  final String title;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-      padding: const EdgeInsets.all(10),
-      decoration: BoxDecoration(
-        color: colors.tertiaryContainer.withValues(alpha: 0.6),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Text(
-        warnings.take(3).join('；'),
-        maxLines: 3,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(fontSize: 12, color: colors.onTertiaryContainer),
+    return Material(
+      key: ValueKey('hiker-filter-chip-$title'),
+      color: selected ? const Color(0xF0E6F3E6) : const Color(0xFFF5F5F5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 30),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+            child: Center(
+              widthFactor: 1,
+              child: HikerStyledText(
+                title,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 16,
+                  color: selected
+                      ? const Color(0xFF109D58)
+                      : const Color(0xFF222222),
+                  fontWeight: selected ? FontWeight.w600 : null,
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

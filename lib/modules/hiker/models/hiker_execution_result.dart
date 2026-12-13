@@ -9,6 +9,8 @@ class HikerExecutionResult {
     this.actionUrl,
     this.error,
     this.warnings = const [],
+    this.resultSet = false,
+    this.refreshRequested = false,
   });
 
   final Object? rawResult;
@@ -18,6 +20,8 @@ class HikerExecutionResult {
   final String? actionUrl;
   final String? error;
   final List<String> warnings;
+  final bool resultSet;
+  final bool refreshRequested;
 
   bool get success => error == null;
 }

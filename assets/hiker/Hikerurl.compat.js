@@ -39,6 +39,20 @@
         webLazy: "webRule://",
     };
 
+    globalThis.__hikerNeedsLegacyDeclarationSource = function(source) {
+        let value = String(source == null ? "" : source);
+        return (
+            /\b(?:if|while|for)\s*\([^)]*\)\s*(?:let|const)\b/.test(value) ||
+            /\b(?:let|const)\s+[A-Za-z_$][\w$]*\s*,[^;\n]*\b([A-Za-z_$][\w$]*)\s*=\s*\1\b/.test(value)
+        );
+    };
+    globalThis.__hikerPrepareModuleSource = function(source) {
+        let value = String(source == null ? "" : source);
+        return globalThis.__hikerNeedsLegacyDeclarationSource(value)
+            ? globalThis.__hikerLegacyDeclarationSource(value)
+            : value;
+    };
+
     function HikerUrl(param1, param2, param3, param4) {
         this.param = param1 || "";
         this.param1 = param1 === "" ? "" : (param1 || head.empty);
@@ -86,11 +100,39 @@
             },
             'js': function(module) {
                 let script = getScript(module);
-                let templateFn = new Function("module", "exports", "__filename", script);
+                script = globalThis.__hikerPrepareModuleSource(script);
                 let exports = module.exports;
                 let thisValue = exports;
                 let filename = module.id;
-                templateFn.call(thisValue, module, exports, filename);
+                function execute(source) {
+                    let templateFn = new Function(
+                        "module", "exports", "__filename", source
+                    );
+                    templateFn.call(thisValue, module, exports, filename);
+                }
+                try {
+                    execute(script);
+                } catch (error) {
+                    let message = String(error).toLowerCase();
+                    let incompatible = (
+                        message.indexOf("invalid redefinition") >= 0 ||
+                        message.indexOf("redeclaration") >= 0 ||
+                        message.indexOf("lexical declarations can't appear") >= 0
+                    );
+                    if (!incompatible) throw error;
+                    try {
+                        execute(
+                            globalThis.__hikerCallHost(
+                                "prepareLegacyDeclaration", [script]
+                            )
+                        );
+                    } catch (retryError) {
+                        throw new Error(
+                            'Module "' + module.id +
+                            '" legacy transform failed: ' + String(retryError)
+                        );
+                    }
+                }
             }
         }
 
@@ -110,6 +152,29 @@
             }
             $.exports = $temp[0];
             $.importParam = $temp[1];
+            const flutterNativeHosts = new Set([
+                'NativeCarousel',
+                'CategoryFilter',
+                'FloatingCategories',
+                'DetailHeader',
+                'MovieDetailHeader',
+                'ExpandableIntro'
+            ]);
+            const pageName = this.id
+                .split(/[?#]/)[0]
+                .split('/')
+                .pop();
+            if (
+                flutterNativeHosts.has(pageName) &&
+                this.exports &&
+                typeof this.exports.mount === 'function'
+            ) {
+                // The Flutter renderer consumes nativeCarousel/nativeView
+                // payloads directly. Avoid a second Android View host mount.
+                this.exports.mount = function() {
+                    return null;
+                };
+            }
         }
 
         function getScript(module) { //处理子页面和js:
@@ -174,7 +239,7 @@
                     return false;
                 }
             }
-            let jsKey = ["var ", "let ", "const ", "this.", "function", "eval(", "call(", "eval (", "call (", " => ", ")=>"];
+            let jsKey = ["var ", "let ", "const ", "this.", "function", "eval(", "call(", "eval (", "call (", " => ", ")=>", "module.exports", "exports.", "define(", "(()", "use strict"];
             for (let s of jsKey) {
                 if (code.includes(s)) {
                     return true;
@@ -405,6 +470,12 @@
 
     function goPreRule() {
         let includeMark = ["@include start", "@include end"]
+        if (
+            !globalThis.__hikerRealRequireReady ||
+            globalThis.__hikerPreRuleDone
+        ) {
+            return;
+        }
         if (!(typeof MY_RULE !== "undefined" && MY_RULE && MY_RULE.preRule)) {
             return;
         }
@@ -432,6 +503,7 @@
                     }
                 }
             }
+            globalThis.__hikerPreRuleDone = true;
         } catch (e) {
             throw Error("引入预处理插件失败\nat " + String(e));
         }
@@ -443,7 +515,14 @@
             args[j] = $.stringify(arr[i]);
         }
         if (typeof arr[0] === "function") {
-            return "(" + arr[0].__toString__() + ")(" + args.toString() + ")";
+            const source = arr[0].__toString__();
+            // 文件选择器回调依赖选择完成后才写入的全局 PATH。海阔规则常直接
+            // 使用 $.toString(function(){...PATH...})，此时若立即执行只会把
+            // undefined 保存下来；保留函数源码，交给选择器产生 PATH 后调用。
+            if (args.length === 0 && /\bPATH\b/.test(source)) {
+                return "(" + source + ")";
+            }
+            return "(" + source + ")(" + args.toString() + ")";
         } else {
             return "";
         }
@@ -513,7 +592,25 @@
         enumerable: true,
         configurable: false
     });
-    goPreRule();
+    if (typeof windows.$$$ === "undefined") {
+        function $$$() {
+            return $.apply(null, arguments);
+        }
+        Object.assign($$$, $);
+        $$$.fn = $.fn;
+        $$$.prototype = $.prototype;
+        $$$.toString = function () {
+            if (arguments.length === 0) return "$$$";
+            return $.toString.apply($, arguments);
+        };
+        Object.defineProperty(windows, "$$$", {
+            value: $$$,
+            writable: true,
+            enumerable: true,
+            configurable: true
+        });
+    }
+    globalThis.__hikerGoPreRule = goPreRule;
     if (typeof $.initHiker === "function") {
         $.initHiker();
     }

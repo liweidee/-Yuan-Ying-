@@ -11,8 +11,10 @@ import 'package:yuanying/http/debug_log_interceptor.dart';
 abstract final class HttpClientFactory {
   static late final Dio dio;
   static late final Dio http11Dio;
+  static bool _initialized = false;
 
   static void init() {
+    if (_initialized) return;
     final baseOptions = BaseOptions(
       // ===== 保持与 T4ApiService 原配置一致：15s/30s =====
       connectTimeout: const Duration(seconds: 15),
@@ -59,6 +61,7 @@ abstract final class HttpClientFactory {
     // 调试日志拦截器（无论 debug 模式都添加，由开关控制是否记录）
     dio.interceptors.add(DebugLogInterceptor());
     http11Dio.interceptors.add(DebugLogInterceptor());
+    _initialized = true;
   }
 
   static (IOHttpClientAdapter, ConnectionManager?) _createPool() {

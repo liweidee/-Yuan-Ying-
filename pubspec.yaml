@@ -85,6 +85,7 @@ dependencies:
   dynamic_color: ^1.8.1
   easy_debounce: ^2.0.3
   encrypt: ^5.0.3
+  pointycastle: ^3.9.1
   enough_convert: ^1.6.0
   expandable: ^5.0.1
   extended_nested_scroll_view:
@@ -125,6 +126,7 @@ dependencies:
   hive_ce: ^2.19.3
   html: ^0.15.4
   http2: ^2.3.1
+  image: ^4.13.1
   image_cropper: ^12.0.0
   image_picker: ^1.1.2
   intl: ^0.20.2
@@ -186,6 +188,7 @@ dependencies:
   pure_ftp: ^0.7.5
   dartssh2: ^2.14.0
   smb_connect: ^0.0.9
+  qr: ^3.0.3
   qjs_ultra:
     git:
       url: https://github.com/hjdhnx/qjs_ultra
@@ -269,6 +272,7 @@ flutter:
     - path: assets/js/lib/drpy3_fix/
       platforms: [ios, linux, macos]
     - path: assets/hiker/
+    - path: assets/hiker/manual/
     - path: assets/web/phone_push/
 
   fonts:

@@ -9,6 +9,7 @@ import 'package:yuanying/http/init.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_cloud_paste_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_import_detector.dart';
+import 'package:yuanying/modules/hiker/services/hiker_paths.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 
 class HikerImportResult {
@@ -35,6 +36,22 @@ class HikerImportResult {
   bool get success => error == null && rules.isNotEmpty;
 }
 
+class HikerImportPreview {
+  const HikerImportPreview({
+    required this.kind,
+    this.rules = const [],
+    this.warnings = const [],
+    this.error,
+  });
+
+  final HikerImportKind kind;
+  final List<HikerRule> rules;
+  final List<String> warnings;
+  final String? error;
+
+  bool get success => error == null && rules.isNotEmpty;
+}
+
 class HikerImportService {
   HikerImportService(this.store, {this.cloudPasteService});
 
@@ -43,6 +60,115 @@ class HikerImportService {
 
   static const int _maxDownloadBytes = 64 * 1024 * 1024;
   static const int _maxArchiveEntries = 5000;
+
+  /// 只解析剪贴板内容，不写入规则库。
+  ///
+  /// 单个规则由编辑页确认后再保存；多规则和外部订阅仍交给现有批量导入
+  /// 流程处理：此处返回空规则，由调用方继续走 `importText`。
+  Future<HikerImportPreview> previewText(String text) async {
+    final cloudEntries = HikerCloudPasteService.extractEntries(text);
+    var candidate = HikerImportDetector.detect(text);
+    if (candidate.kind == HikerImportKind.unsupported &&
+        cloudEntries.length == 1) {
+      final cloud = await (cloudPasteService ?? HikerCloudPasteService())
+          .parsePaste(cloudEntries.single.token);
+      if (!cloud.startsWith('error:')) {
+        candidate = HikerImportDetector.detect(cloud);
+      } else {
+        return HikerImportPreview(
+          kind: HikerImportKind.unsupported,
+          warnings: candidate.warnings,
+          error: cloud.substring('error:'.length),
+        );
+      }
+    }
+    if (candidate.kind == HikerImportKind.unsupported) {
+      return HikerImportPreview(
+        kind: candidate.kind,
+        warnings: candidate.warnings,
+        error: '没有识别到可编辑的小程序规则',
+      );
+    }
+    if (candidate.externalUrl case final source?) {
+      return previewExternalSource(source, warnings: candidate.warnings);
+    }
+    return HikerImportPreview(
+      kind: candidate.kind,
+      rules: candidate.rules,
+      warnings: candidate.warnings,
+    );
+  }
+
+  Future<HikerImportPreview> previewExternalSource(
+    String source, {
+    List<String> warnings = const [],
+  }) async {
+    final normalized = source.trim();
+    try {
+      List<int> bytes;
+      if (normalized.startsWith('http://') ||
+          normalized.startsWith('https://')) {
+        final response = await HttpClientFactory.http11Dio.get<List<int>>(
+          normalized,
+          options: Options(responseType: ResponseType.bytes),
+        );
+        final status = response.statusCode ?? 0;
+        if (status < 200 || status >= 300) {
+          return HikerImportPreview(
+            kind: HikerImportKind.externalUrl,
+            warnings: warnings,
+            error: '规则来源下载失败：HTTP $status',
+          );
+        }
+        bytes = response.data ?? const [];
+      } else {
+        final file = _resolveLocalRuleSource(normalized);
+        if (file == null) {
+          return HikerImportPreview(
+            kind: HikerImportKind.externalUrl,
+            warnings: warnings,
+            error: '规则来源必须是 http、file:// 或 hiker:// 地址',
+          );
+        }
+        if (!file.existsSync()) {
+          return HikerImportPreview(
+            kind: HikerImportKind.externalUrl,
+            warnings: warnings,
+            error: '规则文件不存在：$normalized',
+          );
+        }
+        bytes = await file.readAsBytes();
+      }
+      if (bytes.length > _maxDownloadBytes) {
+        return HikerImportPreview(
+          kind: HikerImportKind.externalUrl,
+          warnings: warnings,
+          error: '规则来源超过 64 MB，已拒绝解析',
+        );
+      }
+      final candidate = HikerImportDetector.detect(
+        utf8.decode(bytes, allowMalformed: true),
+      );
+      if (!candidate.isImportable) {
+        return HikerImportPreview(
+          kind: candidate.kind,
+          warnings: [...warnings, ...candidate.warnings],
+          error: '没有识别到可编辑的小程序规则',
+        );
+      }
+      return HikerImportPreview(
+        kind: candidate.kind,
+        rules: candidate.rules,
+        warnings: [...warnings, ...candidate.warnings],
+      );
+    } catch (error) {
+      return HikerImportPreview(
+        kind: HikerImportKind.externalUrl,
+        warnings: warnings,
+        error: '读取规则来源失败：$error',
+      );
+    }
+  }
 
   Future<HikerImportResult> importText(
     String text, {
@@ -76,7 +202,7 @@ class HikerImportService {
       );
     }
     if (candidate.externalUrl case final url?) {
-      return importUrl(url, conflictPolicy: conflictPolicy);
+      return importExternalSource(url, conflictPolicy: conflictPolicy);
     }
     return _writeCandidate(candidate, conflictPolicy);
   }
@@ -117,7 +243,7 @@ class HikerImportService {
       }
       final result = candidate.externalUrl == null
           ? await _writeCandidate(candidate, conflictPolicy)
-          : await importUrl(
+          : await importExternalSource(
               candidate.externalUrl!,
               conflictPolicy: conflictPolicy,
             );
@@ -175,6 +301,61 @@ class HikerImportService {
         error: '订阅下载失败：$error',
       );
     }
+  }
+
+  Future<HikerImportResult> importExternalSource(
+    String source, {
+    HikerImportConflictPolicy conflictPolicy =
+        HikerImportConflictPolicy.overwrite,
+  }) async {
+    final normalized = source.trim();
+    if (normalized.startsWith('http://') || normalized.startsWith('https://')) {
+      return importUrl(normalized, conflictPolicy: conflictPolicy);
+    }
+    final file = _resolveLocalRuleSource(normalized);
+    if (file == null) {
+      return const HikerImportResult(
+        kind: HikerImportKind.unsupported,
+        error: '规则来源必须是 http、file:// 或 hiker:// 地址',
+      );
+    }
+    if (!file.existsSync()) {
+      return HikerImportResult(
+        kind: HikerImportKind.unsupported,
+        error: '规则文件不存在：$normalized',
+      );
+    }
+    try {
+      return importBytes(
+        await file.readAsBytes(),
+        sourceName: path.basename(file.path),
+        conflictPolicy: conflictPolicy,
+      );
+    } catch (error) {
+      return HikerImportResult(
+        kind: HikerImportKind.unsupported,
+        error: '读取规则文件失败：$error',
+      );
+    }
+  }
+
+  File? _resolveLocalRuleSource(String source) {
+    if (source.toLowerCase().startsWith('file://')) {
+      final uri = Uri.tryParse(source);
+      return uri == null ? null : File.fromUri(uri);
+    }
+    if (!source.toLowerCase().startsWith('hiker://files/')) return null;
+    var relative = source.substring('hiker://files/'.length);
+    try {
+      relative = Uri.decodeFull(relative);
+    } on ArgumentError {
+      // Keep raw Unicode paths when the URL contains unescaped characters.
+    }
+    final candidate = path.normalize(
+      path.join(store.paths.root.path, relative.replaceAll('\\', '/')),
+    );
+    if (!HikerPaths.isWithin(store.paths.root, candidate)) return null;
+    return File(candidate);
   }
 
   Future<HikerImportResult> importFile(

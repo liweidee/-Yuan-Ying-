@@ -1,28 +1,40 @@
+import 'dart:async';
 import 'dart:io';
 
-import 'package:collection/collection.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/common/widgets/clearable_text_field.dart';
-import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_controller.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
+import 'package:yuanying/modules/hiker/models/hiker_rule_draft.dart';
 import 'package:yuanying/modules/hiker/services/hiker_import_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_export_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_cloud_paste_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_paths.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_action_dialog.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_expand_button.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_group_manager_sheet.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_interaction_theme.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_runtime_plugin_guide.dart';
 import 'package:yuanying/utils/platform_utils.dart';
 
 class HikerPage extends StatefulWidget {
-  const HikerPage({super.key, this.runtimeFactory});
+  const HikerPage({
+    super.key,
+    this.runtimeFactory,
+    this.qjsPluginStateProvider,
+  });
 
   final HikerRuntimeService Function()? runtimeFactory;
+  final HikerQjsPluginStateProvider? qjsPluginStateProvider;
 
   @override
   State<HikerPage> createState() => _HikerPageState();
@@ -33,6 +45,10 @@ class _HikerPageState extends State<HikerPage>
   late final HikerController controller;
   bool _storeAvailable = false;
   final searchController = TextEditingController();
+  final Set<String> _selectedRules = <String>{};
+  bool _selectionMode = false;
+  bool _sortingMode = false;
+  List<HikerRule>? _sortedRules;
 
   @override
   bool get wantKeepAlive => true;
@@ -63,171 +79,347 @@ class _HikerPageState extends State<HikerPage>
         body: Center(child: Text('小程序规则库初始化失败，请重启后重试')),
       );
     }
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      appBar: AppBar(
-        automaticallyImplyLeading: false,
-        title: const Text('小程序'),
-        actions: [
-          IconButton(
-            tooltip: '从剪贴板导入',
-            onPressed: _importClipboard,
-            icon: const Icon(Icons.content_paste_go, size: 21),
+    return HikerInteractionTheme(
+      child: Scaffold(
+        backgroundColor: Colors.transparent,
+        appBar: AppBar(
+          automaticallyImplyLeading: false,
+          leading: _selectionMode || _sortingMode
+              ? IconButton(
+                  tooltip: _selectionMode ? '退出批量管理' : '完成排序',
+                  onPressed: _selectionMode
+                      ? _exitSelectionMode
+                      : _exitSortingMode,
+                  icon: Icon(_selectionMode ? Icons.close : Icons.check),
+                )
+              : null,
+          title: Text(
+            _selectionMode
+                ? '已选 ${_selectedRules.length} 个'
+                : _sortingMode
+                ? '拖动排序'
+                : '小程序',
           ),
-          IconButton(
-            tooltip: '导入文件',
-            onPressed: _importFile,
-            icon: const Icon(Icons.file_open_outlined, size: 21),
-          ),
-          IconButton(
-            tooltip: '更多',
-            onPressed: _showMore,
-            icon: const Icon(Icons.more_vert, size: 21),
-          ),
-          const SizedBox(width: 6),
-        ],
-      ),
-      body: Obx(() {
-        if (controller.loading.value && controller.rules.isEmpty) {
-          return const Center(child: CircularProgressIndicator(strokeWidth: 2));
-        }
-        if (controller.error.value.isNotEmpty) {
-          return _ErrorState(
-            message: controller.error.value,
-            onRetry: controller.load,
-          );
-        }
-        if (controller.rules.isEmpty) {
-          return _EmptyState(
-            onClipboard: _importClipboard,
-            onFile: _importFile,
-            onUrl: _importUrl,
-          );
-        }
-        final visible = controller.filteredRules(searchController.text);
-        return Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-              child: ClearableTextField(
-                controller: searchController,
-                onChanged: (_) => setState(() {}),
-                onSubmitted: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  hintText: '搜索小程序、作者或分组',
-                  prefixIcon: const Icon(Icons.search, size: 20),
-                  filled: true,
-                  fillColor: colors.surfaceContainerHighest.withValues(
-                    alpha: 0.45,
-                  ),
-                  isDense: true,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
+          actions: [
+            if (_sortingMode) ...[
+              TextButton(
+                onPressed: _exitSortingMode,
+                child: const Text('完成'),
+              ),
+            ] else if (!_selectionMode) ...[
+              IconButton(
+                tooltip: '新增小程序',
+                onPressed: _openEditor,
+                icon: const Icon(Icons.add, size: 23),
+              ),
+              IconButton(
+                tooltip: '从剪贴板导入',
+                onPressed: _importClipboard,
+                icon: const Icon(Icons.content_paste_go, size: 21),
+              ),
+              IconButton(
+                tooltip: '导入文件',
+                onPressed: _importFile,
+                icon: const Icon(Icons.file_open_outlined, size: 21),
+              ),
+              IconButton(
+                tooltip: '更多',
+                onPressed: _showMore,
+                icon: const Icon(Icons.more_vert, size: 21),
+              ),
+            ],
+            const SizedBox(width: 6),
+          ],
+        ),
+        body: Obx(() {
+          if (controller.loading.value && controller.rules.isEmpty) {
+            return const Center(
+              child: CircularProgressIndicator(strokeWidth: 2),
+            );
+          }
+          if (controller.error.value.isNotEmpty) {
+            return _ErrorState(
+              message: controller.error.value,
+              onRetry: controller.load,
+            );
+          }
+          if (controller.rules.isEmpty) {
+            return _EmptyState(
+              onClipboard: _importClipboard,
+              onFile: _importFile,
+              onUrl: _importUrl,
+            );
+          }
+          final visible = controller.filteredRules(searchController.text);
+          final displayRules = _sortingMode
+              ? (_sortedRules ?? visible)
+              : visible;
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                child: AbsorbPointer(
+                  absorbing: _sortingMode,
+                  child: ClearableTextField(
+                    controller: searchController,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      hintText: '搜索小程序、作者或分组',
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      filled: true,
+                      fillColor: colors.surfaceContainerHighest.withValues(
+                        alpha: 0.45,
+                      ),
+                      isDense: true,
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(12),
+                        borderSide: BorderSide.none,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-            _buildFilters(colors),
-            Expanded(
-              child: visible.isEmpty
-                  ? const Center(child: Text('没有匹配的小程序'))
-                  : ListView.separated(
-                      padding: EdgeInsets.fromLTRB(
-                        12,
-                        0,
-                        12,
-                        MainBottomBarInsets.contentPadding(context),
+              _buildFilters(colors),
+              if (_selectionMode) _buildSelectionBar(colors, visible),
+              Expanded(
+                child: displayRules.isEmpty
+                    ? const Center(child: Text('没有匹配的小程序'))
+                    : _sortingMode
+                    ? ReorderableListView.builder(
+                        padding: EdgeInsets.fromLTRB(
+                          12,
+                          0,
+                          12,
+                          HikerPageInsets.scrollBottom(context),
+                        ),
+                        itemCount: displayRules.length,
+                        buildDefaultDragHandles: false,
+                        onReorderItem: (oldIndex, newIndex) {
+                          _reorderRules(displayRules, oldIndex, newIndex);
+                        },
+                        itemBuilder: (context, index) {
+                          final rule = displayRules[index];
+                          return _RuleTile(
+                            key: ValueKey('hiker-rule-${rule.title}'),
+                            rule: rule,
+                            favorite: controller.store.isFavorite(rule.title),
+                            selected: false,
+                            reorderIndex: index,
+                            onTap: () {},
+                            onLongPress: () => _showRuleActions(rule),
+                          );
+                        },
+                      )
+                    : ListView.separated(
+                        padding: EdgeInsets.fromLTRB(
+                          12,
+                          0,
+                          12,
+                          HikerPageInsets.scrollBottom(context),
+                        ),
+                        itemCount: displayRules.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 6),
+                        itemBuilder: (context, index) {
+                          final rule = displayRules[index];
+                          return _RuleTile(
+                            key: ValueKey('hiker-rule-${rule.title}'),
+                            rule: rule,
+                            favorite: controller.store.isFavorite(rule.title),
+                            selected: _selectedRules.contains(rule.title),
+                            selectionMode: _selectionMode,
+                            onTap: () {
+                              unawaited(_onRuleTap(rule));
+                            },
+                            onLongPress: () => _onRuleLongPress(rule),
+                          );
+                        },
                       ),
-                      itemCount: visible.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 6),
-                      itemBuilder: (context, index) {
-                        final rule = visible[index];
-                        return _RuleTile(
-                          rule: rule,
-                          favorite: controller.store.isFavorite(rule.title),
-                          selected:
-                              controller.selectedTitle.value == rule.title,
-                          onTap: () async {
-                            await controller.select(rule.title);
-                            if (!mounted) return;
-                            await Get.toNamed(
-                              AppPages.hikerContent,
-                              arguments: {
-                                'rule': rule,
-                                'runtime': widget.runtimeFactory?.call(),
-                              },
-                            );
-                          },
-                          onLongPress: () => _showRuleActions(rule),
-                        );
-                      },
-                    ),
-            ),
-          ],
-        );
-      }),
+              ),
+            ],
+          );
+        }),
+      ),
     );
   }
 
   Widget _buildFilters(ColorScheme colors) {
-    final groups = controller.store.groups.take(8).toList();
+    final groups = controller.store.groups;
     return SizedBox(
       height: 42,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
+      child: Row(
         children: [
-          _filterChip(
-            label: '全部',
-            selected:
-                controller.selectedGroup.value == null &&
-                controller.selectedType.value == null,
-            onSelected: () {
-              controller
-                ..setGroup(null)
-                ..setType(null);
-            },
+          Expanded(
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.only(left: 12),
+              children: [
+                _filterChip(
+                  label: '全部',
+                  colors: colors,
+                  selected: controller.selectedGroup.value == null,
+                  onSelected: () => _applyFilter('all'),
+                ),
+                for (final group in groups)
+                  _filterChip(
+                    label: group,
+                    colors: colors,
+                    selected: controller.selectedGroup.value == group,
+                    onSelected: () => _applyFilter('group:$group'),
+                    onLongPress: _manageGroups,
+                  ),
+              ],
+            ),
           ),
-          for (final group in groups)
-            _filterChip(
-              label: group,
-              selected: controller.selectedGroup.value == group,
-              onSelected: () {
-                controller.setGroup(
-                  controller.selectedGroup.value == group ? null : group,
-                );
-              },
+          Padding(
+            padding: const EdgeInsets.only(left: 3, right: 5),
+            child: HikerExpandButton(
+              label: '全部分类',
+              onPressed: _showAllFilters,
             ),
-          for (final type in const ['视频', '音乐', '小说', '漫画', '工具'])
-            _filterChip(
-              label: type,
-              selected: controller.selectedType.value == type,
-              onSelected: () {
-                controller.setType(
-                  controller.selectedType.value == type ? null : type,
-                );
-              },
-            ),
+          ),
         ],
+      ),
+    );
+  }
+
+  void _applyFilter(String value) {
+    if (_sortingMode) {
+      SmartDialog.showToast('请先完成当前排序');
+      return;
+    }
+    if (value == 'all') {
+      controller.setGroup(null);
+      return;
+    }
+    if (value.startsWith('group:')) {
+      final group = value.substring('group:'.length);
+      if (controller.selectedGroup.value == group) {
+        return;
+      }
+      controller.setGroup(group);
+    }
+  }
+
+  Future<void> _showAllFilters() async {
+    final groups = controller.store.groups;
+    final value = await showHikerChoiceGridDialog<String>(
+      context: context,
+      title: '全部小程序分类',
+      entries: [
+        HikerChoiceEntry(
+          value: 'all',
+          label: '全部',
+          selected: controller.selectedGroup.value == null,
+        ),
+        for (final group in groups)
+          HikerChoiceEntry(
+            value: 'group:$group',
+            label: group,
+            selected: controller.selectedGroup.value == group,
+          ),
+      ],
+    );
+    if (!mounted || value == null) return;
+    _applyFilter(value);
+  }
+
+  Widget _buildSelectionBar(ColorScheme colors, List<HikerRule> visible) {
+    final allSelected =
+        visible.isNotEmpty &&
+        visible.every((rule) => _selectedRules.contains(rule.title));
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: colors.primaryContainer.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            Text(
+              '已选 ${_selectedRules.length}',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(width: 8),
+            TextButton(
+              onPressed: () {
+                setState(() {
+                  if (allSelected) {
+                    for (final rule in visible) {
+                      _selectedRules.remove(rule.title);
+                    }
+                  } else {
+                    _selectedRules.addAll(visible.map((rule) => rule.title));
+                  }
+                });
+              },
+              child: Text(allSelected ? '取消全选' : '全选当前'),
+            ),
+            TextButton(
+              onPressed: _selectedRules.isEmpty ? null : _moveSelectedToTop,
+              child: const Text('置顶'),
+            ),
+            TextButton(
+              onPressed: _selectedRules.isEmpty ? null : _moveSelectedToBottom,
+              child: const Text('置底'),
+            ),
+            TextButton(
+              onPressed: _selectedRules.isEmpty ? null : _moveSelectedToGroup,
+              child: const Text('移动分组'),
+            ),
+            TextButton(
+              onPressed: _selectedRules.isEmpty ? null : _clearSelectedData,
+              child: const Text('清理缓存'),
+            ),
+            TextButton(
+              onPressed: _selectedRules.isEmpty ? null : _deleteSelectedRules,
+              style: TextButton.styleFrom(foregroundColor: colors.error),
+              child: const Text('删除'),
+            ),
+          ],
+        ),
       ),
     );
   }
 
   Widget _filterChip({
     required String label,
+    required ColorScheme colors,
     required bool selected,
     required VoidCallback onSelected,
+    VoidCallback? onLongPress,
   }) {
+    final chip = FilterChip(
+      label: Text(label, maxLines: 1),
+      selected: selected,
+      onSelected: (_) => onSelected(),
+      visualDensity: VisualDensity.compact,
+      showCheckmark: false,
+      backgroundColor: colors.surfaceContainerHighest.withValues(alpha: 0.35),
+      selectedColor: colors.primaryContainer.withValues(alpha: 0.68),
+      labelStyle: TextStyle(
+        color: selected ? colors.primary : colors.onSurface,
+        fontSize: 13,
+        fontWeight: selected ? FontWeight.w600 : null,
+      ),
+      side: BorderSide(
+        color: selected
+            ? colors.primary.withValues(alpha: 0.72)
+            : colors.outlineVariant.withValues(alpha: 0.55),
+      ),
+    );
     return Padding(
       padding: const EdgeInsets.only(right: 6),
-      child: FilterChip(
-        label: Text(label, maxLines: 1),
-        selected: selected,
-        onSelected: (_) => onSelected(),
-        visualDensity: VisualDensity.compact,
-        showCheckmark: false,
-      ),
+      child: onLongPress == null
+          ? chip
+          : GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onLongPress: onLongPress,
+              child: chip,
+            ),
     );
   }
 
@@ -241,12 +433,14 @@ class _HikerPageState extends State<HikerPage>
     final entries = HikerCloudPasteService.extractEntries(text);
     if (entries.length > 1) {
       if (!mounted) return;
-      final selected = await showModalBottomSheet<List<HikerCloudPasteEntry>>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        builder: (context) => _CloudImportSheet(entries: entries),
-      );
+      final selected =
+          await showHikerDraggableBottomSheet<List<HikerCloudPasteEntry>>(
+            context: context,
+            builder: (context, scrollController) => _CloudImportSheet(
+              entries: entries,
+              scrollController: scrollController,
+            ),
+          );
       if (!mounted || selected == null) return;
       if (selected.isEmpty) {
         SmartDialog.showToast('请至少选择一个小程序');
@@ -255,6 +449,16 @@ class _HikerPageState extends State<HikerPage>
       final result = await controller.importCloudEntries(selected);
       if (!mounted) return;
       _showResult(result);
+      return;
+    }
+    final preview = await controller.importService.previewText(text);
+    if (!mounted) return;
+    if (preview.rules.length == 1) {
+      await _openEditorDraft(preview.rules.single);
+      return;
+    }
+    if (preview.error != null) {
+      SmartDialog.showToast(preview.error!);
       return;
     }
     final result = await controller.importText(text);
@@ -274,90 +478,82 @@ class _HikerPageState extends State<HikerPage>
   }
 
   Future<void> _importUrl() async {
-    final urlController = TextEditingController();
-    final url = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('从链接导入'),
-        content: ClearableTextField(
-          controller: urlController,
-          autofocus: true,
-          keyboardType: TextInputType.url,
-          decoration: const InputDecoration(
-            hintText: 'https://example.com/rules.json',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, urlController.text.trim()),
-            child: const Text('导入'),
-          ),
-        ],
-      ),
+    final url = await showHikerInputDialog(
+      context,
+      title: '从链接导入',
+      hint: 'https://example.com/rules.json',
+      confirmText: '导入',
     );
-    urlController.dispose();
     if (url == null || url.isEmpty) return;
     final result = await controller.importUrl(url);
     _showResult(result);
   }
 
   Future<void> _showMore() async {
-    final action = await showModalBottomSheet<String>(
+    final action = await showHikerAdaptiveBottomSheet<String>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.link),
-              title: const Text('从链接导入'),
-              onTap: () => Navigator.pop(context, 'url'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.refresh),
-              title: const Text('刷新规则库'),
-              onTap: () => Navigator.pop(context, 'refresh'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.ios_share),
-              title: const Text('复制当前小程序口令'),
-              onTap: () => Navigator.pop(context, 'token'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.cloud_upload_outlined),
-              title: const Text('上传并复制云口令（NetCut）'),
-              onTap: () => Navigator.pop(context, 'cloud_token'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.archive_outlined),
-              title: const Text('导出当前小程序包'),
-              onTap: () => Navigator.pop(context, 'package'),
-            ),
-          ],
-        ),
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        children: [
+          ListTile(
+            leading: const Icon(Icons.folder_copy_outlined),
+            title: const Text('分组管理'),
+            subtitle: const Text('调整分组顺序、重命名或删除分组'),
+            onTap: () => Navigator.pop(context, 'groups'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.checklist),
+            title: const Text('批量管理当前列表'),
+            subtitle: const Text('置顶、置底、移动分组、清理缓存或删除'),
+            onTap: () => Navigator.pop(context, 'batch'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.reorder),
+            title: const Text('调整当前列表顺序'),
+            subtitle: const Text('建议先选择分组，再拖动调整组内顺序'),
+            onTap: () => Navigator.pop(context, 'sort'),
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const Icon(Icons.link),
+            title: const Text('从链接导入'),
+            onTap: () => Navigator.pop(context, 'url'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.menu_book_outlined),
+            title: const Text('开发者手册'),
+            onTap: () => Navigator.pop(context, 'manual'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.refresh),
+            title: const Text('刷新规则库'),
+            onTap: () => Navigator.pop(context, 'refresh'),
+          ),
+        ],
       ),
     );
+    if (!mounted || action == null) return;
+    if (action == 'groups') {
+      await _manageGroups();
+      return;
+    }
+    if (action == 'batch') {
+      _enterSelectionMode();
+      return;
+    }
+    if (action == 'sort') {
+      _enterSortingMode();
+      return;
+    }
     if (action == 'url') await _importUrl();
+    if (action == 'manual') {
+      await Get.toNamed(AppPages.hikerDeveloperManual);
+    }
     if (action == 'refresh') await controller.load();
-    if (action == 'token') await _copyCurrentToken();
-    if (action == 'cloud_token') await _copyCurrentCloudToken();
-    if (action == 'package') await _exportCurrentPackage();
   }
 
-  HikerRule? get _selectedRule {
-    final title = controller.selectedTitle.value;
-    if (title == null) return null;
-    return controller.rules.firstWhereOrNull((rule) => rule.title == title);
-  }
-
-  Future<void> _copyCurrentToken() async {
-    final rule = _selectedRule;
-    if (rule == null) return;
+  Future<void> _copyToken(HikerRule rule) async {
     await Clipboard.setData(
       ClipboardData(
         text: HikerExportService(controller.store).exportToken(rule),
@@ -366,45 +562,55 @@ class _HikerPageState extends State<HikerPage>
     SmartDialog.showToast('分享口令已复制');
   }
 
-  Future<void> _copyCurrentCloudToken() async {
-    final rule = _selectedRule;
-    if (rule == null) return;
+  Future<void> _copyCloudToken(HikerRule rule) async {
     if (!mounted) return;
-    final provider = await showModalBottomSheet<String>(
+    final provider = await showHikerAdaptiveBottomSheet<String>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final item in HikerCloudPasteService.providers)
-              ListTile(
-                leading: const Icon(Icons.cloud_upload_outlined),
-                title: Text(item.name),
-                subtitle: item.name == '云剪贴板2' ? const Text('默认，推荐') : null,
-                onTap: () => Navigator.pop(context, item.name),
-              ),
-          ],
-        ),
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        children: [
+          for (final item in HikerCloudPasteService.providers)
+            ListTile(
+              leading: const Icon(Icons.cloud_upload_outlined),
+              title: Text(item.name),
+              subtitle: item.name == HikerCloudPasteService.defaultProviderName
+                  ? const Text('默认，推荐')
+                  : null,
+              onTap: () => Navigator.pop(context, item.name),
+            ),
+        ],
       ),
     );
     if (!mounted || provider == null) return;
-    final token = HikerExportService(controller.store).exportToken(rule);
-    final cloudToken = await HikerCloudPasteService().sharePaste(
-      token,
-      provider: provider,
-    );
-    if (cloudToken.startsWith('error:')) {
-      SmartDialog.showToast(cloudToken.substring('error:'.length));
-      return;
+    SmartDialog.showLoading(msg: '正在上传到 $provider');
+    var message = '';
+    try {
+      final token = HikerExportService(controller.store).exportToken(rule);
+      final cloudToken = await HikerCloudPasteService().sharePaste(
+        token,
+        provider: provider,
+      );
+      if (cloudToken.startsWith('error:')) {
+        message = cloudToken.substring('error:'.length);
+      } else if (cloudToken.trim().isEmpty) {
+        message = '云剪贴板没有返回口令';
+      } else {
+        await Clipboard.setData(ClipboardData(text: cloudToken));
+        final clipboard = await Clipboard.getData(Clipboard.kTextPlain);
+        message = clipboard?.text == cloudToken
+            ? '云口令已复制（$provider）'
+            : '云口令已生成，但写入系统剪贴板失败';
+      }
+    } on Object catch (error) {
+      message = '云口令上传失败：$error';
+    } finally {
+      SmartDialog.dismiss(status: SmartStatus.loading);
     }
-    await Clipboard.setData(ClipboardData(text: cloudToken));
-    SmartDialog.showToast('云口令已复制（$provider）');
+    if (message.isNotEmpty && mounted) SmartDialog.showToast(message);
   }
 
-  Future<void> _exportCurrentPackage() async {
-    final rule = _selectedRule;
-    if (rule == null) return;
+  Future<void> _exportPackage(HikerRule rule) async {
     final bytes = HikerExportService(controller.store).exportPackage(rule);
     final name = '${HikerPaths.safeSegment(rule.title)}.hk小程序.zip';
     final uri = await FilePicker.saveFile(
@@ -434,60 +640,99 @@ class _HikerPageState extends State<HikerPage>
 
   Future<void> _showRuleActions(HikerRule rule) async {
     final favorite = controller.store.isFavorite(rule.title);
-    final action = await showModalBottomSheet<String>(
+    final action = await showHikerDraggableBottomSheet<String>(
       context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: Icon(
-                favorite ? Icons.star : Icons.star_border,
-              ),
-              title: Text(favorite ? '取消收藏' : '收藏'),
-              onTap: () => Navigator.pop(
-                context,
-                favorite ? 'unfavorite' : 'favorite',
+      builder: (context, scrollController) => ListView(
+        controller: scrollController,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+            child: Text(
+              rule.displayTitle,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
               ),
             ),
-            ListTile(
-              leading: const Icon(Icons.drive_file_rename_outline),
-              title: const Text('重命名'),
-              onTap: () => Navigator.pop(context, 'rename'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.edit_note),
+            title: const Text('编辑规则'),
+            onTap: () => Navigator.pop(context, 'edit'),
+          ),
+          ListTile(
+            leading: Icon(
+              favorite ? Icons.star : Icons.star_border,
             ),
-            ListTile(
-              leading: const Icon(Icons.folder_outlined),
-              title: const Text('移动到分组'),
-              onTap: () => Navigator.pop(context, 'group'),
+            title: Text(favorite ? '取消收藏' : '收藏'),
+            onTap: () => Navigator.pop(
+              context,
+              favorite ? 'unfavorite' : 'favorite',
             ),
-            ListTile(
-              leading: const Icon(Icons.archive_outlined),
-              title: const Text('导出小程序包'),
-              onTap: () => Navigator.pop(context, 'package'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.vertical_align_top),
+            title: const Text('移到分组顶部'),
+            onTap: () => Navigator.pop(context, 'top'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.vertical_align_bottom),
+            title: const Text('移到分组底部'),
+            onTap: () => Navigator.pop(context, 'bottom'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.drive_file_rename_outline),
+            title: const Text('重命名'),
+            onTap: () => Navigator.pop(context, 'rename'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.folder_outlined),
+            title: const Text('移动到分组'),
+            onTap: () => Navigator.pop(context, 'group'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.ios_share),
+            title: const Text('分享此小程序：复制口令'),
+            onTap: () => Navigator.pop(context, 'token'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.archive_outlined),
+            title: const Text('导出小程序包'),
+            onTap: () => Navigator.pop(context, 'package'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.cloud_upload_outlined),
+            title: const Text('上传云口令'),
+            onTap: () => Navigator.pop(context, 'cloud'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.info_outline),
+            title: const Text('规则信息'),
+            onTap: () => Navigator.pop(context, 'info'),
+          ),
+          ListTile(
+            leading: const Icon(Icons.cleaning_services_outlined),
+            title: const Text('清理运行数据缓存'),
+            onTap: () => Navigator.pop(context, 'cache'),
+          ),
+          ListTile(
+            leading: Icon(
+              Icons.delete_outline,
+              color: Theme.of(context).colorScheme.error,
             ),
-            ListTile(
-              leading: const Icon(Icons.cloud_upload_outlined),
-              title: const Text('上传 NetCut 云口令'),
-              onTap: () => Navigator.pop(context, 'cloud'),
+            title: Text(
+              '删除规则及依赖文件',
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
             ),
-            ListTile(
-              leading: Icon(
-                Icons.delete_outline,
-                color: Theme.of(context).colorScheme.error,
-              ),
-              title: Text(
-                '删除',
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-              onTap: () => Navigator.pop(context, 'delete'),
-            ),
-          ],
-        ),
+            onTap: () => Navigator.pop(context, 'delete'),
+          ),
+        ],
       ),
     );
     if (!mounted || action == null) return;
     switch (action) {
+      case 'edit':
+        await _openEditor(rule);
       case 'favorite':
       case 'unfavorite':
         await controller.toggleFavorite(rule.title);
@@ -496,42 +741,340 @@ class _HikerPageState extends State<HikerPage>
         await _renameRule(rule);
       case 'group':
         await _moveRuleToGroup(rule);
+      case 'top':
+        await controller.moveManyToTop([rule.title]);
+      case 'bottom':
+        await controller.moveManyToBottom([rule.title]);
+      case 'token':
+        await _copyToken(rule);
       case 'package':
-        await controller.select(rule.title);
-        await _exportCurrentPackage();
+        await _exportPackage(rule);
       case 'cloud':
-        await controller.select(rule.title);
-        await _copyCurrentCloudToken();
+        await _copyCloudToken(rule);
+      case 'info':
+        await _showRuleInfo(rule);
+      case 'cache':
+        await _clearRuleData([rule.title]);
       case 'delete':
         await _deleteRule(rule);
     }
   }
 
-  Future<void> _renameRule(HikerRule rule) async {
-    final editor = TextEditingController(text: rule.title);
-    final next = await showDialog<String>(
+  Future<void> _manageGroups() async {
+    final changed = await showHikerGroupManager(context, controller.store);
+    if (changed != true || !mounted) return;
+    await controller.load();
+    if (!mounted) return;
+    final selected = controller.selectedGroup.value;
+    if (selected != null && !controller.store.groups.contains(selected)) {
+      controller.setGroup(null);
+    }
+    setState(() {});
+  }
+
+  Future<void> _onRuleTap(HikerRule rule) async {
+    if (_selectionMode) {
+      _toggleRuleSelection(rule.title);
+      return;
+    }
+    final ready = await ensureHikerQjsRuntimeReady(
+      context,
+      stateProvider: widget.qjsPluginStateProvider,
+    );
+    if (!mounted || !ready) return;
+    await Get.toNamed(
+      AppPages.hikerContent,
+      arguments: {
+        'rule': rule,
+        'runtime': widget.runtimeFactory?.call(),
+      },
+    );
+  }
+
+  void _onRuleLongPress(HikerRule rule) {
+    if (_selectionMode) {
+      _toggleRuleSelection(rule.title);
+      return;
+    }
+    unawaited(_showRuleActions(rule));
+  }
+
+  void _toggleRuleSelection(String title) {
+    setState(() {
+      if (!_selectedRules.add(title)) {
+        _selectedRules.remove(title);
+      }
+    });
+  }
+
+  void _enterSelectionMode() {
+    final visible = controller.filteredRules(searchController.text);
+    if (visible.isEmpty) {
+      SmartDialog.showToast('当前列表没有可管理的小程序');
+      return;
+    }
+    setState(() {
+      _selectionMode = true;
+      _sortingMode = false;
+      _sortedRules = null;
+      _selectedRules.clear();
+    });
+  }
+
+  void _exitSelectionMode() {
+    setState(() {
+      _selectionMode = false;
+      _selectedRules.clear();
+    });
+  }
+
+  void _enterSortingMode() {
+    if (searchController.text.trim().isNotEmpty) {
+      SmartDialog.showToast('请先清空搜索，再调整顺序');
+      return;
+    }
+    final visible = controller.filteredRules('');
+    if (visible.length < 2) {
+      SmartDialog.showToast('当前列表不足两个小程序');
+      return;
+    }
+    setState(() {
+      _sortingMode = true;
+      _selectionMode = false;
+      _selectedRules.clear();
+      _sortedRules = List<HikerRule>.of(visible);
+    });
+  }
+
+  void _exitSortingMode() {
+    setState(() {
+      _sortingMode = false;
+      _sortedRules = null;
+    });
+  }
+
+  void _reorderRules(
+    List<HikerRule> rules,
+    int oldIndex,
+    int newIndex,
+  ) {
+    final next = [...rules];
+    final value = next.removeAt(oldIndex);
+    next.insert(newIndex, value);
+    setState(() => _sortedRules = next);
+    unawaited(controller.reorderVisible(next.map((rule) => rule.title)));
+  }
+
+  Future<void> _moveSelectedToTop() async {
+    await controller.moveManyToTop(_selectedRules);
+    if (!mounted) return;
+    _exitSelectionMode();
+    SmartDialog.showToast('已移到分组顶部');
+  }
+
+  Future<void> _moveSelectedToBottom() async {
+    await controller.moveManyToBottom(_selectedRules);
+    if (!mounted) return;
+    _exitSelectionMode();
+    SmartDialog.showToast('已移到分组底部');
+  }
+
+  Future<void> _moveSelectedToGroup() async {
+    final group = await showHikerInputDialog(
+      context,
+      title: '移动 ${_selectedRules.length} 个小程序',
+      hint: '输入分组名称，留空表示未分组',
+      confirmText: '移动',
+    );
+    if (!mounted || group == null) return;
+    final targetGroup = HikerRuleStore.normalizeGroupName(group);
+    if (group.trim().isNotEmpty && targetGroup.isEmpty) {
+      SmartDialog.showToast('“全部”是默认分组，不能作为自定义分组名');
+      return;
+    }
+    final titles = [..._selectedRules];
+    await controller.moveManyToGroupAndFollow(titles, targetGroup);
+    if (!mounted) return;
+    _exitSelectionMode();
+    SmartDialog.showToast(
+      targetGroup.isEmpty ? '已移到未分组' : '已移动到「$targetGroup」',
+    );
+  }
+
+  Future<void> _clearSelectedData() async {
+    final titles = [..._selectedRules];
+    final confirmed = await _confirmDestructive(
+      title: '清理运行缓存',
+      content:
+          '将清理 ${titles.length} 个小程序的本地数据和历史记录，'
+          '不会删除规则、依赖文件或源小程序包。',
+      confirmText: '清理',
+    );
+    if (!confirmed) return;
+    await _clearRuleData(titles);
+    if (mounted) _exitSelectionMode();
+  }
+
+  Future<void> _deleteSelectedRules() async {
+    final titles = [..._selectedRules];
+    final confirmed = await _confirmDestructive(
+      title: '批量删除小程序',
+      content: '确认删除 ${titles.length} 个规则及其依赖文件？此操作不可撤销。',
+      confirmText: '删除',
+    );
+    if (!confirmed) return;
+    await controller.deleteMany(titles);
+    if (!mounted) return;
+    _exitSelectionMode();
+    SmartDialog.showToast('已删除 ${titles.length} 个小程序');
+  }
+
+  Future<void> _clearRuleData(Iterable<String> titles) async {
+    await controller.clearData(titles);
+    if (mounted) SmartDialog.showToast('运行缓存已清理');
+  }
+
+  Future<void> _showRuleInfo(HikerRule rule) async {
+    final libsSize = _directorySize(controller.store.paths.libsFor(rule.title));
+    final dataSize = _directorySize(controller.store.paths.dataFor(rule.title));
+    final data2Size = _directorySize(
+      controller.store.paths.data2For(rule.title),
+    );
+    final packageSize = _directorySize(
+      controller.store.paths.rulePackageFor(rule.title),
+    );
+    if (!mounted) return;
+    await showHikerAdaptiveBottomSheet<void>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('重命名小程序'),
-        content: ClearableTextField(
-          controller: editor,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '新的小程序名称'),
-          onSubmitted: (value) => Navigator.pop(context, value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
+      builder: (context) => ListView(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+        children: [
+          Text(
+            rule.displayTitle,
+            style: const TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, editor.text),
-            child: const Text('保存'),
+          const SizedBox(height: 12),
+          _RuleInfoRow(label: '名称', value: rule.title),
+          _RuleInfoRow(
+            label: '作者',
+            value: rule.author.isEmpty ? '未填写' : rule.author,
           ),
+          _RuleInfoRow(
+            label: '分组',
+            value: rule.group.isEmpty ? '未分组' : rule.group,
+          ),
+          _RuleInfoRow(
+            label: '类型',
+            value: rule.type.isEmpty ? '未填写' : rule.type,
+          ),
+          _RuleInfoRow(label: '版本', value: '${rule.version}'),
+          _RuleInfoRow(label: '子页面', value: '${rule.pageList.length}'),
+          _RuleInfoRow(label: '入口', value: rule.url),
+          const Divider(height: 24),
+          _RuleInfoRow(label: '依赖文件', value: _formatBytes(libsSize)),
+          _RuleInfoRow(label: 'data', value: _formatBytes(dataSize)),
+          _RuleInfoRow(label: 'data2', value: _formatBytes(data2Size)),
+          _RuleInfoRow(label: '规则包目录', value: _formatBytes(packageSize)),
         ],
       ),
     );
-    editor.dispose();
+  }
+
+  Future<bool> _confirmDestructive({
+    required String title,
+    required String content,
+    required String confirmText,
+  }) async {
+    if (!mounted) return false;
+    return await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text(title),
+            content: Text(content),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(confirmText),
+              ),
+            ],
+          ),
+        ) ??
+        false;
+  }
+
+  static int _directorySize(Directory directory) {
+    if (!directory.existsSync()) return 0;
+    var total = 0;
+    try {
+      for (final entity in directory.listSync(
+        recursive: true,
+        followLinks: false,
+      )) {
+        if (entity is File) {
+          try {
+            total += entity.lengthSync();
+          } on FileSystemException {
+            // Keep the size summary even when one file disappears mid-scan.
+          }
+        }
+      }
+    } on FileSystemException {
+      return total;
+    }
+    return total;
+  }
+
+  static String _formatBytes(int bytes) {
+    const units = ['B', 'KB', 'MB', 'GB'];
+    var value = bytes.toDouble();
+    var unit = 0;
+    while (value >= 1024 && unit < units.length - 1) {
+      value /= 1024;
+      unit++;
+    }
+    return '${unit == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(1)}'
+        ' ${units[unit]}';
+  }
+
+  Future<void> _openEditor([HikerRule? rule]) async {
+    final result = await Get.toNamed(
+      AppPages.hikerRuleEdit,
+      arguments: {'rule': rule},
+    );
+    final saved = result is HikerRule ? result : null;
+    if (!mounted || saved == null) return;
+    await controller.load();
+    setState(() {});
+  }
+
+  Future<void> _openEditorDraft(HikerRule rule) async {
+    final result = await Get.toNamed(
+      AppPages.hikerRuleEdit,
+      arguments: {'draft': HikerRuleDraft.fromRule(rule)},
+    );
+    final saved = result is HikerRule ? result : null;
+    if (!mounted || saved == null) return;
+    await controller.load();
+    setState(() {});
+  }
+
+  Future<void> _renameRule(HikerRule rule) async {
+    final next = await showHikerInputDialog(
+      context,
+      title: '重命名小程序',
+      initialValue: rule.title,
+      hint: '新的小程序名称',
+      confirmText: '保存',
+    );
     final title = next?.trim() ?? '';
     if (!mounted || title.isEmpty || title == rule.title) return;
     final success = await controller.rename(rule.title, title);
@@ -540,32 +1083,21 @@ class _HikerPageState extends State<HikerPage>
   }
 
   Future<void> _moveRuleToGroup(HikerRule rule) async {
-    final editor = TextEditingController(text: rule.group);
-    final group = await showDialog<String>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('移动到分组'),
-        content: ClearableTextField(
-          controller: editor,
-          autofocus: true,
-          decoration: const InputDecoration(hintText: '输入分组名称，留空表示默认'),
-          onSubmitted: (value) => Navigator.pop(context, value),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, editor.text),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
+    final group = await showHikerInputDialog(
+      context,
+      title: '移动到分组',
+      initialValue: rule.group,
+      hint: '输入分组名称，留空表示默认',
+      confirmText: '保存',
     );
-    editor.dispose();
     if (!mounted || group == null) return;
-    await controller.moveToGroup(rule.title, group);
+    final targetGroup = HikerRuleStore.normalizeGroupName(group);
+    if (group.trim().isNotEmpty && targetGroup.isEmpty) {
+      SmartDialog.showToast('“全部”是默认分组，不能作为自定义分组名');
+      return;
+    }
+    await controller.moveToGroupAndFollow(rule.title, targetGroup);
+    if (!mounted) return;
   }
 
   Future<void> _deleteRule(HikerRule rule) async {
@@ -593,9 +1125,13 @@ class _HikerPageState extends State<HikerPage>
 }
 
 class _CloudImportSheet extends StatefulWidget {
-  const _CloudImportSheet({required this.entries});
+  const _CloudImportSheet({
+    required this.entries,
+    required this.scrollController,
+  });
 
   final List<HikerCloudPasteEntry> entries;
+  final ScrollController scrollController;
 
   @override
   State<_CloudImportSheet> createState() => _CloudImportSheetState();
@@ -609,127 +1145,122 @@ class _CloudImportSheetState extends State<_CloudImportSheet> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return SafeArea(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.78,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '检测到 ${widget.entries.length} 个导入口令',
-                          style: const TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          '选择要导入的小程序，可一次全部导入',
-                          style: TextStyle(
-                            color: colors.onSurfaceVariant,
-                            fontSize: 12,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => setState(() {
-                      selected
-                        ..clear()
-                        ..addAll(
-                          Iterable<int>.generate(widget.entries.length),
-                        );
-                    }),
-                    child: const Text('全选'),
-                  ),
-                ],
-              ),
-            ),
-            Flexible(
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: widget.entries.length,
-                itemBuilder: (context, index) {
-                  final entry = widget.entries[index];
-                  return CheckboxListTile(
-                    value: selected.contains(index),
-                    onChanged: (value) => setState(() {
-                      if (value == true) {
-                        selected.add(index);
-                      } else {
-                        selected.remove(index);
-                      }
-                    }),
-                    title: Text(
-                      entry.displayTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      entry.token,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    dense: true,
-                  );
-                },
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(context),
-                      child: const Text('取消'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    flex: 2,
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(
-                        context,
-                        [
-                          for (
-                            var index = 0;
-                            index < widget.entries.length;
-                            index++
-                          )
-                            if (selected.contains(index)) widget.entries[index],
-                        ],
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '检测到 ${widget.entries.length} 个导入口令',
+                      style: const TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w600,
                       ),
-                      child: Text('导入已选（${selected.length}）'),
                     ),
-                  ),
-                ],
+                    Text(
+                      '选择要导入的小程序，可一次全部导入',
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              TextButton(
+                onPressed: () => setState(() {
+                  selected
+                    ..clear()
+                    ..addAll(
+                      Iterable<int>.generate(widget.entries.length),
+                    );
+                }),
+                child: const Text('全选'),
+              ),
+            ],
+          ),
         ),
-      ),
+        Flexible(
+          child: ListView.builder(
+            controller: widget.scrollController,
+            itemCount: widget.entries.length,
+            itemBuilder: (context, index) {
+              final entry = widget.entries[index];
+              return CheckboxListTile(
+                value: selected.contains(index),
+                onChanged: (value) => setState(() {
+                  if (value == true) {
+                    selected.add(index);
+                  } else {
+                    selected.remove(index);
+                  }
+                }),
+                title: Text(
+                  entry.displayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text(
+                  entry.token,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                dense: true,
+              );
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('取消'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                flex: 2,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(
+                    context,
+                    [
+                      for (
+                        var index = 0;
+                        index < widget.entries.length;
+                        index++
+                      )
+                        if (selected.contains(index)) widget.entries[index],
+                    ],
+                  ),
+                  child: Text('导入已选（${selected.length}）'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
 
 class _RuleTile extends StatelessWidget {
   const _RuleTile({
+    super.key,
     required this.rule,
     required this.favorite,
     required this.selected,
     required this.onTap,
     required this.onLongPress,
+    this.selectionMode = false,
+    this.reorderIndex,
   });
 
   final HikerRule rule;
@@ -737,6 +1268,8 @@ class _RuleTile extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
+  final bool selectionMode;
+  final int? reorderIndex;
 
   @override
   Widget build(BuildContext context) {
@@ -754,6 +1287,13 @@ class _RuleTile extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           child: Row(
             children: [
+              if (selectionMode) ...[
+                Checkbox(
+                  value: selected,
+                  onChanged: (_) => onTap(),
+                ),
+                const SizedBox(width: 4),
+              ],
               _RuleIcon(icon: rule.icon),
               const SizedBox(width: 12),
               Expanded(
@@ -786,16 +1326,56 @@ class _RuleTile extends StatelessWidget {
                   ],
                 ),
               ),
-              if (selected)
-                Icon(Icons.check_circle, size: 18, color: colors.primary),
               if (favorite)
                 const Padding(
                   padding: EdgeInsets.only(left: 6),
                   child: Icon(Icons.star, size: 17, color: Colors.amber),
                 ),
+              if (reorderIndex != null)
+                ReorderableDragStartListener(
+                  index: reorderIndex!,
+                  child: const Padding(
+                    padding: EdgeInsets.only(left: 10),
+                    child: Icon(Icons.drag_handle),
+                  ),
+                ),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _RuleInfoRow extends StatelessWidget {
+  const _RuleInfoRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 86,
+            child: Text(
+              label,
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+          Expanded(
+            child: SelectableText(
+              value,
+              style: const TextStyle(height: 1.4),
+            ),
+          ),
+        ],
       ),
     );
   }

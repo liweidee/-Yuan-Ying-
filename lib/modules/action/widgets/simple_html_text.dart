@@ -23,23 +23,26 @@ class SimpleHtmlText extends StatelessWidget {
     this.baseStyle,
     this.textAlign = TextAlign.start,
     this.maxLines,
+    this.allowCssStyles = false,
   });
 
   final String data;
   final TextStyle? baseStyle;
   final TextAlign textAlign;
   final int? maxLines;
+  final bool allowCssStyles;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final effectiveBase = (baseStyle ??
-            TextStyle(
-              fontSize: 14,
-              color: cs.onSurface,
-              height: 1.5,
-            ))
-        .copyWith();
+    final effectiveBase =
+        (baseStyle ??
+                TextStyle(
+                  fontSize: 14,
+                  color: cs.onSurface,
+                  height: 1.5,
+                ))
+            .copyWith(color: baseStyle?.color ?? cs.onSurface);
 
     final spans = _parse(data, effectiveBase, cs);
 
@@ -71,8 +74,8 @@ class SimpleHtmlText extends StatelessWidget {
 
       // 有未处理的段落换行，前置换行符
       final text = pendingParagraphBreak && spans.isNotEmpty
-          ? '\n${buffer.toString()}'
-          : buffer.toString();
+          ? '\n${_decodeEntities(buffer.toString())}'
+          : _decodeEntities(buffer.toString());
       pendingParagraphBreak = false;
 
       spans.add(TextSpan(text: text, style: currentStyle));
@@ -84,8 +87,10 @@ class SimpleHtmlText extends StatelessWidget {
       final char = html[i];
 
       if (char == '<') {
-        // 找到标签结束
-        final end = html.indexOf('>', i);
+        // 找到标签结束。Hiker 的展开链接常把 lazyRule JS 放进 href，
+        // 其中的箭头函数包含 `>`；必须忽略引号内的尖括号，否则剩余
+        // JavaScript 会被当成正文显示。
+        final end = _findTagEnd(html, i);
         if (end == -1) {
           // 不闭合的 `<`，当普通字符
           buffer.write(char);
@@ -172,6 +177,52 @@ class SimpleHtmlText extends StatelessWidget {
     return spans;
   }
 
+  static int _findTagEnd(String html, int start) {
+    final headEnd = (start + 8).clamp(start, html.length);
+    final head = html.substring(start, headEnd).toLowerCase();
+    if (RegExp(r'^<a(?:\s|>)').hasMatch(head)) {
+      final close = html.toLowerCase().indexOf('</a', start + 2);
+      if (close > start) {
+        final anchorEnd = html.lastIndexOf('>', close - 1);
+        if (anchorEnd > start) return anchorEnd;
+      }
+      final last = html.lastIndexOf('>');
+      if (last > start) return last;
+    }
+    var quote = '';
+    for (var index = start + 1; index < html.length; index++) {
+      final char = html[index];
+      if (quote.isNotEmpty) {
+        if (char == quote) quote = '';
+        continue;
+      }
+      if (char == '"' || char == "'") {
+        quote = char;
+        continue;
+      }
+      if (char == '>') return index;
+    }
+    return -1;
+  }
+
+  static String _decodeEntities(String value) {
+    var decoded = value
+        .replaceAll('&nbsp;', '\u00A0')
+        .replaceAll('&quot;', '"')
+        .replaceAll('&#39;', "'")
+        .replaceAll('&lt;', '<')
+        .replaceAll('&gt;', '>');
+    for (final entry in const <String, String>{
+      '&amp;': '&',
+      '&hellip;': '…',
+      '&mdash;': '—',
+      '&ndash;': '–',
+    }.entries) {
+      decoded = decoded.replaceAll(entry.key, entry.value);
+    }
+    return decoded;
+  }
+
   // ============================================================
   // 标签样式映射
   // ============================================================
@@ -203,8 +254,7 @@ class SimpleHtmlText extends StatelessWidget {
       case 'code':
         return base.copyWith(
           fontFamily: 'monospace',
-          backgroundColor:
-              cs.surfaceContainerHighest.withValues(alpha: 0.6),
+          backgroundColor: cs.surfaceContainerHighest.withValues(alpha: 0.6),
         );
 
       case 'font':
@@ -212,6 +262,7 @@ class SimpleHtmlText extends StatelessWidget {
         return color != null ? base.copyWith(color: color) : base;
 
       case 'span':
+        if (!allowCssStyles) return base;
         final color = _extractColorFromStyle(attrs, cs);
         return color != null ? base.copyWith(color: color) : base;
 
@@ -297,8 +348,8 @@ class SimpleHtmlText extends StatelessWidget {
 
     // ---- rgb(r,g,b) / rgba(r,g,b,a) ----
     final rgbMatch = RegExp(
-            r'rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)')
-        .firstMatch(value);
+      r'rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)',
+    ).firstMatch(value);
     if (rgbMatch != null) {
       try {
         final r = int.parse(rgbMatch.group(1)!);
