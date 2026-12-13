@@ -4,7 +4,6 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
-import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 import 'package:enough_convert/enough_convert.dart';
@@ -16,6 +15,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html_parser;
+import 'package:hive_ce/hive.dart';
 import 'package:path/path.dart' as path;
 import 'package:pointycastle/api.dart' as pc;
 import 'package:pointycastle/block/aes.dart';
@@ -25,15 +25,6 @@ import 'package:pointycastle/block/modes/cfb.dart';
 import 'package:pointycastle/block/modes/ctr.dart';
 import 'package:pointycastle/block/modes/gcm.dart';
 import 'package:pointycastle/block/modes/ofb.dart';
-import 'package:pointycastle/digests/sha1.dart';
-import 'package:pointycastle/digests/md2.dart';
-import 'package:pointycastle/digests/sha224.dart';
-import 'package:pointycastle/digests/sha256.dart';
-import 'package:pointycastle/digests/sha384.dart';
-import 'package:pointycastle/digests/sha512.dart';
-import 'package:pointycastle/key_derivators/api.dart';
-import 'package:pointycastle/key_derivators/pbkdf2.dart';
-import 'package:pointycastle/macs/hmac.dart';
 import 'package:pointycastle/stream/ctr.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:xml/xml.dart';
@@ -43,6 +34,7 @@ import 'package:yuanying/modules/hiker/models/hiker_builtin_assets.dart';
 import 'package:yuanying/modules/hiker/services/hiker_cloud_paste_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_directory_share_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_esm_adapter.dart';
+import 'package:yuanying/modules/hiker/services/hiker_host_digest.dart';
 import 'package:yuanying/modules/hiker/services/hiker_private_js_codec.dart';
 import 'package:yuanying/modules/hiker/services/hiker_proxy_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_qr_service.dart';
@@ -52,6 +44,14 @@ import 'package:yuanying/modules/hiker/services/hiker_script_builder.dart';
 import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 import 'package:yuanying/modules/hiker/services/hiker_webdav_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_webview_runner.dart';
+
+part 'hiker_host_crypto.dart';
+part 'hiker_host_encoding.dart';
+part 'hiker_host_file_service.dart';
+part 'hiker_host_network_codec.dart';
+part 'hiker_host_network_service.dart';
+part 'hiker_host_paths.dart';
+part 'hiker_host_state_store.dart';
 
 class HikerHostBridge {
   HikerHostBridge._({
@@ -88,21 +88,29 @@ class HikerHostBridge {
   final List<String> warnings = [];
   String _lastResponseBody = '';
   String actionUrl = '';
+  late final HikerHostPathResolver _pathResolver = HikerHostPathResolver(
+    paths: store.paths,
+    ruleTitle: ruleTitle,
+    approvedExternalPaths: approvedExternalPaths,
+  );
+  late final HikerHostFileService _fileService = HikerHostFileService(
+    pathResolver: _pathResolver,
+  );
+  late final HikerHostStateStore _stateStore = HikerHostStateStore(
+    settingsBox: store.settingsBox,
+  );
+  late final HikerHostNetworkService _networkService = HikerHostNetworkService(
+    dio: dio,
+    store: store,
+    ruleTitle: ruleTitle,
+    fileService: _fileService,
+    stateStore: _stateStore,
+    onResponseBody: (body) => _lastResponseBody = body,
+  );
   late final HikerWebDavService _webDav = HikerWebDavService(
     dio: dio,
     resolvePath: _resolvePath,
   );
-  static final Map<String, Map<String, String>> _cookies = {};
-  static final Map<String, String> _variables = {};
-  static final Map<String, Object?> _globalMap = {};
-  static final Dio _hikerTlsCompatibilityDio = Dio()
-    ..httpClientAdapter = IOHttpClientAdapter(
-      createHttpClient: () => HttpClient()
-        ..idleTimeout = const Duration(seconds: 15)
-        ..autoUncompress = true
-        ..badCertificateCallback = (cert, host, port) => true,
-    );
-
   int get port => server.port;
 
   static Future<HikerHostBridge> open(
@@ -180,12 +188,8 @@ class HikerHostBridge {
     ]);
   }
 
-  static String _sameOriginReferer(Uri uri) {
-    if (!uri.hasAuthority || (uri.scheme != 'http' && uri.scheme != 'https')) {
-      return '';
-    }
-    return '${uri.scheme}://${uri.authority}/';
-  }
+  static String _sameOriginReferer(Uri uri) =>
+      HikerHostNetworkCodec.sameOriginReferer(uri);
 
   Future<void> _handleSocket(Socket socket) async {
     Object? result;
@@ -345,26 +349,22 @@ class HikerHostBridge {
       case 'getVar':
       case 'getMyVar':
         final key = _variableKey(method, args, 0);
-        return _variables[key] ?? (args.length > 1 ? args[1] : '');
+        return _stateStore.getVariable(
+          key,
+          args.length > 1 ? args[1] : '',
+        );
       case 'putVar':
       case 'putVar2':
       case 'putMyVar':
         final key = _variableKey(method, args, 0);
-        if (key.isNotEmpty) {
-          final value = args.length > 1 ? args[1] : '';
-          _variables[key] = value is String ? value : jsonEncode(value);
-        }
+        _stateStore.putVariable(key, args.length > 1 ? args[1] : '');
         return null;
       case 'clearVar':
       case 'clearMyVar':
-        _variables.remove(_variableKey(method, args, 0));
+        _stateStore.clearVariable(_variableKey(method, args, 0));
         return null;
       case 'listMyVarKeys':
-        final prefix = '$ruleTitle@';
-        return [
-          for (final key in _variables.keys)
-            if (key.startsWith(prefix)) key,
-        ].map((key) => key.substring(prefix.length)).toList(growable: false);
+        return _stateStore.listMyVarKeys(ruleTitle);
       case 'readFile':
         return _readFile(args, base64Mode: false);
       case 'readFileBase64':
@@ -416,19 +416,18 @@ class HikerHostBridge {
       case 'copyFiles':
         return _copyFiles(args);
       case 'globalMapContainsKey':
-        return _globalMap.containsKey(_arg(args, 0));
+        return _stateStore.hasGlobal(_arg(args, 0));
       case 'globalMapGet':
-        return _globalMap[_arg(args, 0)];
+        return _stateStore.getGlobal(_arg(args, 0));
       case 'globalMapPut':
-        _globalMap[_arg(args, 0)] = args.length > 1 ? args[1] : null;
-        return args.length > 1 ? args[1] : null;
+        return _stateStore.putGlobal(
+          _arg(args, 0),
+          args.length > 1 ? args[1] : null,
+        );
       case 'globalMapRemove':
-        return _globalMap.remove(_arg(args, 0));
+        return _stateStore.removeGlobal(_arg(args, 0));
       case 'globalMapEntries':
-        return [
-          for (final entry in _globalMap.entries)
-            {'key': entry.key, 'value': entry.value},
-        ];
+        return _stateStore.globalEntries();
       case 'downloadFile':
         await _downloadFile(args);
         return null;
@@ -688,284 +687,11 @@ class HikerHostBridge {
     }
   }
 
-  Future<Object?> _network(String method, List<dynamic> args) async {
-    final migrated = _migrateLegacyHikerUrl(_arg(args, 0));
-    if (migrated.startsWith('hiker://home')) {
-      final raw = migrated.split('#').first;
-      final separator = raw.indexOf('@');
-      if (separator >= 0 && separator + 1 < raw.length) {
-        final encoded = raw.substring(separator + 1);
-        final title = _decodeHikerHomeTitle(encoded);
-        final rule = store.rule(title);
-        return rule == null ? 'null' : jsonEncode(rule.toShareJson());
-      }
-      return jsonEncode([
-        for (final rule in store.allRules) rule.toShareJson(),
-      ]);
-    }
-    final spec = HikerUrlCodec.parseRequest(migrated);
-    final url = HikerUrlCodec.requestUrlWithoutFragment(spec.url);
-    final uri = Uri.tryParse(url);
-    if (uri == null) return '';
-    if (uri.scheme == 'hiker' && uri.host == 'page') {
-      return _hikerPageResponse(uri);
-    }
-    if (uri.scheme == 'file' || uri.scheme == 'hiker') {
-      if (uri.scheme == 'hiker' && uri.host == 'assets') {
-        final name = uri.pathSegments.isEmpty ? '' : uri.pathSegments.last;
-        final assetPath = switch (name.toLowerCase()) {
-          'crypto-java.js' => 'assets/hiker/cryptojs.compat.js',
-          'hikerurl.js' => HikerBuiltinAssets.hikerUrl.assetPath,
-          'plugin.js' => HikerBuiltinAssets.plugin.assetPath,
-          _ => '',
-        };
-        if (assetPath.isNotEmpty) {
-          return rootBundle.loadString(assetPath);
-        }
-      }
-      final content = _readFile([url], base64Mode: false);
-      return content;
-    }
-    if (uri.scheme != 'http' && uri.scheme != 'https') return '';
+  Future<Object?> _network(String method, List<dynamic> args) =>
+      _networkService.handle(method, args);
 
-    final rawOptions = args.length > 1 && args[1] is Map
-        ? Map<String, dynamic>.from(args[1] as Map)
-        : <String, dynamic>{};
-    final requestMethod = method.toLowerCase().contains('post')
-        ? 'POST'
-        : (rawOptions['method']?.toString().toUpperCase() ?? spec.method);
-    final headers = <String, String>{...spec.headers};
-    final rawHeaders = rawOptions['headers'];
-    if (rawHeaders is Map) {
-      for (final entry in rawHeaders.entries) {
-        final value = entry.value;
-        if (value == null) continue;
-        headers[entry.key.toString()] = value is List
-            ? value.join(', ')
-            : value.toString();
-      }
-    }
-    if (!headers.keys.any((key) => key.toLowerCase() == 'user-agent')) {
-      headers['User-Agent'] = HikerScriptBuilder.mobileUa;
-    }
-    final cookie = _cookieHeader(uri.host);
-    if (cookie.isNotEmpty &&
-        !headers.keys.any((key) => key.toLowerCase() == 'cookie')) {
-      headers['Cookie'] = cookie;
-    }
-    var body = rawOptions['body'] ?? rawOptions['data'];
-    final bodyBase64 = rawOptions['bodyBase64']?.toString() ?? '';
-    if (bodyBase64.isNotEmpty) {
-      body = base64Decode(bodyBase64);
-    } else {
-      final encoded = HikerRequestBodyCodec.encodePost(body);
-      body = encoded.value;
-      if (encoded.contentType != null) {
-        headers.putIfAbsent('Content-Type', () => encoded.contentType!);
-      }
-    }
-    final timeout = _timeout(rawOptions);
-
-    final requestOptions = Options(
-      method: requestMethod,
-      headers: headers,
-      responseType: ResponseType.bytes,
-      followRedirects: rawOptions['followRedirects'] != false,
-      validateStatus: (_) => true,
-      sendTimeout: timeout,
-      receiveTimeout: timeout,
-    );
-    Response<List<int>> response;
-    try {
-      response = await dio.request<List<int>>(
-        url,
-        data: body,
-        options: requestOptions,
-      );
-    } on DioException catch (error) {
-      if (!_isTlsHandshakeFailure(error)) rethrow;
-      try {
-        response = await HttpClientFactory.http11Dio.request<List<int>>(
-          url,
-          data: body,
-          options: requestOptions,
-        );
-      } on DioException catch (retryError) {
-        if (!_isTlsHandshakeFailure(retryError)) rethrow;
-        response = await _hikerTlsCompatibilityDio.request<List<int>>(
-          url,
-          data: body,
-          options: requestOptions,
-        );
-      }
-    }
-    final bytes = response.data ?? const <int>[];
-    final toHex = rawOptions['toHex'] == true;
-    final binary =
-        rawOptions['buffer'] == true || rawOptions['inputStream'] == true;
-    var content = binary || toHex
-        ? (toHex
-              ? bytes
-                    .map((value) => value.toRadixString(16).padLeft(2, '0'))
-                    .join()
-              : base64Encode(bytes))
-        : _decodeResponse(
-            bytes,
-            response.headers.value(Headers.contentTypeHeader),
-          );
-    if (!binary && !toHex && uri.path.toLowerCase().endsWith('.js')) {
-      content = HikerEsmAdapter.transform(content);
-    }
-    _lastResponseBody = binary ? '' : content;
-    final responseHeaders = <String, String>{};
-    response.headers.forEach((key, values) {
-      if (values.isNotEmpty) {
-        responseHeaders[key] = values.join(', ');
-        if (key.toLowerCase() == 'set-cookie') {
-          for (final value in values) {
-            _storeCookie(uri.host, value);
-          }
-        }
-      }
-    });
-    final wantsEnvelope =
-        rawOptions['withHeaders'] == true ||
-        rawOptions['withStatusCode'] == true ||
-        rawOptions['onlyHeaders'] == true;
-    if (!wantsEnvelope) return content;
-    return jsonEncode({
-      'body': rawOptions['onlyHeaders'] == true ? '' : content,
-      'headers': responseHeaders,
-      'url': response.realUri.toString(),
-      'statusCode': response.statusCode ?? 0,
-    });
-  }
-
-  String _hikerPageResponse(Uri uri) {
-    final title = (uri.queryParameters['rule'] ?? ruleTitle).trim();
-    final rule = store.rule(title);
-    if (rule == null) return '';
-    final path = uri.pathSegments.join('/');
-    Object? pages = rule.raw['pages'];
-    if (pages is String) {
-      try {
-        pages = jsonDecode(pages);
-      } on FormatException {
-        return '';
-      }
-    }
-    if (pages is! List) return '';
-    for (final page in pages) {
-      if (page is! Map || page['path']?.toString() != path) continue;
-      final pageRule = HikerEsmAdapter.transformEvalRule(
-        _prepareHikerPageRule(page['rule']?.toString() ?? ''),
-      );
-      return jsonEncode({
-        ...page.map((key, value) => MapEntry(key.toString(), value)),
-        'path': path,
-        'rule': pageRule,
-        'params': uri.queryParameters,
-      });
-    }
-    return '';
-  }
-
-  String _prepareHikerPageRule(String source) {
-    final needsLegacy =
-        RegExp(
-          r'\b(?:if|while|for)\s*\([^)]*\)\s*(?:let|const)\b',
-        ).hasMatch(source) ||
-        RegExp(
-          r'\b(?:let|const)\s+[A-Za-z_$][\w$]*\s*,[^;\n]*\b([A-Za-z_$][\w$]*)\s*=\s*\1\b',
-        ).hasMatch(source);
-    if (!needsLegacy) return source;
-    var value = source.replaceAllMapped(
-      RegExp(r'\b(?:let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*\1\b'),
-      (match) => '${match[1]} = ${match[1]}',
-    );
-    value = value.replaceAllMapped(
-      RegExp(
-        r'(\b(?:let|const)\s+[A-Za-z_$][\w$]*)\s*,\s*([A-Za-z_$][\w$]*)\s*=\s*\2\b',
-      ),
-      (match) => '${match[1]}; ${match[2]} = ${match[2]}',
-    );
-    return value.replaceAll(
-      RegExp(r'\b(?:let|const)(?=\s*(?:[A-Za-z_$]|\[|\{))'),
-      'var',
-    );
-  }
-
-  static bool _isTlsHandshakeFailure(DioException error) {
-    final nested = error.error;
-    final text = '${error.message}\n$nested'.toLowerCase();
-    return nested is HandshakeException ||
-        text.contains('handshakeexception') ||
-        text.contains('connection terminated during handshake');
-  }
-
-  String _decodeResponse(List<int> bytes, String? contentType) {
-    if (bytes.length >= 3 &&
-        bytes[0] == 0xEF &&
-        bytes[1] == 0xBB &&
-        bytes[2] == 0xBF) {
-      return utf8.decode(bytes.sublist(3));
-    }
-    var charset = RegExp(
-      r'''charset\s*=\s*["']?([^;"'\s]+)''',
-      caseSensitive: false,
-    ).firstMatch(contentType ?? '')?.group(1)?.toLowerCase();
-    if (charset == null) {
-      final preview = latin1.decode(
-        bytes.take(1024).toList(growable: false),
-      );
-      charset = RegExp(
-        r'''charset\s*=\s*["']?([^"'\s/>]+)''',
-        caseSensitive: false,
-      ).firstMatch(preview)?.group(1)?.toLowerCase();
-    }
-    if (charset == 'gbk' || charset == 'gb2312' || charset == 'gb18030') {
-      try {
-        return utf8.decode(bytes);
-      } on FormatException {
-        return const GbkCodec(allowInvalid: true).decode(bytes);
-      }
-    }
-    if (charset == 'iso-8859-1' || charset == 'latin1') {
-      return latin1.decode(bytes);
-    }
-    if (charset != null) {
-      return utf8.decode(bytes, allowMalformed: true);
-    }
-    try {
-      return utf8.decode(bytes);
-    } on FormatException {
-      return const GbkCodec(allowInvalid: true).decode(bytes);
-    }
-  }
-
-  static String _migrateLegacyHikerUrl(String value) {
-    const drRoot = 'https://dr.playdreamer.cn/';
-    const prefixes = <String>[
-      'https://hjdhnx.coding.net/p/hiker/d/dr/git/raw/master/',
-      'http://hjdhnx.coding.net/p/hiker/d/dr/git/raw/master/',
-      'https://gitcode.net/qq_32394351/dr/-/raw/master/',
-      'http://gitcode.net/qq_32394351/dr/-/raw/master/',
-    ];
-    for (final prefix in prefixes) {
-      if (value.startsWith(prefix)) {
-        return '$drRoot${value.substring(prefix.length)}';
-      }
-    }
-    return value;
-  }
-
-  static String _decodeHikerHomeTitle(String value) {
-    try {
-      return Uri.decodeComponent(value);
-    } on Object {
-      return value;
-    }
-  }
+  static String _decodeHikerHomeTitle(String value) =>
+      HikerHostStringCodec.decodeHomeTitle(value);
 
   Future<String> _fetchCache(List<dynamic> args) async {
     final url = _arg(args, 0);
@@ -1066,58 +792,24 @@ class HikerHostBridge {
     ),
   );
 
-  String _digest(List<dynamic> args) {
-    final algorithm = _arg(args, 0).toUpperCase();
-    final input = _decodeBase64(_arg(args, 1));
-    final digestBytes = switch (algorithm) {
-      'MD5' => md5.convert(input).bytes,
-      'MD2' => MD2Digest().process(input),
-      'SHA-1' || 'SHA1' => sha1.convert(input).bytes,
-      'SHA-224' || 'SHA224' => sha224.convert(input).bytes,
-      'SHA-256' || 'SHA256' => sha256.convert(input).bytes,
-      'SHA-384' || 'SHA384' => sha384.convert(input).bytes,
-      'SHA-512' || 'SHA512' => sha512.convert(input).bytes,
-      _ => throw UnsupportedError('不支持的摘要算法：$algorithm'),
-    };
-    return base64Encode(digestBytes);
-  }
+  String _digest(List<dynamic> args) => HikerHostDigest.digestBase64(
+    algorithm: _arg(args, 0),
+    input: _decodeBase64(_arg(args, 1)),
+  );
 
-  String _hmac(List<dynamic> args) {
-    final algorithm = _arg(args, 0).toUpperCase();
-    final input = _decodeBase64(_arg(args, 1));
-    final key = _decodeBase64(_arg(args, 2));
-    final digest = switch (algorithm) {
-      'MD5' => Hmac(md5, key),
-      'SHA-1' || 'SHA1' => Hmac(sha1, key),
-      'SHA-224' || 'SHA224' => Hmac(sha224, key),
-      'SHA-256' || 'SHA256' => Hmac(sha256, key),
-      'SHA-384' || 'SHA384' => Hmac(sha384, key),
-      'SHA-512' || 'SHA512' => Hmac(sha512, key),
-      _ => throw UnsupportedError('不支持的 HMAC 算法：$algorithm'),
-    };
-    return base64Encode(digest.convert(input).bytes);
-  }
+  String _hmac(List<dynamic> args) => HikerHostDigest.hmacBase64(
+    algorithm: _arg(args, 0),
+    input: _decodeBase64(_arg(args, 1)),
+    key: _decodeBase64(_arg(args, 2)),
+  );
 
-  String _pbkdf2(List<dynamic> args) {
-    final algorithm = _arg(args, 0).toUpperCase();
-    final password = _decodeBase64(_arg(args, 1));
-    final salt = _decodeBase64(_arg(args, 2));
-    final iterations = _integer(args, 3, 1).clamp(1, 1000000).toInt();
-    final keyLength = _integer(args, 4, 32).clamp(1, 1024).toInt();
-    final derivator = PBKDF2KeyDerivator(
-      HMac.withDigest(
-        switch (algorithm) {
-          'SHA-1' || 'SHA1' => SHA1Digest(),
-          'SHA-224' || 'SHA224' => SHA224Digest(),
-          'SHA-256' || 'SHA256' => SHA256Digest(),
-          'SHA-384' || 'SHA384' => SHA384Digest(),
-          'SHA-512' || 'SHA512' => SHA512Digest(),
-          _ => throw UnsupportedError('不支持的 PBKDF2 算法：$algorithm'),
-        },
-      ),
-    )..init(Pbkdf2Parameters(salt, iterations, keyLength));
-    return base64Encode(derivator.process(password));
-  }
+  String _pbkdf2(List<dynamic> args) => HikerHostDigest.pbkdf2Base64(
+    algorithm: _arg(args, 0),
+    password: _decodeBase64(_arg(args, 1)),
+    salt: _decodeBase64(_arg(args, 2)),
+    iterations: _integer(args, 3, 1),
+    keyLength: _integer(args, 4, 32),
+  );
 
   String _cryptoTransform(List<dynamic> args) {
     final transformation = _arg(args, 0).toUpperCase();
@@ -1132,262 +824,25 @@ class HikerHostBridge {
       }
       return base64Encode(_rsaEncryptPkcs1(input, key));
     }
-    final parts = transformation.split('/');
-    if (parts.isEmpty) {
-      throw UnsupportedError('不支持的加密算法：$transformation');
-    }
-    final algorithm = parts[0];
-    final mode = parts.length > 1 && parts[1].isNotEmpty ? parts[1] : 'CBC';
-    final padding = parts.length > 2 && parts[2].isNotEmpty
-        ? parts[2]
-        : 'PKCS7';
-    if (operation != 'encrypt' && operation != 'decrypt') {
-      throw UnsupportedError('不支持的加解密操作：$operation');
-    }
-    final blockCipher = _hikerBlockCipher(algorithm);
-    final normalizedKey = _normalizeCipherKey(algorithm, key);
-    if (mode == 'GCM') {
-      final cipher = GCMBlockCipher(blockCipher)
-        ..init(
-          operation == 'encrypt',
-          pc.AEADParameters(
-            pc.KeyParameter(normalizedKey),
-            tagLength,
-            iv,
-            Uint8List(0),
-          ),
-        );
-      return base64Encode(cipher.process(input));
-    }
-    final blockMode = _hikerBlockMode(blockCipher, mode, iv);
-    final params = mode == 'ECB'
-        ? pc.KeyParameter(normalizedKey)
-        : pc.ParametersWithIV(pc.KeyParameter(normalizedKey), iv);
-    blockMode.init(operation == 'encrypt', params);
-    final payload = operation == 'encrypt'
-        ? _applyCipherPadding(input, blockMode.blockSize, padding)
-        : input;
-    if (payload.length % blockMode.blockSize != 0) {
-      throw const FormatException('密文长度不是加密块大小的整数倍');
-    }
-    final output = Uint8List(payload.length);
-    for (
-      var offset = 0;
-      offset < payload.length;
-      offset += blockMode.blockSize
-    ) {
-      blockMode.processBlock(payload, offset, output, offset);
-    }
-    return base64Encode(
-      operation == 'encrypt' ? output : _removeCipherPadding(output, padding),
+    return HikerHostCryptoTransform.symmetricBase64(
+      transformation: transformation,
+      operation: operation,
+      input: input,
+      key: key,
+      iv: iv,
+      tagLength: tagLength,
     );
   }
 
-  pc.BlockCipher _hikerBlockCipher(String algorithm) {
-    return switch (algorithm) {
-      'AES' => AESEngine(),
-      // DesBase is wrapped by DESedeEngine. Repeating the DES key three
-      // times gives the EDE(K, K, K) single-DES operation used by CryptoJS.
-      'DES' ||
-      '3DES' ||
-      'TRIPLEDES' ||
-      'TRIPLE-DES' ||
-      'DESEDE' => DESedeEngine(),
-      _ => throw UnsupportedError('不支持的加密算法：$algorithm'),
-    };
-  }
+  String _decodeHikerString(List<dynamic> args) => HikerHostStringCodec.decode(
+    raw: _arg(args, 0),
+    charset: _arg(args, 1),
+  );
 
-  Uint8List _normalizeCipherKey(String algorithm, Uint8List source) {
-    Uint8List padTo(int length) {
-      return Uint8List(length)
-        ..setRange(0, source.length.clamp(0, length), source);
-    }
-
-    if (algorithm == 'DES') {
-      final key = padTo(8);
-      return Uint8List.fromList([...key, ...key, ...key]);
-    }
-    if (algorithm == '3DES' ||
-        algorithm == 'TRIPLEDES' ||
-        algorithm == 'TRIPLE-DES' ||
-        algorithm == 'DESEDE') {
-      if (source.length == 16) {
-        return Uint8List.fromList([...source, ...source.sublist(0, 8)]);
-      }
-      if (source.length == 8) {
-        return Uint8List.fromList([...source, ...source, ...source]);
-      }
-      return padTo(24);
-    }
-    if (source.length != 16 && source.length != 24 && source.length != 32) {
-      throw const FormatException('AES 密钥长度必须为 16、24 或 32 字节');
-    }
-    return source;
-  }
-
-  pc.BlockCipher _hikerBlockMode(
-    pc.BlockCipher cipher,
-    String mode,
-    Uint8List iv,
-  ) {
-    if (mode != 'ECB' && iv.isEmpty) {
-      throw const FormatException('当前加密模式需要偏移量 iv');
-    }
-    if (mode != 'ECB' && iv.length != cipher.blockSize) {
-      throw const FormatException('偏移量 iv 长度与加密块大小不一致');
-    }
-    return switch (mode) {
-      'ECB' => cipher,
-      'CBC' => CBCBlockCipher(cipher),
-      'CFB' => CFBBlockCipher(cipher, cipher.blockSize),
-      'OFB' => OFBBlockCipher(cipher, cipher.blockSize),
-      'CTR' => CTRBlockCipher(cipher.blockSize, CTRStreamCipher(cipher)),
-      _ => throw UnsupportedError('不支持的加密模式：$mode'),
-    };
-  }
-
-  Uint8List _applyCipherPadding(
-    Uint8List input,
-    int blockSize,
-    String padding,
-  ) {
-    final normalized = padding.replaceAll('-', '').toUpperCase();
-    if (normalized == 'NOPADDING') {
-      if (input.length % blockSize != 0) {
-        throw const FormatException('NoPadding 要求输入长度与加密块对齐');
-      }
-      return input;
-    }
-    if (normalized == 'ZEROPADDING') {
-      final length = (input.length + blockSize - 1) ~/ blockSize * blockSize;
-      return Uint8List(length)..setRange(0, input.length, input);
-    }
-    final padLength = blockSize - input.length % blockSize;
-    final result = Uint8List(input.length + padLength)
-      ..setRange(0, input.length, input);
-    if (normalized == 'ANSIX923') {
-      result[result.length - 1] = padLength;
-    } else if (normalized == 'ISO97971' || normalized == 'ISO78164') {
-      result[input.length] = 0x80;
-    } else {
-      result.fillRange(input.length, result.length, padLength);
-    }
-    return result;
-  }
-
-  Uint8List _removeCipherPadding(Uint8List input, String padding) {
-    final normalized = padding.replaceAll('-', '').toUpperCase();
-    if (normalized == 'NOPADDING' || input.isEmpty) return input;
-    if (normalized == 'ZEROPADDING') {
-      var end = input.length;
-      while (end > 0 && input[end - 1] == 0) {
-        end--;
-      }
-      return Uint8List.sublistView(input, 0, end);
-    }
-    if (normalized == 'ISO97971' || normalized == 'ISO78164') {
-      var end = input.length;
-      while (end > 0 && input[end - 1] == 0) {
-        end--;
-      }
-      if (end == 0 || input[end - 1] != 0x80) {
-        throw const FormatException('ISO97971 填充格式无效');
-      }
-      return Uint8List.sublistView(input, 0, end - 1);
-    }
-    final padLength = normalized == 'ANSIX923' ? input.last : input.last;
-    if (padLength <= 0 || padLength > input.length) {
-      throw const FormatException('PKCS7/AnsiX923 填充格式无效');
-    }
-    if (normalized == 'ANSIX923') {
-      for (var i = input.length - padLength; i < input.length - 1; i++) {
-        if (input[i] != 0) throw const FormatException('AnsiX923 填充格式无效');
-      }
-    } else {
-      for (var i = input.length - padLength; i < input.length; i++) {
-        if (input[i] != padLength) {
-          throw const FormatException('PKCS7 填充格式无效');
-        }
-      }
-    }
-    return Uint8List.sublistView(input, 0, input.length - padLength);
-  }
-
-  String _decodeHikerString(List<dynamic> args) {
-    final raw = _arg(args, 0);
-    if (raw.isEmpty) return '';
-    final charset = _arg(args, 1).trim().toLowerCase();
-    var encoded = raw.replaceAll(RegExp(r'%(?![0-9a-fA-F]{2})'), '%25');
-    encoded = encoded.replaceAll('+', '%2B');
-    try {
-      final bytes = _decodePercentBytes(encoded);
-      if (charset == 'gbk' || charset == 'gb2312' || charset == 'gb18030') {
-        return const GbkCodec(allowInvalid: true).decode(bytes);
-      }
-      return utf8.decode(bytes, allowMalformed: true);
-    } on FormatException {
-      return raw;
-    }
-  }
-
-  String _encodeHikerString(List<dynamic> args) {
-    final raw = _arg(args, 0);
-    if (raw.isEmpty) return '';
-    final charset = _arg(args, 1).trim().toLowerCase();
-    if (charset.isEmpty ||
-        charset == 'utf-8' ||
-        charset == 'utf8' ||
-        charset == '*') {
-      return raw;
-    }
-    final List<int> bytes;
-    try {
-      bytes = charset == 'gbk' || charset == 'gb2312' || charset == 'gb18030'
-          ? const GbkCodec(allowInvalid: true).encode(raw)
-          : utf8.encode(raw);
-    } on Object {
-      return raw;
-    }
-    final buffer = StringBuffer();
-    for (final byte in bytes) {
-      if (byte >= 0x30 && byte <= 0x39 ||
-          byte >= 0x41 && byte <= 0x5A ||
-          byte >= 0x61 && byte <= 0x7A ||
-          byte == 0x2D ||
-          byte == 0x2E ||
-          byte == 0x5F ||
-          byte == 0x2A) {
-        buffer.writeCharCode(byte);
-      } else if (byte == 0x20) {
-        buffer.write('+');
-      } else {
-        buffer
-          ..write('%')
-          ..write(byte.toRadixString(16).toUpperCase().padLeft(2, '0'));
-      }
-    }
-    return buffer.toString();
-  }
-
-  List<int> _decodePercentBytes(String value) {
-    final bytes = <int>[];
-    for (var index = 0; index < value.length; index++) {
-      final code = value.codeUnitAt(index);
-      if (code == 0x25 && index + 2 < value.length) {
-        final parsed = int.tryParse(
-          value.substring(index + 1, index + 3),
-          radix: 16,
-        );
-        if (parsed != null) {
-          bytes.add(parsed);
-          index += 2;
-          continue;
-        }
-      }
-      bytes.add(code & 0xFF);
-    }
-    return bytes;
-  }
+  String _encodeHikerString(List<dynamic> args) => HikerHostStringCodec.encode(
+    raw: _arg(args, 0),
+    charset: _arg(args, 1),
+  );
 
   String? _aesCrypto(List<dynamic> args, {required bool encryptMode}) {
     final key = _arg(args, 0);
@@ -2005,21 +1460,13 @@ class HikerHostBridge {
     return result;
   }
 
-  String _cacheDigest(String value) =>
-      md5.convert(utf8.encode(value)).toString();
+  String _cacheDigest(String value) => HikerHostDigest.cacheKey(value);
 
-  Object? _getValue(String key, Object? fallback) {
-    final value = store.settingsBox.get(key);
-    return value ?? fallback;
-  }
+  Object? _getValue(String key, Object? fallback) =>
+      _stateStore.getStored(key, fallback);
 
-  Future<void> _setValue(String key, Object? value) async {
-    if (value == null) {
-      await store.settingsBox.delete(key);
-    } else {
-      await store.settingsBox.put(key, value);
-    }
-  }
+  Future<void> _setValue(String key, Object? value) =>
+      _stateStore.setStored(key, value);
 
   String _globalKey(List<dynamic> args, int index) =>
       'hiker.var.global.${_arg(args, index)}';
@@ -2030,82 +1477,28 @@ class HikerHostBridge {
     return 'hiker.var.global.$key';
   }
 
-  Object? _readFile(List<dynamic> args, {required bool base64Mode}) {
-    final file = File(_resolvePath(_arg(args, 0)));
-    if (!file.existsSync()) return '';
-    final bytes = file.readAsBytesSync();
-    final content = base64Mode
-        ? base64Encode(bytes)
-        : utf8.decode(bytes, allowMalformed: true);
-    return base64Mode
-        ? content
-        : (file.path.toLowerCase().endsWith('.js')
-              ? HikerEsmAdapter.transform(content)
-              : content);
-  }
+  Object? _readFile(List<dynamic> args, {required bool base64Mode}) =>
+      _fileService.read(rawPath: _arg(args, 0), base64Mode: base64Mode);
 
-  Future<void> _writeFile(List<dynamic> args) async {
-    final file = File(_resolvePath(_arg(args, 0)));
-    await file.parent.create(recursive: true);
-    await file.writeAsString(_arg(args, 1), flush: true);
-  }
+  Future<void> _writeFile(List<dynamic> args) =>
+      _fileService.writeText(_arg(args, 0), _arg(args, 1));
 
-  Future<void> _writeBinaryFile(List<dynamic> args) async {
-    final file = File(_resolvePath(_arg(args, 0)));
-    await file.parent.create(recursive: true);
-    await file.writeAsBytes(_decodeBase64(_arg(args, 1)), flush: true);
-  }
+  Future<void> _writeBinaryFile(List<dynamic> args) => _fileService.writeBinary(
+    _arg(args, 0),
+    _decodeBase64(_arg(args, 1)),
+  );
 
-  Future<void> _appendBinaryFile(List<dynamic> args) async {
-    final file = File(_resolvePath(_arg(args, 0)));
-    await file.parent.create(recursive: true);
-    await file.writeAsBytes(
-      _decodeBase64(_arg(args, 1)),
-      mode: FileMode.append,
-      flush: true,
-    );
-  }
+  Future<void> _appendBinaryFile(List<dynamic> args) =>
+      _fileService.appendBinary(
+        _arg(args, 0),
+        _decodeBase64(_arg(args, 1)),
+      );
 
-  Future<void> _writeHexFile(List<dynamic> args) async {
-    final file = File(_resolvePath(_arg(args, 0)));
-    final hex = _arg(args, 1).replaceAll(RegExp(r'\s+'), '');
-    final bytes = <int>[];
-    for (var index = 0; index + 1 < hex.length; index += 2) {
-      bytes.add(int.parse(hex.substring(index, index + 2), radix: 16));
-    }
-    await file.parent.create(recursive: true);
-    await file.writeAsBytes(bytes, flush: true);
-  }
+  Future<void> _writeHexFile(List<dynamic> args) =>
+      _fileService.writeHex(_arg(args, 0), _arg(args, 1));
 
-  int _copyFiles(List<dynamic> args) {
-    final sourcePath = _resolvePath(_arg(args, 0));
-    final targetEntity = FileSystemEntity.typeSync(sourcePath);
-    var targetPath = _resolvePath(_arg(args, 1));
-    if (targetEntity != FileSystemEntityType.directory &&
-        targetPath.endsWith(path.separator)) {
-      targetPath = path.join(targetPath, path.basename(sourcePath));
-    }
-    if (targetEntity == FileSystemEntityType.directory) {
-      final source = Directory(sourcePath);
-      var count = 0;
-      for (final entity in source.listSync(recursive: true)) {
-        final relative = path.relative(entity.path, from: source.path);
-        if (entity is Directory) {
-          Directory(
-            path.join(targetPath, relative),
-          ).createSync(recursive: true);
-        } else {
-          File(
-            entity.path,
-          ).copySync(path.join(targetPath, relative));
-        }
-        count++;
-      }
-      return count;
-    }
-    File(sourcePath).copySync(targetPath);
-    return 1;
-  }
+  int _copyFiles(List<dynamic> args) =>
+      _fileService.copyFiles(_arg(args, 0), _arg(args, 1));
 
   Future<void> _downloadFile(List<dynamic> args) async {
     final url = _arg(args, 0);
@@ -2199,42 +1592,7 @@ class HikerHostBridge {
 
   File _resolveFile(String value) => File(_resolvePath(value));
 
-  String _resolvePath(String value) {
-    if (value.startsWith('hiker://files/')) {
-      return _resolveHikerFile(value.substring('hiker://files/'.length));
-    }
-    if (value.startsWith('file://')) {
-      final candidate = File.fromUri(Uri.parse(value));
-      final normalized = candidate.path.replaceAll('\\', '/');
-      final androidStorage = _androidStorageRelative(normalized);
-      if (androidStorage != null) {
-        return _resolveHikerFile(androidStorage);
-      }
-      final filesIndex = normalized.indexOf('/files/');
-      if (filesIndex >= 0) {
-        return _resolveHikerFile(normalized.substring(filesIndex + 7));
-      }
-      if (!_isWithinHikerRoot(candidate.path) &&
-          !_isApprovedExternalPath(candidate.path)) {
-        throw const FileSystemException('不允许访问 Hiker 沙盒外的文件');
-      }
-      return candidate.path;
-    }
-    final androidStorage = _androidStorageRelative(value);
-    if (androidStorage != null) {
-      return _resolveHikerFile(androidStorage);
-    }
-    final candidate = File(
-      path.isAbsolute(value)
-          ? value
-          : path.join(store.paths.rulePackageFor(ruleTitle).path, value),
-    );
-    if (!_isWithinHikerRoot(candidate.path) &&
-        !_isApprovedExternalPath(candidate.path)) {
-      throw const FileSystemException('不允许访问 Hiker 沙盒外的文件');
-    }
-    return candidate.path;
-  }
+  String _resolvePath(String value) => _pathResolver.resolve(value);
 
   Future<String> _approveSelectedPath(String? value) async {
     final raw = value?.trim() ?? '';
@@ -2256,76 +1614,11 @@ class HikerHostBridge {
     return resolved.replaceAll('\\', '/');
   }
 
-  bool _isApprovedExternalPath(String candidate) {
-    final normalized = path.normalize(path.absolute(candidate));
-    for (final approved in approvedExternalPaths) {
-      if (normalized == approved) return true;
-      try {
-        final type = FileSystemEntity.typeSync(approved);
-        if (type == FileSystemEntityType.directory &&
-            path.isWithin(approved, normalized)) {
-          return true;
-        }
-      } on FileSystemException {
-        // Keep exact-path approval when metadata is unavailable.
-      }
-    }
-    return false;
-  }
+  Map<String, Object?> _fileInfo(String rawPath) =>
+      _fileService.fileInfo(rawPath);
 
-  Map<String, Object?> _fileInfo(String rawPath) {
-    final resolved = _resolvePath(rawPath);
-    final type = FileSystemEntity.typeSync(resolved, followLinks: false);
-    final exists = type != FileSystemEntityType.notFound;
-    final isDirectory = type == FileSystemEntityType.directory;
-    final isFile = type == FileSystemEntityType.file;
-    var length = 0;
-    var modified = 0;
-    try {
-      if (isFile) {
-        final file = File(resolved);
-        length = file.lengthSync();
-        modified = file.lastModifiedSync().millisecondsSinceEpoch;
-      } else if (isDirectory) {
-        modified = Directory(
-          resolved,
-        ).statSync().modified.millisecondsSinceEpoch;
-      }
-    } on FileSystemException {
-      // Preserve enough metadata for the page to show a readable error.
-    }
-    return {
-      'path': resolved,
-      'rawPath': rawPath,
-      'name': path.basename(resolved),
-      'exists': exists,
-      'directory': isDirectory,
-      'file': isFile,
-      'size': length,
-      'modified': modified,
-    };
-  }
-
-  List<Map<String, Object?>> _listFiles(String rawPath) {
-    final resolved = _resolvePath(rawPath);
-    final directory = Directory(resolved);
-    if (!directory.existsSync()) return const [];
-    final entries = directory.listSync(followLinks: false)
-      ..sort((left, right) {
-        final leftDirectory = left is Directory;
-        final rightDirectory = right is Directory;
-        if (leftDirectory != rightDirectory) return leftDirectory ? -1 : 1;
-        return path
-            .basename(left.path)
-            .toLowerCase()
-            .compareTo(
-              path.basename(right.path).toLowerCase(),
-            );
-      });
-    return [
-      for (final entry in entries) _fileInfo(entry.path),
-    ];
-  }
+  List<Map<String, Object?>> _listFiles(String rawPath) =>
+      _fileService.listFiles(rawPath);
 
   List<Map<String, Object?>> _scanMediaFiles(String kind) {
     final normalizedKind = kind.trim().toLowerCase();
@@ -2442,106 +1735,12 @@ class HikerHostBridge {
     };
   }
 
-  String _formatFileSize(int bytes) {
-    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-    var value = bytes.toDouble();
-    var index = 0;
-    while (value >= 1024 && index + 1 < units.length) {
-      value /= 1024;
-      index++;
-    }
-    return '${index == 0 ? value.toStringAsFixed(0) : value.toStringAsFixed(2)}'
-        '${units[index]}';
-  }
+  String _formatFileSize(int bytes) => HikerHostFileService.formatSize(bytes);
 
-  String _renameFile(String sourcePath, String newName) {
-    final source = File(_resolvePath(sourcePath));
-    final normalizedName = path.basename(newName.trim());
-    if (!source.existsSync() || normalizedName.isEmpty) {
-      throw const FileSystemException('重命名失败');
-    }
-    final target = path.join(source.parent.path, normalizedName);
-    File(source.path).renameSync(target);
-    return _resolvePath(target);
-  }
+  String _renameFile(String sourcePath, String newName) =>
+      _fileService.rename(sourcePath, newName);
 
-  String? _androidStorageRelative(String value) {
-    const prefixes = ['/storage/emulated/0/', '/sdcard/'];
-    for (final prefix in prefixes) {
-      if (value == prefix.substring(0, prefix.length - 1)) return '';
-      if (value.startsWith(prefix)) {
-        return value.substring(prefix.length);
-      }
-    }
-    return null;
-  }
-
-  String _resolveHikerFile(String rawRelative) {
-    var relative = rawRelative;
-    try {
-      relative = Uri.decodeFull(relative);
-    } on ArgumentError {
-      // Keep the original path when legacy rules contain malformed escapes.
-    }
-    relative = relative.replaceAll('\\', '/');
-    final segments = relative
-        .split('/')
-        .where((value) => value.isNotEmpty)
-        .toList();
-    if (segments.isEmpty) return store.paths.root.path;
-    String root;
-    var rest = relative;
-    switch (segments.first) {
-      case 'libs':
-        root = store.paths.libsFor(ruleTitle).path;
-        rest = segments.skip(1).join('/');
-      case 'data':
-        root = store.paths.dataFor(ruleTitle).path;
-        rest = segments.length > 2 && segments[1] == ruleTitle
-            ? segments.skip(2).join('/')
-            : segments.skip(1).join('/');
-      case 'data2':
-        root = store.paths.data2For(ruleTitle).path;
-        rest = segments.length > 2 && segments[1] == ruleTitle
-            ? segments.skip(2).join('/')
-            : segments.skip(1).join('/');
-      case 'cache':
-        root = store.paths.cache.path;
-        rest = segments.skip(1).join('/');
-      case 'rules':
-        root = store.paths.rules.path;
-        rest = segments.skip(1).join('/');
-      default:
-        root = store.paths.root.path;
-    }
-    final candidate = path.normalize(path.join(root, rest));
-    if (!_isWithinHikerRoot(candidate)) {
-      throw const FileSystemException('Hiker 文件路径越界');
-    }
-    return candidate;
-  }
-
-  bool _isWithinHikerRoot(String value) {
-    final root = path.normalize(path.absolute(store.paths.root.path));
-    final candidate = path.normalize(path.absolute(value));
-    return candidate == root || candidate.startsWith('$root${path.separator}');
-  }
-
-  void _storeCookie(String host, String rawCookie) {
-    final first = rawCookie.split(';').first.trim();
-    final separator = first.indexOf('=');
-    if (separator <= 0) return;
-    final name = first.substring(0, separator).trim();
-    final value = first.substring(separator + 1).trim();
-    if (name.isEmpty) return;
-    _cookies.putIfAbsent(host, () => {})[name] = value;
-  }
-
-  String _cookieHeader(String host) {
-    final jar = _cookies[host];
-    if (jar == null || jar.isEmpty) return '';
-    return jar.entries.map((entry) => '${entry.key}=${entry.value}').join('; ');
-  }
+  String _cookieHeader(String host) => _stateStore.cookieHeader(host);
 
   String _arg(List<dynamic> args, int index) =>
       index < args.length ? args[index]?.toString() ?? '' : '';
@@ -2560,24 +1759,11 @@ class HikerHostBridge {
     return Map<String, dynamic>.from(args[index] as Map);
   }
 
-  Map<String, String> _stringHeaders(Object? value) {
-    if (value is! Map) return const {};
-    return {
-      for (final entry in value.entries)
-        if (entry.value != null) entry.key.toString(): entry.value.toString(),
-    };
-  }
+  Map<String, String> _stringHeaders(Object? value) =>
+      HikerHostNetworkCodec.stringHeaders(value);
 
-  Duration _timeout(Map<String, dynamic> options) {
-    final value = options['timeout'];
-    final milliseconds = value is num
-        ? value.toInt()
-        : int.tryParse(value?.toString() ?? '');
-    if (milliseconds == null || milliseconds <= 0) {
-      return const Duration(seconds: 30);
-    }
-    return Duration(milliseconds: milliseconds);
-  }
+  Duration _timeout(Map<String, dynamic> options) =>
+      HikerHostNetworkCodec.timeout(options);
 }
 
 class _RawHostRequest {
@@ -2588,57 +1774,6 @@ class _RawHostRequest {
 
   final String token;
   final String body;
-}
-
-class _RsaPrivateKey {
-  const _RsaPrivateKey({
-    required this.modulus,
-    required this.exponent,
-    required this.privateExponent,
-  });
-
-  final BigInt modulus;
-  final BigInt exponent;
-  final BigInt privateExponent;
-}
-
-class _DerReader {
-  _DerReader(this.bytes);
-
-  final List<int> bytes;
-  var offset = 0;
-
-  ({int tag, Uint8List value}) readToken() {
-    if (offset >= bytes.length) throw const FormatException('DER 数据已结束');
-    final tag = bytes[offset++];
-    final length = _readLength();
-    if (length < 0 || offset + length > bytes.length) {
-      throw const FormatException('DER 长度越界');
-    }
-    final value = Uint8List.fromList(
-      bytes.sublist(offset, offset + length),
-    );
-    offset += length;
-    return (tag: tag, value: value);
-  }
-
-  int _readLength() {
-    if (offset >= bytes.length) throw const FormatException('DER 缺少长度');
-    final first = bytes[offset++];
-    if ((first & 0x80) == 0) return first;
-    final count = first & 0x7F;
-    if (count == 0 || count > 4) {
-      throw const FormatException('DER 长度格式无效');
-    }
-    var length = 0;
-    for (var index = 0; index < count; index++) {
-      if (offset >= bytes.length) {
-        throw const FormatException('DER 长度不完整');
-      }
-      length = (length << 8) | bytes[offset++];
-    }
-    return length;
-  }
 }
 
 class _EpubPackage {

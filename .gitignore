@@ -152,6 +152,24 @@ pili_release.json
 
 # Local-only tests
 /test/
+!/test/
+/test/*
+!/test/modules/
+/test/modules/*
+!/test/modules/hiker/
+/test/modules/hiker/*
+!/test/modules/hiker/hiker_host_crypto_test.dart
+!/test/modules/hiker/hiker_host_digest_test.dart
+!/test/modules/hiker/hiker_host_dispatch_contract_test.dart
+!/test/modules/hiker/hiker_host_encoding_test.dart
+!/test/modules/hiker/hiker_host_file_service_test.dart
+!/test/modules/hiker/hiker_host_paths_test.dart
+!/test/modules/hiker/hiker_host_network_codec_test.dart
+!/test/modules/hiker/hiker_host_network_service_test.dart
+!/test/modules/hiker/hiker_host_state_store_test.dart
+!/test/modules/hiker/hiker_visual_regression_test.dart
+!/test/modules/hiker/goldens/
+!/test/modules/hiker/goldens/**
 
 # Local Hiker diagnostics and screenshot artifacts
 /hiker-screenshots/

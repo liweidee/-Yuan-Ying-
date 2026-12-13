@@ -250,25 +250,30 @@ class _HikerPageState extends State<HikerPage>
       child: Row(
         children: [
           Expanded(
-            child: ListView(
-              scrollDirection: Axis.horizontal,
+            child: Padding(
               padding: const EdgeInsets.only(left: 12),
-              children: [
-                _filterChip(
-                  label: '全部',
-                  colors: colors,
-                  selected: controller.selectedGroup.value == null,
-                  onSelected: () => _applyFilter('all'),
-                ),
-                for (final group in groups)
+              child: ListView(
+                key: const ValueKey('hiker-group-scroll'),
+                scrollDirection: Axis.horizontal,
+                clipBehavior: Clip.hardEdge,
+                padding: EdgeInsets.zero,
+                children: [
                   _filterChip(
-                    label: group,
+                    label: '全部',
                     colors: colors,
-                    selected: controller.selectedGroup.value == group,
-                    onSelected: () => _applyFilter('group:$group'),
-                    onLongPress: _manageGroups,
+                    selected: controller.selectedGroup.value == null,
+                    onSelected: () => _applyFilter('all'),
                   ),
-              ],
+                  for (final group in groups)
+                    _filterChip(
+                      label: group,
+                      colors: colors,
+                      selected: controller.selectedGroup.value == group,
+                      onSelected: () => _applyFilter('group:$group'),
+                      onLongPress: _manageGroups,
+                    ),
+                ],
+              ),
             ),
           ),
           Padding(
@@ -433,37 +438,126 @@ class _HikerPageState extends State<HikerPage>
     final entries = HikerCloudPasteService.extractEntries(text);
     if (entries.length > 1) {
       if (!mounted) return;
-      final selected =
-          await showHikerDraggableBottomSheet<List<HikerCloudPasteEntry>>(
-            context: context,
-            builder: (context, scrollController) => _CloudImportSheet(
-              entries: entries,
-              scrollController: scrollController,
+      final selected = await _showImportSelection<HikerCloudPasteEntry>(
+        entries: [
+          for (final entry in entries)
+            _ImportSelectionEntry(
+              value: entry,
+              title: entry.displayTitle,
+              subtitle: entry.token,
             ),
-          );
+        ],
+        heading: '检测到 ${entries.length} 个导入口令',
+        description: '可选择一个进入编辑，或批量导入',
+      );
       if (!mounted || selected == null) return;
       if (selected.isEmpty) {
         SmartDialog.showToast('请至少选择一个小程序');
         return;
       }
-      final result = await controller.importCloudEntries(selected);
-      if (!mounted) return;
-      _showResult(result);
+      await _importSelectedCloudEntries(selected);
       return;
     }
     final preview = await controller.importService.previewText(text);
     if (!mounted) return;
     if (preview.rules.length == 1) {
-      await _openEditorDraft(preview.rules.single);
+      final rule = preview.rules.single;
+      final accepted = await showHikerConfirmDialog(
+        context,
+        title: '温馨提示',
+        content: '检测到小程序：${rule.displayTitle}\n是否立即导入并编辑？',
+        confirmText: '立即导入',
+      );
+      if (!mounted || !accepted) return;
+      await _openEditorDraft(rule);
       return;
     }
     if (preview.error != null) {
       SmartDialog.showToast(preview.error!);
       return;
     }
+    if (preview.rules.length > 1) {
+      final selected = await _showImportSelection<HikerRule>(
+        entries: [
+          for (final rule in preview.rules)
+            _ImportSelectionEntry(
+              value: rule,
+              title: rule.displayTitle,
+              subtitle: _ruleImportSubtitle(rule),
+              existing: controller.store.rule(rule.title) != null,
+            ),
+        ],
+        heading: '检测到 ${preview.rules.length} 个小程序',
+        description: '可选择一个进入编辑，或批量导入',
+      );
+      if (!mounted || selected == null) return;
+      if (selected.isEmpty) {
+        SmartDialog.showToast('请至少选择一个小程序');
+        return;
+      }
+      await _importSelectedRules(selected);
+      return;
+    }
     final result = await controller.importText(text);
     if (!mounted) return;
     _showResult(result);
+  }
+
+  Future<void> _importSelectedCloudEntries(
+    List<HikerCloudPasteEntry> entries,
+  ) async {
+    if (entries.length == 1) {
+      final preview = await controller.importService.previewText(
+        entries.single.token,
+      );
+      if (!mounted) return;
+      if (preview.error != null) {
+        SmartDialog.showToast(preview.error!);
+        return;
+      }
+      if (preview.rules.length == 1) {
+        await _openEditorDraft(preview.rules.single);
+        return;
+      }
+    }
+    final result = await controller.importCloudEntries(entries);
+    if (!mounted) return;
+    _showResult(result);
+  }
+
+  Future<void> _importSelectedRules(List<HikerRule> rules) async {
+    if (rules.length == 1) {
+      await _openEditorDraft(rules.single);
+      return;
+    }
+    final result = await controller.importRules(rules);
+    if (!mounted) return;
+    _showResult(result);
+  }
+
+  Future<List<T>?> _showImportSelection<T>({
+    required List<_ImportSelectionEntry<T>> entries,
+    required String heading,
+    required String description,
+  }) {
+    return showHikerDraggableBottomSheet<List<T>>(
+      context: context,
+      builder: (context, scrollController) => _ImportSelectionSheet<T>(
+        entries: entries,
+        heading: heading,
+        description: description,
+        scrollController: scrollController,
+      ),
+    );
+  }
+
+  String _ruleImportSubtitle(HikerRule rule) {
+    final details = <String>[
+      if (rule.author.trim().isNotEmpty) rule.author.trim(),
+      if (rule.version > 0) 'v${rule.version}',
+      if (rule.group.trim().isNotEmpty) rule.group.trim(),
+    ];
+    return details.join(' · ');
   }
 
   Future<void> _importFile() async {
@@ -1124,20 +1218,39 @@ class _HikerPageState extends State<HikerPage>
   }
 }
 
-class _CloudImportSheet extends StatefulWidget {
-  const _CloudImportSheet({
+class _ImportSelectionEntry<T> {
+  const _ImportSelectionEntry({
+    required this.value,
+    required this.title,
+    required this.subtitle,
+    this.existing = false,
+  });
+
+  final T value;
+  final String title;
+  final String subtitle;
+  final bool existing;
+}
+
+class _ImportSelectionSheet<T> extends StatefulWidget {
+  const _ImportSelectionSheet({
     required this.entries,
+    required this.heading,
+    required this.description,
     required this.scrollController,
   });
 
-  final List<HikerCloudPasteEntry> entries;
+  final List<_ImportSelectionEntry<T>> entries;
+  final String heading;
+  final String description;
   final ScrollController scrollController;
 
   @override
-  State<_CloudImportSheet> createState() => _CloudImportSheetState();
+  State<_ImportSelectionSheet<T>> createState() =>
+      _ImportSelectionSheetState<T>();
 }
 
-class _CloudImportSheetState extends State<_CloudImportSheet> {
+class _ImportSelectionSheetState<T> extends State<_ImportSelectionSheet<T>> {
   late final Set<int> selected = {
     for (var index = 0; index < widget.entries.length; index++) index,
   };
@@ -1146,6 +1259,7 @@ class _CloudImportSheetState extends State<_CloudImportSheet> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Column(
+      key: const ValueKey('hiker-import-selection-sheet'),
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
@@ -1156,14 +1270,14 @@ class _CloudImportSheetState extends State<_CloudImportSheet> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '检测到 ${widget.entries.length} 个导入口令',
+                      widget.heading,
                       style: const TextStyle(
                         fontSize: 18,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
                     Text(
-                      '选择要导入的小程序，可一次全部导入',
+                      widget.description,
                       style: TextStyle(
                         color: colors.onSurfaceVariant,
                         fontSize: 12,
@@ -1173,14 +1287,21 @@ class _CloudImportSheetState extends State<_CloudImportSheet> {
                 ),
               ),
               TextButton(
+                key: const ValueKey('hiker-import-selection-toggle-all'),
                 onPressed: () => setState(() {
-                  selected
-                    ..clear()
-                    ..addAll(
-                      Iterable<int>.generate(widget.entries.length),
-                    );
+                  if (selected.length == widget.entries.length) {
+                    selected.clear();
+                  } else {
+                    selected
+                      ..clear()
+                      ..addAll(
+                        Iterable<int>.generate(widget.entries.length),
+                      );
+                  }
                 }),
-                child: const Text('全选'),
+                child: Text(
+                  selected.length == widget.entries.length ? '取消全选' : '全选',
+                ),
               ),
             ],
           ),
@@ -1192,6 +1313,7 @@ class _CloudImportSheetState extends State<_CloudImportSheet> {
             itemBuilder: (context, index) {
               final entry = widget.entries[index];
               return CheckboxListTile(
+                key: ValueKey('hiker-import-selection-item-$index'),
                 value: selected.contains(index),
                 onChanged: (value) => setState(() {
                   if (value == true) {
@@ -1201,15 +1323,37 @@ class _CloudImportSheetState extends State<_CloudImportSheet> {
                   }
                 }),
                 title: Text(
-                  entry.displayTitle,
+                  entry.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 subtitle: Text(
-                  entry.token,
+                  entry.subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
+                secondary: entry.existing
+                    ? DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.secondaryContainer,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          child: Text(
+                            '已存在',
+                            style: TextStyle(
+                              color: colors.onSecondaryContainer,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      )
+                    : null,
                 dense: true,
               );
             },
@@ -1229,18 +1373,28 @@ class _CloudImportSheetState extends State<_CloudImportSheet> {
               Expanded(
                 flex: 2,
                 child: FilledButton(
-                  onPressed: () => Navigator.pop(
-                    context,
-                    [
-                      for (
-                        var index = 0;
-                        index < widget.entries.length;
-                        index++
-                      )
-                        if (selected.contains(index)) widget.entries[index],
-                    ],
+                  key: const ValueKey('hiker-import-selection-primary'),
+                  onPressed: selected.isEmpty
+                      ? null
+                      : () => Navigator.pop(
+                          context,
+                          [
+                            for (
+                              var index = 0;
+                              index < widget.entries.length;
+                              index++
+                            )
+                              if (selected.contains(index))
+                                widget.entries[index].value,
+                          ],
+                        ),
+                  child: Text(
+                    selected.isEmpty
+                        ? '请选择'
+                        : selected.length == 1
+                        ? '导入并编辑'
+                        : '导入所选（${selected.length}）',
                   ),
-                  child: Text('导入已选（${selected.length}）'),
                 ),
               ),
             ],

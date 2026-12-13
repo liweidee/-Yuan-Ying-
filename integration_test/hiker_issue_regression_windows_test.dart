@@ -22,19 +22,11 @@ import 'package:yuanying/modules/hiker/views/hiker_content_page.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 
+import 'hiker_real_test_support.dart';
+
 const String _hiveRootDefine = String.fromEnvironment('HIKER_ACTUAL_HIVE_ROOT');
 const String _dataRootDefine = String.fromEnvironment('HIKER_ACTUAL_DATA_ROOT');
 const String _qjsLibraryDefine = String.fromEnvironment('HIKER_QJS_LIB');
-
-String get _hiveRoot => _hiveRootDefine.isNotEmpty
-    ? _hiveRootDefine
-    : Platform.environment['HIKER_ACTUAL_HIVE_ROOT'] ?? '';
-String get _dataRoot => _dataRootDefine.isNotEmpty
-    ? _dataRootDefine
-    : Platform.environment['HIKER_ACTUAL_DATA_ROOT'] ?? '';
-String get _qjsLibrary => _qjsLibraryDefine.isNotEmpty
-    ? _qjsLibraryDefine
-    : Platform.environment['HIKER_QJS_LIB'] ?? '';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -42,18 +34,37 @@ void main() {
   testWidgets(
     'Windows JSON 文件选择、数字图书馆与四条播放链路回归',
     (tester) async {
-      expect(_hiveRoot, isNotEmpty);
-      expect(_dataRoot, isNotEmpty);
-      expect(_qjsLibrary, isNotEmpty);
-      expect(File(_qjsLibrary).existsSync(), isTrue);
+      final hiveRoot = HikerRealTestEnvironment.resolve(
+        'HIKER_ACTUAL_HIVE_ROOT',
+        define: _hiveRootDefine,
+      );
+      final dataRoot = HikerRealTestEnvironment.resolve(
+        'HIKER_ACTUAL_DATA_ROOT',
+        define: _dataRootDefine,
+      );
+      final qjsLibrary = HikerRealTestEnvironment.resolve(
+        'HIKER_QJS_LIB',
+        define: _qjsLibraryDefine,
+      );
+      expect(hiveRoot, isNotEmpty);
+      expect(dataRoot, isNotEmpty);
+      expect(qjsLibrary, isNotEmpty);
+      expect(File(qjsLibrary).existsSync(), isTrue);
 
       final temp = await Directory.systemTemp.createTemp(
         'yuanying_hiker_issue_regression_',
       );
       final hiveCopy = Directory(path.join(temp.path, 'hive'));
       final dataCopy = Directory(path.join(temp.path, 'data'));
-      await _copyHiveFiles(Directory(_hiveRoot), hiveCopy);
-      await _copyDirectory(Directory(_dataRoot), dataCopy);
+      await HikerRealTestEnvironment.copyHiveFiles(
+        Directory(hiveRoot),
+        hiveCopy,
+        include: (name) => name.startsWith('hiker_rules'),
+      );
+      await HikerRealTestEnvironment.copyDirectory(
+        Directory(dataRoot),
+        dataCopy,
+      );
 
       Hive.init(hiveCopy.path);
       await StorageManager.init();
@@ -68,7 +79,7 @@ void main() {
       );
       final runtime = HikerRuntimeService(
         store,
-        libraryPathOverride: _qjsLibrary,
+        libraryPathOverride: qjsLibrary,
         selectFileOverride: (fileType, pattern) async {
           return pattern == 1 ? temp.path : selectedFile.path;
         },
@@ -197,7 +208,7 @@ void main() {
         );
         final restoredRuntime = HikerRuntimeService(
           store,
-          libraryPathOverride: _qjsLibrary,
+          libraryPathOverride: qjsLibrary,
         );
         final selectedUri = Uri.file(selectedFile.path).toString();
         final restoredRead = await restoredRuntime.execute(
@@ -205,7 +216,7 @@ void main() {
             rule: jsonEditorRule,
             type: HikerExecutionType.eval,
             url: 'hiker://empty',
-            scriptOverride: 'return readFile(${jsonEncode(selectedUri)});',
+            scriptOverride: 'setResult(readFile(${jsonEncode(selectedUri)}));',
           ),
         );
         expect(restoredRead.error, isNull);
@@ -716,36 +727,6 @@ Future<void> _captureBoundary(GlobalKey boundaryKey, String name) async {
     bytes.buffer.asUint8List(),
     flush: true,
   );
-}
-
-Future<void> _copyHiveFiles(Directory source, Directory target) async {
-  await target.create(recursive: true);
-  if (!source.existsSync()) return;
-  await for (final entity in source.list(followLinks: false)) {
-    if (entity is! File) continue;
-    final name = path.basename(entity.path);
-    if (name.startsWith('hiker_rules')) {
-      await entity.copy(path.join(target.path, name));
-    }
-  }
-}
-
-Future<void> _copyDirectory(Directory source, Directory target) async {
-  await target.create(recursive: true);
-  if (!source.existsSync()) return;
-  await for (final entity in source.list(
-    recursive: true,
-    followLinks: false,
-  )) {
-    final relative = path.relative(entity.path, from: source.path);
-    final destination = path.join(target.path, relative);
-    if (entity is Directory) {
-      await Directory(destination).create(recursive: true);
-    } else if (entity is File) {
-      await File(destination).parent.create(recursive: true);
-      await entity.copy(destination);
-    }
-  }
 }
 
 String _safeName(String value) {

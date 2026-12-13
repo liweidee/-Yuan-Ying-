@@ -104,6 +104,10 @@ setResult([{title:String(count),desc:String(source.length),col_type:'text_1'}]);
     );
     expect(detail.error, isNull, reason: detail.error);
     expect(
+      detail.items.take(2).map((item) => item.colType),
+      orderedEquals(['pic_1', 'flex_button']),
+    );
+    expect(
       detail.items.any(
         (item) => item.title.contains('全部选集 · 共 $expectedCount 集'),
       ),

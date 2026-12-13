@@ -15,6 +15,8 @@ import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 
+import 'hiker_real_test_support.dart';
+
 const String _hiveRootDefine = String.fromEnvironment('HIKER_ACTUAL_HIVE_ROOT');
 const String _dataRootDefine = String.fromEnvironment('HIKER_ACTUAL_DATA_ROOT');
 const String _qjsLibraryDefine = String.fromEnvironment('HIKER_QJS_LIB');
@@ -23,15 +25,18 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('加解密工具真实规则 AES、编码与哈希链路', (tester) async {
-    final hiveRoot = _hiveRootDefine.isNotEmpty
-        ? _hiveRootDefine
-        : Platform.environment['HIKER_ACTUAL_HIVE_ROOT'] ?? '';
-    final dataRoot = _dataRootDefine.isNotEmpty
-        ? _dataRootDefine
-        : Platform.environment['HIKER_ACTUAL_DATA_ROOT'] ?? '';
-    final qjsLibrary = _qjsLibraryDefine.isNotEmpty
-        ? _qjsLibraryDefine
-        : Platform.environment['HIKER_QJS_LIB'] ?? '';
+    final hiveRoot = HikerRealTestEnvironment.resolve(
+      'HIKER_ACTUAL_HIVE_ROOT',
+      define: _hiveRootDefine,
+    );
+    final dataRoot = HikerRealTestEnvironment.resolve(
+      'HIKER_ACTUAL_DATA_ROOT',
+      define: _dataRootDefine,
+    );
+    final qjsLibrary = HikerRealTestEnvironment.resolve(
+      'HIKER_QJS_LIB',
+      define: _qjsLibraryDefine,
+    );
     expect(hiveRoot, isNotEmpty);
     expect(dataRoot, isNotEmpty);
     expect(File(qjsLibrary).existsSync(), isTrue, reason: qjsLibrary);
@@ -39,8 +44,15 @@ void main() {
     final temp = await Directory.systemTemp.createTemp('hiker_crypto_tool_');
     final hiveCopy = Directory(path.join(temp.path, 'hive'));
     final dataCopy = Directory(path.join(temp.path, 'data'));
-    await _copyHiveFiles(Directory(hiveRoot), hiveCopy);
-    await _copyDirectory(Directory(dataRoot), dataCopy);
+    await HikerRealTestEnvironment.copyHiveFiles(
+      Directory(hiveRoot),
+      hiveCopy,
+      include: (name) => name.startsWith('hiker_rules'),
+    );
+    await HikerRealTestEnvironment.copyDirectory(
+      Directory(dataRoot),
+      dataCopy,
+    );
     Hive.init(hiveCopy.path);
     await StorageManager.init();
     HttpClientFactory.init();
@@ -393,26 +405,4 @@ setResult([{title:'加解密工具自检',desc:checks.join(' | '),col_type:'long
     expect(shared.actionUrl, shareText);
     expect(shared.actionUrl, contains('#noLoading#'));
   }, timeout: const Timeout(Duration(minutes: 5)));
-}
-
-Future<void> _copyHiveFiles(Directory source, Directory target) async {
-  await target.create(recursive: true);
-  for (final entry in source.listSync()) {
-    if (entry is! File || !entry.path.endsWith('.hive')) continue;
-    await entry.copy(path.join(target.path, path.basename(entry.path)));
-  }
-}
-
-Future<void> _copyDirectory(Directory source, Directory target) async {
-  await target.create(recursive: true);
-  for (final entry in source.listSync(recursive: true, followLinks: false)) {
-    final relative = path.relative(entry.path, from: source.path);
-    final destination = path.join(target.path, relative);
-    if (entry is Directory) {
-      await Directory(destination).create(recursive: true);
-    } else if (entry is File) {
-      await Directory(path.dirname(destination)).create(recursive: true);
-      await entry.copy(destination);
-    }
-  }
 }

@@ -207,6 +207,29 @@ class HikerImportService {
     return _writeCandidate(candidate, conflictPolicy);
   }
 
+  Future<HikerImportResult> importRules(
+    Iterable<HikerRule> rules, {
+    HikerImportConflictPolicy conflictPolicy =
+        HikerImportConflictPolicy.overwrite,
+  }) async {
+    final selected = rules.toList(growable: false);
+    if (selected.isEmpty) {
+      return const HikerImportResult(
+        kind: HikerImportKind.unsupported,
+        error: '没有选择要导入的小程序',
+      );
+    }
+    return _writeCandidate(
+      HikerImportCandidate(
+        kind: selected.length == 1
+            ? HikerImportKind.rule
+            : HikerImportKind.ruleCollection,
+        rules: selected,
+      ),
+      conflictPolicy,
+    );
+  }
+
   Future<HikerImportResult> importCloudEntries(
     Iterable<HikerCloudPasteEntry> entries, {
     HikerImportConflictPolicy conflictPolicy =

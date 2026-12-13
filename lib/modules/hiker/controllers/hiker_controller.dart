@@ -174,6 +174,22 @@ class HikerController extends GetxController {
     return result;
   }
 
+  Future<HikerImportResult> importRules(
+    Iterable<HikerRule> rules, {
+    HikerImportConflictPolicy conflictPolicy =
+        HikerImportConflictPolicy.overwrite,
+  }) async {
+    final result = await importService.importRules(
+      rules,
+      conflictPolicy: conflictPolicy,
+    );
+    if (result.success) {
+      await load();
+      followGroupOf(result.rules.isEmpty ? null : result.rules.first);
+    }
+    return result;
+  }
+
   Future<HikerImportResult> importCloudEntries(
     Iterable<HikerCloudPasteEntry> entries, {
     HikerImportConflictPolicy conflictPolicy =

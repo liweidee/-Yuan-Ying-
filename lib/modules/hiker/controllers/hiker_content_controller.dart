@@ -79,6 +79,7 @@ class HikerContentController extends GetxController {
   final hasNextPage = true.obs;
   final noMore = false.obs;
   final pageFlags = Rxn<HikerUrlFlags>();
+  HikerUrlFlags? _pendingPageFlags;
   final loadingOverlayEnabled = true.obs;
   final history = <_HikerPageFrame>[];
 
@@ -1644,7 +1645,7 @@ return __handler(MY_PARAMS);
   }) async {
     final generation = ++runGeneration;
     final flags = flagsOverride ?? HikerUrlFlags.parse(url);
-    pageFlags.value = flags;
+    if (!append) _pendingPageFlags = flags;
     loadingOverlayEnabled.value = !flags.noLoading;
     _activeRule = executionRule;
     _activeType = type;
@@ -1662,6 +1663,7 @@ return __handler(MY_PARAMS);
         );
         if (generation != runGeneration) return;
         if (preResult.error != null) {
+          _pendingPageFlags = null;
           error.value = preResult.error!;
           warnings.assignAll(preResult.warnings);
           return;
@@ -1710,6 +1712,7 @@ return __handler(MY_PARAMS);
       }
     } catch (caught) {
       if (generation != runGeneration) return;
+      _pendingPageFlags = null;
       error.value = caught.toString();
     } finally {
       if (generation == runGeneration) loading.value = false;
@@ -1807,8 +1810,13 @@ return __handler(MY_PARAMS);
       }
     }
     if (result.error != null) {
+      _pendingPageFlags = null;
       error.value = result.error!;
       return;
+    }
+    if (!append && _pendingPageFlags != null) {
+      pageFlags.value = _pendingPageFlags;
+      _pendingPageFlags = null;
     }
     final pageColType = page?.colType.trim() ?? '';
     final fallbackColType = pageColType.isNotEmpty && pageColType != '*'

@@ -125,7 +125,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
           final overlayToolbar = secondaryPage && flags.usesOverlayToolbar;
           final fullBleed = secondaryPage && flags.usesFullBleed;
           final hideAppBar = overlayToolbar || fullBleed;
-          final gameClose = secondaryPage && flags.usesGameCloseButton;
+          final gameClose = flags.usesGameCloseButton;
           return Stack(
             fit: StackFit.expand,
             children: [
@@ -295,7 +295,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         customBorder: const CircleBorder(),
-                        onTap: _exitPage,
+                        onTap: _showGameExitMenu,
                         child: const SizedBox.square(
                           dimension: 24,
                           child: Icon(
@@ -346,6 +346,22 @@ class _HikerContentPageState extends State<HikerContentPage> {
     final navigator = Navigator.of(context);
     await controller.closePage();
     if (mounted) navigator.pop();
+  }
+
+  Future<void> _showGameExitMenu() async {
+    final action = await showHikerAdaptiveBottomSheet<String>(
+      context: context,
+      builder: (context) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: ListTile(
+          leading: const Icon(Icons.exit_to_app),
+          title: const Text('退出页面'),
+          onTap: () => Navigator.pop(context, 'exit'),
+        ),
+      ),
+    );
+    if (!mounted || action != 'exit') return;
+    await _exitPage();
   }
 
   Future<void> _showSearch(HikerRule rule) async {

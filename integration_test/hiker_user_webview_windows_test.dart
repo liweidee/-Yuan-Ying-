@@ -16,6 +16,8 @@ import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 
+import 'hiker_real_test_support.dart';
+
 const _hiveRootDefine = String.fromEnvironment('HIKER_ACTUAL_HIVE_ROOT');
 const _dataRootDefine = String.fromEnvironment('HIKER_ACTUAL_DATA_ROOT');
 const _qjsLibraryDefine = String.fromEnvironment('HIKER_QJS_LIB');
@@ -24,9 +26,18 @@ void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets('Windows dm 文件管理与数字图书馆 WebView', (tester) async {
-    final hiveRoot = _value('HIKER_ACTUAL_HIVE_ROOT', _hiveRootDefine);
-    final dataRoot = _value('HIKER_ACTUAL_DATA_ROOT', _dataRootDefine);
-    final qjsLibrary = _value('HIKER_QJS_LIB', _qjsLibraryDefine);
+    final hiveRoot = HikerRealTestEnvironment.resolve(
+      'HIKER_ACTUAL_HIVE_ROOT',
+      define: _hiveRootDefine,
+    );
+    final dataRoot = HikerRealTestEnvironment.resolve(
+      'HIKER_ACTUAL_DATA_ROOT',
+      define: _dataRootDefine,
+    );
+    final qjsLibrary = HikerRealTestEnvironment.resolve(
+      'HIKER_QJS_LIB',
+      define: _qjsLibraryDefine,
+    );
     expect(File(qjsLibrary).existsSync(), isTrue);
     await tester.binding.setSurfaceSize(const Size(1100, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -34,8 +45,15 @@ void main() {
     final temp = await Directory.systemTemp.createTemp('hiker_user_webview_');
     final hiveCopy = Directory(path.join(temp.path, 'hive'));
     final dataCopy = Directory(path.join(temp.path, 'data'));
-    await _copyHiveFiles(Directory(hiveRoot), hiveCopy);
-    await _copyDirectory(Directory(dataRoot), dataCopy);
+    await HikerRealTestEnvironment.copyHiveFiles(
+      Directory(hiveRoot),
+      hiveCopy,
+      include: (name) => name.startsWith('hiker_rules'),
+    );
+    await HikerRealTestEnvironment.copyDirectory(
+      Directory(dataRoot),
+      dataCopy,
+    );
     Hive.init(hiveCopy.path);
     await StorageManager.init();
     HttpClientFactory.init();
@@ -150,32 +168,4 @@ Future<void> _capture(
   await File(
     path.join(directory.path, '$name.png'),
   ).writeAsBytes(data.buffer.asUint8List(), flush: true);
-}
-
-String _value(String env, String define) {
-  if (define.isNotEmpty) return define;
-  return Platform.environment[env] ?? '';
-}
-
-Future<void> _copyHiveFiles(Directory source, Directory target) async {
-  await target.create(recursive: true);
-  for (final entity in source.listSync()) {
-    if (entity is File && entity.path.endsWith('.hive')) {
-      await entity.copy(path.join(target.path, path.basename(entity.path)));
-    }
-  }
-}
-
-Future<void> _copyDirectory(Directory source, Directory target) async {
-  await target.create(recursive: true);
-  for (final entity in source.listSync(recursive: true, followLinks: false)) {
-    final relative = path.relative(entity.path, from: source.path);
-    final destination = path.join(target.path, relative);
-    if (entity is Directory) {
-      await Directory(destination).create(recursive: true);
-    } else if (entity is File) {
-      await Directory(path.dirname(destination)).create(recursive: true);
-      await entity.copy(destination);
-    }
-  }
 }
