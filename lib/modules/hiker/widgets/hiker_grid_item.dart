@@ -59,6 +59,7 @@ class _HikerGridItem extends StatelessWidget {
     required this.pageHorizontalInset,
     required this.revision,
     required this.forceSyncRevision,
+    this.immersiveTheme = false,
     this.dense = false,
   });
 
@@ -75,6 +76,7 @@ class _HikerGridItem extends StatelessWidget {
   final Future<String?> Function(HikerItem item, String url)?
   onWebUrlInterceptor;
   final int pageHorizontalInset;
+  final bool immersiveTheme;
   final int revision;
   final int forceSyncRevision;
   final bool dense;
@@ -226,7 +228,12 @@ class _HikerGridItem extends StatelessWidget {
     }
     if (type.startsWith('movie_')) {
       return withMenu(
-        _MovieItem(item: item, type: type, onTap: () => onOpen(item)),
+        _MovieItem(
+          item: item,
+          type: type,
+          immersiveTheme: immersiveTheme,
+          onTap: () => onOpen(item),
+        ),
       );
     }
     if (type == 'text_icon') {

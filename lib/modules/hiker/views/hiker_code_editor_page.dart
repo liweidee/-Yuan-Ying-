@@ -178,11 +178,15 @@ class _HikerCodeEditorDialogState extends State<HikerCodeEditorDialog> {
           ),
         ),
       ),
-      bottomNavigationBar: IconTheme(
-        data: const IconThemeData(color: _foreground),
-        child: SafeArea(
-          top: false,
-          child: _showSearch ? _buildSearchBar() : _buildSnippetBar(),
+      bottomNavigationBar: ColoredBox(
+        key: const ValueKey('hiker-code-safe-area-background'),
+        color: _panel,
+        child: IconTheme(
+          data: const IconThemeData(color: _foreground),
+          child: SafeArea(
+            top: false,
+            child: _showSearch ? _buildSearchBar() : _buildSnippetBar(),
+          ),
         ),
       ),
     );

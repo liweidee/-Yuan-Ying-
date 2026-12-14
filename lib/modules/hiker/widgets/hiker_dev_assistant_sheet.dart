@@ -110,196 +110,207 @@ class _HikerDevAssistantSheetState extends State<HikerDevAssistantSheet> {
                 const SizedBox(width: 8),
               ],
             ),
-            body: SafeArea(
-              top: false,
-              bottom: true,
-              child: Column(
-                children: [
-                  Expanded(
-                    child: Container(
-                      key: const ValueKey('hiker-dev-source-module'),
-                      margin: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                      decoration: BoxDecoration(
-                        color: panel,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(
-                          color: const Color(0xFF4A4A4A),
-                        ),
-                      ),
-                      child: Scrollbar(
-                        controller: codeScroll,
-                        thumbVisibility: true,
-                        child: TextField(
-                          key: const ValueKey('hiker-dev-source'),
-                          controller: source,
-                          scrollController: codeScroll,
-                          maxLines: null,
-                          expands: true,
-                          textAlignVertical: TextAlignVertical.top,
-                          keyboardType: TextInputType.multiline,
-                          style: const TextStyle(
-                            color: foreground,
-                            fontFamily: 'monospace',
-                            fontSize: 14,
-                            height: 1.5,
+            body: ColoredBox(
+              key: const ValueKey('hiker-dev-safe-area-background'),
+              color: const Color(0xFF262626),
+              child: SafeArea(
+                top: false,
+                bottom: true,
+                child: Column(
+                  children: [
+                    Expanded(
+                      child: ColoredBox(
+                        color: background,
+                        child: Container(
+                          key: const ValueKey('hiker-dev-source-module'),
+                          margin: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                          decoration: BoxDecoration(
+                            color: panel,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: const Color(0xFF4A4A4A),
+                            ),
                           ),
-                          decoration: const InputDecoration(
-                            border: InputBorder.none,
-                            contentPadding: EdgeInsets.all(12),
-                            hintText: '输入网址后获取源码，再依次执行列表规则、节点规则',
-                            hintStyle: TextStyle(color: Color(0xFF9E9E9E)),
+                          child: Scrollbar(
+                            controller: codeScroll,
+                            thumbVisibility: true,
+                            child: TextField(
+                              key: const ValueKey('hiker-dev-source'),
+                              controller: source,
+                              scrollController: codeScroll,
+                              maxLines: null,
+                              expands: true,
+                              textAlignVertical: TextAlignVertical.top,
+                              keyboardType: TextInputType.multiline,
+                              style: const TextStyle(
+                                color: foreground,
+                                fontFamily: 'monospace',
+                                fontSize: 14,
+                                height: 1.5,
+                              ),
+                              decoration: const InputDecoration(
+                                border: InputBorder.none,
+                                contentPadding: EdgeInsets.all(12),
+                                hintText: '输入网址后获取源码，再依次执行列表规则、节点规则',
+                                hintStyle: TextStyle(
+                                  color: Color(0xFF9E9E9E),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  Container(
-                    color: const Color(0xFF262626),
-                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _SourceRuleRow(
-                          key: const ValueKey('hiker-dev-url-row'),
-                          controller: url,
-                          hintText: '请输入网址（支持;post;GB2312;{headers}）',
-                          buttonText: '获取源码',
-                          busy: loadingSource,
-                          onPressed: _fetchSource,
-                        ),
-                        const SizedBox(height: 6),
-                        _SourceRuleRow(
-                          key: const ValueKey('hiker-dev-list-row'),
-                          controller: listRule,
-                          hintText: '列表规则，例如 body&&.item',
-                          buttonText: '执行规则',
-                          onPressed: _executeListRule,
-                        ),
-                        const SizedBox(height: 6),
-                        _SourceRuleRow(
-                          key: const ValueKey('hiker-dev-node-row'),
-                          controller: nodeRule,
-                          hintText: '节点规则，从列表结果继续，例如 li&&a&&href',
-                          buttonText: '执行规则',
-                          onPressed: _executeNodeRule,
-                        ),
-                        const SizedBox(height: 6),
-                        Container(
-                          key: const ValueKey('hiker-dev-search-row'),
-                          height: 44,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF202020),
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: const Color(0xFF4A4A4A)),
+                    Container(
+                      color: const Color(0xFF262626),
+                      padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _SourceRuleRow(
+                            key: const ValueKey('hiker-dev-url-row'),
+                            controller: url,
+                            hintText: '请输入网址（支持;post;GB2312;{headers}）',
+                            buttonText: '获取源码',
+                            busy: loadingSource,
+                            onPressed: _fetchSource,
                           ),
-                          child: Row(
-                            children: [
-                              const SizedBox(width: 5),
-                              const Icon(
-                                Icons.search,
-                                color: Color(0xFFBDBDBD),
-                                size: 20,
+                          const SizedBox(height: 6),
+                          _SourceRuleRow(
+                            key: const ValueKey('hiker-dev-list-row'),
+                            controller: listRule,
+                            hintText: '列表规则，例如 body&&.item',
+                            buttonText: '执行规则',
+                            onPressed: _executeListRule,
+                          ),
+                          const SizedBox(height: 6),
+                          _SourceRuleRow(
+                            key: const ValueKey('hiker-dev-node-row'),
+                            controller: nodeRule,
+                            hintText: '节点规则，从列表结果继续，例如 li&&a&&href',
+                            buttonText: '执行规则',
+                            onPressed: _executeNodeRule,
+                          ),
+                          const SizedBox(height: 6),
+                          Container(
+                            key: const ValueKey('hiker-dev-search-row'),
+                            height: 44,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF202020),
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: const Color(0xFF4A4A4A),
                               ),
-                              const SizedBox(width: 5),
-                              Expanded(
-                                child: TextField(
-                                  controller: search,
-                                  maxLines: 1,
-                                  textAlignVertical: TextAlignVertical.center,
+                            ),
+                            child: Row(
+                              children: [
+                                const SizedBox(width: 5),
+                                const Icon(
+                                  Icons.search,
+                                  color: Color(0xFFBDBDBD),
+                                  size: 20,
+                                ),
+                                const SizedBox(width: 5),
+                                Expanded(
+                                  child: TextField(
+                                    controller: search,
+                                    maxLines: 1,
+                                    textAlignVertical: TextAlignVertical.center,
+                                    style: const TextStyle(
+                                      color: foreground,
+                                      fontSize: 13,
+                                    ),
+                                    onSubmitted: (_) => _findAll(),
+                                    decoration: const InputDecoration(
+                                      isDense: true,
+                                      border: InputBorder.none,
+                                      contentPadding: EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 11,
+                                      ),
+                                      hintText: '搜索当前源码',
+                                      hintStyle: TextStyle(
+                                        color: Color(0xFF9E9E9E),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  _searchLabel,
                                   style: const TextStyle(
-                                    color: foreground,
+                                    color: Color(0xFFBDBDBD),
                                     fontSize: 13,
                                   ),
-                                  onSubmitted: (_) => _findAll(),
-                                  decoration: const InputDecoration(
-                                    isDense: true,
-                                    border: InputBorder.none,
-                                    contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 4,
-                                      vertical: 11,
+                                ),
+                                IconButton(
+                                  tooltip: '上一个',
+                                  onPressed: searchMatches.isEmpty
+                                      ? null
+                                      : () => _moveSearch(-1),
+                                  style: IconButton.styleFrom(
+                                    foregroundColor: foreground,
+                                    disabledForegroundColor: const Color(
+                                      0xFF777777,
                                     ),
-                                    hintText: '搜索当前源码',
-                                    hintStyle: TextStyle(
-                                      color: Color(0xFF9E9E9E),
+                                  ),
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 38,
+                                    height: 38,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_up,
+                                    size: 22,
+                                  ),
+                                ),
+                                IconButton(
+                                  tooltip: '下一个',
+                                  onPressed: searchMatches.isEmpty
+                                      ? null
+                                      : () => _moveSearch(1),
+                                  style: IconButton.styleFrom(
+                                    foregroundColor: foreground,
+                                    disabledForegroundColor: const Color(
+                                      0xFF777777,
                                     ),
                                   ),
-                                ),
-                              ),
-                              Text(
-                                _searchLabel,
-                                style: const TextStyle(
-                                  color: Color(0xFFBDBDBD),
-                                  fontSize: 13,
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: '上一个',
-                                onPressed: searchMatches.isEmpty
-                                    ? null
-                                    : () => _moveSearch(-1),
-                                style: IconButton.styleFrom(
-                                  foregroundColor: foreground,
-                                  disabledForegroundColor: const Color(
-                                    0xFF777777,
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 38,
+                                    height: 38,
+                                  ),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(
+                                    Icons.keyboard_arrow_down,
+                                    size: 22,
                                   ),
                                 ),
-                                visualDensity: VisualDensity.compact,
-                                constraints: const BoxConstraints.tightFor(
-                                  width: 38,
-                                  height: 38,
-                                ),
-                                padding: EdgeInsets.zero,
-                                icon: const Icon(
-                                  Icons.keyboard_arrow_up,
-                                  size: 22,
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: '下一个',
-                                onPressed: searchMatches.isEmpty
-                                    ? null
-                                    : () => _moveSearch(1),
-                                style: IconButton.styleFrom(
-                                  foregroundColor: foreground,
-                                  disabledForegroundColor: const Color(
-                                    0xFF777777,
+                                IconButton(
+                                  tooltip: '清空搜索',
+                                  onPressed: _clearSearch,
+                                  style: IconButton.styleFrom(
+                                    foregroundColor: foreground,
+                                    disabledForegroundColor: const Color(
+                                      0xFF777777,
+                                    ),
                                   ),
-                                ),
-                                visualDensity: VisualDensity.compact,
-                                constraints: const BoxConstraints.tightFor(
-                                  width: 38,
-                                  height: 38,
-                                ),
-                                padding: EdgeInsets.zero,
-                                icon: const Icon(
-                                  Icons.keyboard_arrow_down,
-                                  size: 22,
-                                ),
-                              ),
-                              IconButton(
-                                tooltip: '清空搜索',
-                                onPressed: _clearSearch,
-                                style: IconButton.styleFrom(
-                                  foregroundColor: foreground,
-                                  disabledForegroundColor: const Color(
-                                    0xFF777777,
+                                  visualDensity: VisualDensity.compact,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 38,
+                                    height: 38,
                                   ),
+                                  padding: EdgeInsets.zero,
+                                  icon: const Icon(Icons.close),
                                 ),
-                                visualDensity: VisualDensity.compact,
-                                constraints: const BoxConstraints.tightFor(
-                                  width: 38,
-                                  height: 38,
-                                ),
-                                padding: EdgeInsets.zero,
-                                icon: const Icon(Icons.close),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

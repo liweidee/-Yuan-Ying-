@@ -5,11 +5,13 @@ class _MovieItem extends StatelessWidget {
     required this.item,
     required this.type,
     required this.onTap,
+    this.immersiveTheme = false,
   });
 
   final HikerItem item;
   final String type;
   final VoidCallback onTap;
+  final bool immersiveTheme;
 
   @override
   Widget build(BuildContext context) {
@@ -17,7 +19,10 @@ class _MovieItem extends StatelessWidget {
     if (type == 'movie_1_vertical_pic_blur') {
       return _TapSurface(
         onTap: onTap,
-        child: _MovieBlurCard(item: item),
+        child: _MovieBlurCard(
+          item: item,
+          immersiveTheme: immersiveTheme,
+        ),
       );
     }
     if (type == 'movie_1' || type == 'movie_1_left_pic') {
@@ -214,15 +219,23 @@ class _MovieGridCard extends StatelessWidget {
 }
 
 class _MovieBlurCard extends StatelessWidget {
-  const _MovieBlurCard({required this.item});
+  const _MovieBlurCard({
+    required this.item,
+    this.immersiveTheme = false,
+  });
 
   final HikerItem item;
+  final bool immersiveTheme;
 
   @override
   Widget build(BuildContext context) {
     final imageReferer = _hikerImageReferer(item);
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final statusBarHeight = MediaQuery.paddingOf(context).top;
+    final topInset = immersiveTheme
+        ? (statusBarHeight > 0 ? statusBarHeight : 21.0) + 64.0
+        : 85.0;
     final gradientColors = dark
         ? const [
             Color(0xFF000000),
@@ -282,7 +295,7 @@ class _MovieBlurCard extends StatelessWidget {
             ),
           ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(0, 85, 0, 12),
+          padding: EdgeInsets.fromLTRB(0, topInset, 0, 12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [

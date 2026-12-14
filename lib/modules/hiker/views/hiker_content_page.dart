@@ -215,6 +215,9 @@ class _HikerContentPageState extends State<HikerContentPage> {
                                     onWebUrlInterceptor:
                                         controller.evaluateWebUrlInterceptor,
                                     pageHorizontalInset: 0,
+                                    immersiveTheme:
+                                        secondaryPage &&
+                                        (overlayToolbar || fullBleed),
                                     revision: controller.pageRevision.value,
                                     forceSyncRevision:
                                         controller.inputCommitRevision.value,

@@ -138,6 +138,7 @@ class HikerContentController extends GetxController {
               : HikerExecutionType.detail),
       url: currentUrl.isEmpty ? rule.url : currentUrl,
       page: pageRule,
+      flagsOverride: pageFlags.value,
     );
   }
 

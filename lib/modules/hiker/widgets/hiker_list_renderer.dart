@@ -163,6 +163,7 @@ class HikerListRenderer extends StatelessWidget {
     required this.onWebRule,
     this.onWebUrlInterceptor,
     this.pageHorizontalInset = 0,
+    this.immersiveTheme = false,
     this.revision = 0,
     this.forceSyncRevision = 0,
   });
@@ -179,6 +180,7 @@ class HikerListRenderer extends StatelessWidget {
   final Future<String?> Function(HikerItem item, String url)?
   onWebUrlInterceptor;
   final int pageHorizontalInset;
+  final bool immersiveTheme;
   final int revision;
   final int forceSyncRevision;
 
@@ -208,6 +210,7 @@ class HikerListRenderer extends StatelessWidget {
             onWebRule: onWebRule,
             onWebUrlInterceptor: onWebUrlInterceptor,
             pageHorizontalInset: pageHorizontalInset,
+            immersiveTheme: immersiveTheme,
             revision: revision,
             forceSyncRevision: forceSyncRevision,
           );
