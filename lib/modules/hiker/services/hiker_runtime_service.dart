@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_js/javascriptcore/jscore_runtime.dart';
 import 'package:qjs_ultra/qjs_ultra.dart';
 import 'package:yuanying/core/constants/hiker_storage_keys.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_context.dart';
@@ -18,6 +19,17 @@ import 'package:yuanying/modules/hiker/services/hiker_script_builder.dart';
 import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 import 'package:yuanying/t4/services/qjs_hiker_runtime_js.dart';
 import 'package:yuanying/utils/qjs_platform_helper.dart';
+
+@visibleForTesting
+bool hikerUsesFlutterJsBackend({
+  required bool isWindows,
+  required bool isAndroid,
+  required bool isIOS,
+  required bool isMacOS,
+}) {
+  if (isWindows || isAndroid) return false;
+  return isIOS || isMacOS;
+}
 
 class HikerRuntimeService {
   HikerRuntimeService(
@@ -89,12 +101,21 @@ class HikerRuntimeService {
   Future<HikerExecutionResult> execute(
     HikerExecutionContext context,
   ) async {
-    if (!Platform.isWindows && !Platform.isAndroid) {
+    final useFlutterJs = hikerUsesFlutterJsBackend(
+      isWindows: Platform.isWindows,
+      isAndroid: Platform.isAndroid,
+      isIOS: Platform.isIOS,
+      isMacOS: Platform.isMacOS,
+    );
+    if (!Platform.isWindows &&
+        !Platform.isAndroid &&
+        !Platform.isIOS &&
+        !Platform.isMacOS) {
       return const HikerExecutionResult(
         error: '当前平台尚未启用 Hiker JavaScript 后端',
       );
     }
-    final libraryPath = await _resolveLibraryPath();
+    final libraryPath = useFlutterJs ? '' : await _resolveLibraryPath();
     final sources = await _loadSources();
     final program = HikerScriptBuilder.build(context);
     final callbackKey = context.callbackKey.trim();
@@ -152,6 +173,7 @@ class HikerRuntimeService {
       }
       final result = await _runHikerIsolate({
         'libraryPath': libraryPath,
+        'engine': useFlutterJs ? 'flutter_js' : 'qjs_ultra',
         'hostPort': hostPort,
         'hostToken': hostToken,
         'program': program.script,
@@ -306,58 +328,140 @@ class HikerRuntimeService {
   }
 }
 
+const _flutterJsHostBridgePrelude = r'''
+var __hikerTimerSequence = 0;
+var __hikerTimers = {};
+var __hikerNativeSetTimeout = globalThis.setTimeout;
+globalThis.setTimeout = function(callback, delay) {
+  var id = ++__hikerTimerSequence;
+  __hikerTimers[id] = { interval: 0, callback: callback };
+  __hikerNativeSetTimeout(function() {
+    var timer = __hikerTimers[id];
+    if (!timer) return;
+    if (!timer.interval) delete __hikerTimers[id];
+    try {
+      timer.callback();
+    } finally {
+      if (timer.interval) {
+        __hikerTimers[id] = timer;
+        globalThis.setTimeout(timer.callback, timer.interval);
+      }
+    }
+  }, delay || 0);
+  return id;
+};
+globalThis.clearTimeout = function(id) {
+  delete __hikerTimers[id];
+};
+globalThis.setInterval = function(callback, delay) {
+  var id = ++__hikerTimerSequence;
+  __hikerTimers[id] = {
+    interval: Math.max(1, Number(delay || 0)),
+    callback: callback
+  };
+  function run() {
+    var timer = __hikerTimers[id];
+    if (!timer) return;
+    __hikerNativeSetTimeout(function() {
+      if (!__hikerTimers[id]) return;
+      try {
+        timer.callback();
+      } finally {
+        run();
+      }
+    }, timer.interval);
+  }
+  run();
+  return id;
+};
+globalThis.clearInterval = globalThis.clearTimeout;
+function __hikerHostBridge(name, args) {
+  var response = sendMessage(
+    'HikerHostBridge',
+    JSON.stringify([String(name || ''), args || []])
+  );
+  if (!response || response.ok !== true) {
+    throw new Error(response && response.error || 'Hiker host bridge failed');
+  }
+  return response.result;
+}
+''';
+
 Future<String> _runHikerIsolate(Map<String, dynamic> payload) {
   return Isolate.run(() => _runScriptWorker(payload));
 }
 
 Future<String> _runScriptWorker(Map<String, dynamic> payload) async {
-  final engine = QuickjsEngine.createWith(
-    const JsEngineConfig(
-      stackSize: 1024 * 1024,
-      memoryLimit: 192 * 1024 * 1024,
-      timeoutMs: 90 * 1000,
-    ),
-    libPath: payload['libraryPath'] as String,
-  );
+  final useFlutterJs = payload['engine'] == 'flutter_js';
+  final quickEngine = useFlutterJs
+      ? null
+      : QuickjsEngine.createWith(
+          const JsEngineConfig(
+            stackSize: 1024 * 1024,
+            memoryLimit: 192 * 1024 * 1024,
+            timeoutMs: 90 * 1000,
+          ),
+          libPath: payload['libraryPath'] as String,
+        );
+  final flutterEngine = useFlutterJs ? JavascriptCoreRuntime() : null;
   final hostPort = payload['hostPort'] as int;
   final hostToken = payload['hostToken'] as String;
   final warnings = <String>[];
   try {
-    engine
-      ..setConsoleSink((message) {
-        if (!message.contains('[GTRACE]')) {
-          debugPrint('[Hiker][console] $message');
-          if (warnings.length < 20) {
-            warnings.add('console: $message');
-          }
-        }
-      })
-      ..installTimers()
-      ..registerFunction('__hikerHostBridge', (args) {
-        if (args.isEmpty) return null;
-        final method = args.first?.toString() ?? '';
-        final methodArgs = args.length > 1 && args[1] is List
-            ? List<dynamic>.from(args[1] as List)
-            : const <dynamic>[];
-        final response = _bridgeRequest(
-          hostPort,
-          hostToken,
-          method,
-          methodArgs,
+    Object? callHost(List<dynamic> args) {
+      if (args.isEmpty) return null;
+      final method = args.first?.toString() ?? '';
+      final methodArgs = args.length > 1 && args[1] is List
+          ? List<dynamic>.from(args[1] as List)
+          : const <dynamic>[];
+      final response = _bridgeRequest(
+        hostPort,
+        hostToken,
+        method,
+        methodArgs,
+      );
+      if (response['warnings'] is List) {
+        warnings.addAll(
+          (response['warnings'] as List).map((value) => value.toString()),
         );
-        if (response['warnings'] is List) {
-          warnings.addAll(
-            (response['warnings'] as List).map((value) => value.toString()),
-          );
+      }
+      if (response.containsKey('error')) {
+        final message = response['error'].toString();
+        warnings.add('$method: $message');
+        debugPrint('[Hiker][host:$method] $message');
+        throw StateError(message);
+      }
+      return response['result'];
+    }
+
+    if (quickEngine != null) {
+      quickEngine
+        ..setConsoleSink((message) {
+          if (!message.contains('[GTRACE]')) {
+            debugPrint('[Hiker][console] $message');
+            if (warnings.length < 20) {
+              warnings.add('console: $message');
+            }
+          }
+        })
+        ..installTimers()
+        ..registerFunction('__hikerHostBridge', callHost);
+    } else {
+      flutterEngine!.onMessage('HikerHostBridge', (dynamic message) {
+        try {
+          final values = message is List
+              ? List<dynamic>.from(message)
+              : jsonDecode(message.toString()) as List<dynamic>;
+          return {'ok': true, 'result': callHost(values)};
+        } catch (error) {
+          return {'ok': false, 'error': error.toString()};
         }
-        if (response.containsKey('error')) {
-          final message = response['error'].toString();
-          warnings.add('$method: $message');
-          debugPrint('[Hiker][host:$method] $message');
-          throw StateError(message);
-        }
-        return response['result'];
       });
+      final bridgeResult = flutterEngine.evaluate(_flutterJsHostBridgePrelude);
+      if (bridgeResult.isError) {
+        throw StateError(bridgeResult.stringResult);
+      }
+    }
 
     final programLines = (payload['program'] as String).split('\n');
     final userLine = payload['userLine'] as int;
@@ -2067,8 +2171,20 @@ if (__hikerOutput.reverseItems && __hikerOutput.result &&
 JSON.stringify({output: __hikerOutput});
 ''';
     final scriptLines = script.split('\n');
-    final result = engine.evaluate(script);
-    final text = result is String ? result : jsonEncode(result);
+    final String text;
+    if (quickEngine != null) {
+      final result = quickEngine.evaluate(script);
+      text = result is String ? result : jsonEncode(result);
+    } else {
+      final result = flutterEngine!.evaluate(script);
+      if (result.isError) {
+        return jsonEncode({
+          'output': {'error': result.stringResult},
+          'warnings': warnings,
+        });
+      }
+      text = result.stringResult;
+    }
     final decoded = jsonDecode(text);
     if (decoded is Map) {
       final errorText = decoded['output'] is Map
@@ -2088,7 +2204,8 @@ JSON.stringify({output: __hikerOutput});
     }
     return text;
   } finally {
-    engine.dispose();
+    quickEngine?.dispose();
+    flutterEngine?.dispose();
   }
 }
 

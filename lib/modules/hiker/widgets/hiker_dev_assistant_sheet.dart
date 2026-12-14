@@ -81,6 +81,15 @@ class _HikerDevAssistantSheetState extends State<HikerDevAssistantSheet> {
             appBar: AppBar(
               backgroundColor: const Color(0xFF262626),
               foregroundColor: foreground,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              titleTextStyle: const TextStyle(
+                color: foreground,
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+              ),
+              systemOverlayStyle: SystemUiOverlayStyle.light,
               leading: IconButton(
                 tooltip: '关闭',
                 onPressed: () => Navigator.pop(context),

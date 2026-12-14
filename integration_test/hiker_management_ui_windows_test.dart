@@ -13,6 +13,7 @@ import 'package:yuanying/http/init.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_controller.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
+import 'package:yuanying/modules/hiker/views/hiker_code_editor_page.dart';
 import 'package:yuanying/modules/hiker/views/hiker_page.dart';
 import 'package:yuanying/modules/hiker/views/hiker_rule_edit_page.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_dev_assistant_sheet.dart';
@@ -430,17 +431,24 @@ void main() {
 
     await tester.tap(find.byTooltip('全屏编辑代码').first);
     await tester.pumpAndSettle();
+    expect(find.byType(HikerCodeEditorDialog), findsOneWidget);
+    expect(find.byType(Dialog), findsNothing);
     final codeField = find.descendant(
-      of: find.byType(Dialog),
+      of: find.byType(HikerCodeEditorDialog),
       matching: find.byType(TextField),
     );
     await tester.enterText(codeField, 'js:setResult([]);');
-    await tester.tap(find.text('应用'));
+    await tester.tap(find.byTooltip('应用代码'));
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('助手'));
     await tester.pumpAndSettle();
     final assistant = find.byType(HikerDevAssistantSheet);
+    final assistantAppBar = tester.widget<AppBar>(
+      find.descendant(of: assistant, matching: find.byType(AppBar)),
+    );
+    expect(assistantAppBar.titleTextStyle?.color, const Color(0xFFF2F2F2));
+    expect(assistantAppBar.surfaceTintColor, Colors.transparent);
     final assistantFields = find.descendant(
       of: assistant,
       matching: find.byType(TextField),
