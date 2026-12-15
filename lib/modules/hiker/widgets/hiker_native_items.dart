@@ -8,113 +8,240 @@ class _NativeMovieDetailHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final height = view.number('backdropHeight', 260).clamp(220, 420);
-    final cover = view.itemString(
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final surface = colors.surface;
+    final backdropHeight = view
+        .number('backdropHeight', 300)
+        .clamp(180, 480)
+        .toDouble();
+    final topInset = view.number('topInset', 140).clamp(80, 240).toDouble();
+    final titleSize = view.number('titleSize', 25).clamp(18, 32).toDouble();
+    var cover = view.itemString(
       'cover',
       view.itemString('coverUrl'),
     );
+    final rawHeaders = view.raw['imageHeaders'];
+    if (cover.isNotEmpty && rawHeaders is Map && rawHeaders.isNotEmpty) {
+      final headers = <String, String>{
+        for (final entry in rawHeaders.entries)
+          if (entry.value != null) entry.key.toString(): entry.value.toString(),
+      };
+      if (headers.isNotEmpty) {
+        cover = '$cover@headers=${jsonEncode(headers)}';
+      }
+    }
     final title = view.itemString('title');
     final original = view.itemString('original');
     final meta = view.itemString('meta');
     final director = view.itemString('director');
     final actors = view.itemString('actors');
     final actorLabel = view.itemString('actorLabel', '主演');
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final backdropScrim = dark
-        ? const Color(0x80000000)
-        : const Color(0x80FFFFFF);
-    final extra = [
-      if (meta.isNotEmpty) meta,
+    final score = view.itemNumber('score', 0);
+    final ratingCount = view.itemNumber('ratingCount', 0).round();
+    final credits = [
       if (director.isNotEmpty) '导演：$director',
       if (actors.isNotEmpty) '$actorLabel：$actors',
-    ].join(' · ');
-    return SizedBox(
-      key: const ValueKey('hiker-native-detail-header'),
-      height: height.toDouble(),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          ColoredBox(
-            color: dark
-                ? const Color(0xFF1B1B1B)
-                : Theme.of(context).colorScheme.surfaceContainerHighest,
-          ),
-          ClipRect(
-            child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-              child: _HikerImage(url: cover, showErrorIcon: false),
+    ].join('\n');
+    final veilColors = [
+      surface.withValues(alpha: 0.18),
+      surface.withValues(alpha: 0.42),
+      surface.withValues(alpha: 0.8),
+      surface,
+    ];
+
+    Widget buildBackdrop() {
+      return ClipRect(
+        key: const ValueKey('hiker-native-detail-backdrop'),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            ColoredBox(
+              color: dark
+                  ? colors.surfaceContainerHighest
+                  : const Color(0xFFEEEEF2),
             ),
-          ),
-          ColoredBox(
-            key: const ValueKey('hiker-native-detail-scrim'),
-            color: backdropScrim,
-          ),
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: 18,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                SizedBox(
-                  key: const ValueKey('hiker-native-detail-cover'),
-                  width: 95,
-                  height: 130,
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: _HikerImage(url: cover),
-                  ),
-                ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 4),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        HikerStyledText(
-                          title,
-                          maxLines: 2,
-                          style: TextStyle(
-                            color: colors.onSurface,
-                            fontSize: view.number('titleSize', 25),
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        if (original.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 5),
-                            child: HikerStyledText(
-                              original,
-                              maxLines: 1,
-                              style: TextStyle(
-                                color: colors.onSurfaceVariant,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
-                        if (extra.isNotEmpty)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 12),
-                            child: HikerStyledText(
-                              extra,
-                              maxLines: 3,
-                              style: TextStyle(
-                                color: colors.onSurfaceVariant,
-                                fontSize: 14,
-                                height: 1.45,
-                              ),
-                            ),
-                          ),
-                      ],
+            LayoutBuilder(
+              builder: (context, constraints) {
+                return Align(
+                  alignment: Alignment.topCenter,
+                  child: SizedBox(
+                    width: constraints.maxWidth,
+                    height: 560,
+                    child: _HikerImage(
+                      url: cover,
+                      width: constraints.maxWidth,
+                      height: 560,
+                      fit: BoxFit.fitWidth,
+                      alignment: Alignment.topCenter,
+                      showErrorIcon: false,
                     ),
                   ),
-                ),
-              ],
+                );
+              },
             ),
-          ),
-        ],
+            DecoratedBox(
+              key: const ValueKey('hiker-native-detail-veil'),
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: veilColors,
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ColoredBox(
+      key: const ValueKey('hiker-native-detail-header'),
+      color: surface,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: backdropHeight),
+        child: Stack(
+          children: [
+            Positioned(
+              left: 0,
+              right: 0,
+              top: 0,
+              height: backdropHeight,
+              child: buildBackdrop(),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(16, topInset, 16, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            HikerStyledText(
+                              title,
+                              key: const ValueKey(
+                                'hiker-native-detail-title',
+                              ),
+                              maxLines: 2,
+                              style: TextStyle(
+                                color: colors.onSurface,
+                                fontSize: titleSize,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            if (original.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: HikerStyledText(
+                                  original,
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    color: colors.onSurfaceVariant,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (score > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(left: 10, top: 9),
+                          child: SizedBox(
+                            width: 104,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        score.toStringAsFixed(1),
+                                        key: const ValueKey(
+                                          'hiker-native-detail-score',
+                                        ),
+                                        style: const TextStyle(
+                                          color: Color(0xFFD95082),
+                                          fontSize: 32,
+                                          fontWeight: FontWeight.w700,
+                                          height: 1,
+                                        ),
+                                      ),
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 12),
+                                        child: Text(
+                                          ' /10',
+                                          style: TextStyle(
+                                            color: colors.onSurfaceVariant,
+                                            fontSize: 12,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (ratingCount > 0)
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 2),
+                                    child: Text(
+                                      '$ratingCount人评分',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: colors.onSurfaceVariant,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  if (meta.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: HikerStyledText(
+                        meta,
+                        key: const ValueKey('hiker-native-detail-meta'),
+                        maxLines: 1,
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  if (credits.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: HikerStyledText(
+                        credits,
+                        key: const ValueKey('hiker-native-detail-credits'),
+                        maxLines: 2,
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 13,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -135,17 +262,35 @@ class _NativeExpandableIntroState extends State<_NativeExpandableIntro> {
   @override
   Widget build(BuildContext context) {
     final view = widget.view;
-    final text = view.itemString('text');
+    final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final rawText = view.itemString('text');
+    final plainText = hikerPlainText(rawText, preserveLines: true);
     final title = view.string('title', '剧情简介');
-    final previewLines = view.integer('previewLines', 3).clamp(1, 20);
-    final textSize = view.number('textSize', 14);
-    final titleSize = view.number('titleSize', 15);
-    final inset = view.number('inset', 16);
-    final spacing = view.number('lineSpacing', 3);
-    final canExpand = text.runes.length > previewLines * 22;
+    final previewLines = view.integer('previewLines', 3).clamp(1, 30);
+    final textSize = view.number('textSize', 14).clamp(10, 26).toDouble();
+    final titleSize = view.number('titleSize', 15).clamp(10, 26).toDouble();
+    final inset = view.number('inset', 16).clamp(0, 32).toDouble();
+    final spacing = view.number('lineSpacing', 3).clamp(0, 16).toDouble();
+    var textColor = _hikerColor(view.string('textColor')) ?? colors.onSurface;
+    if (dark && textColor == const Color(0xFF333333)) {
+      textColor = colors.onSurface;
+    }
+    final titleColor =
+        _hikerColor(view.string('titleColor')) ?? _hikerColor('#22D59C')!;
+    final moreColor =
+        _hikerColor(view.string('moreColor')) ?? _hikerColor('#22D59C')!;
+    final bodyStyle = TextStyle(
+      color: textColor,
+      fontSize: textSize,
+      height: (textSize + spacing) / textSize,
+    );
+    final capsuleColor = dark
+        ? colors.surfaceContainerHighest
+        : const Color(0xFFF3F3F5);
     return Padding(
       key: const ValueKey('hiker-native-expandable-intro'),
-      padding: EdgeInsets.fromLTRB(inset, 10, inset, 10),
+      padding: EdgeInsets.fromLTRB(inset, 6, inset, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -154,40 +299,73 @@ class _NativeExpandableIntroState extends State<_NativeExpandableIntro> {
               title,
               maxLines: 1,
               style: TextStyle(
-                color:
-                    _hikerColor(view.string('titleColor')) ??
-                    const Color(0xFF1E88E5),
+                color: titleColor,
                 fontSize: titleSize,
                 fontWeight: FontWeight.w600,
               ),
             ),
           if (title.isNotEmpty) const SizedBox(height: 8),
-          HikerStyledText(
-            text,
-            maxLines: expanded ? null : previewLines,
-            style: TextStyle(
-              color:
-                  _hikerColor(view.string('textColor')) ??
-                  Theme.of(context).colorScheme.onSurface,
-              fontSize: textSize,
-              height: (textSize + spacing) / textSize,
-            ),
-          ),
-          if (canExpand)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () => setState(() => expanded = !expanded),
-                child: Text(
-                  expanded ? '收起' : '展开',
-                  style: TextStyle(
-                    color:
-                        _hikerColor(view.string('moreColor')) ??
-                        const Color(0xFF1E88E5),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final painter = TextPainter(
+                text: TextSpan(text: plainText, style: bodyStyle),
+                maxLines: previewLines,
+                textDirection: Directionality.of(context),
+                textScaler: MediaQuery.textScalerOf(context),
+                ellipsis: '…',
+              )..layout(maxWidth: constraints.maxWidth);
+              final canExpand = painter.didExceedMaxLines;
+              painter.dispose();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  HikerStyledText(
+                    rawText,
+                    key: const ValueKey('hiker-native-intro-body'),
+                    maxLines: expanded ? null : previewLines,
+                    style: bodyStyle,
                   ),
-                ),
-              ),
-            ),
+                  if (canExpand || expanded)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Semantics(
+                          button: true,
+                          label: expanded ? '收起' : '展开全文',
+                          child: GestureDetector(
+                            key: const ValueKey('hiker-native-expand-more'),
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () => setState(() => expanded = !expanded),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: capsuleColor,
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 3,
+                                ),
+                                child: Text(
+                                  expanded ? '收起' : '展开全文',
+                                  style: TextStyle(
+                                    color: moreColor,
+                                    fontSize: 12,
+                                    height: 1.2,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              );
+            },
+          ),
         ],
       ),
     );

@@ -41,6 +41,9 @@ class HikerHostNetworkService {
         for (final rule in store.allRules) rule.toShareJson(),
       ]);
     }
+    if (migrated.split('#').first == 'hiker://bookmark') {
+      return '{}';
+    }
     final spec = HikerUrlCodec.parseRequest(migrated);
     final url = HikerUrlCodec.requestUrlWithoutFragment(spec.url);
     final uri = Uri.tryParse(url);

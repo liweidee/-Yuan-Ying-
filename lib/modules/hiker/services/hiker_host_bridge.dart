@@ -173,6 +173,12 @@ class HikerHostBridge {
       }
       return;
     }
+    if (uri != null &&
+        uri.scheme == 'hiker' &&
+        url.split('#').first == 'hiker://bookmark') {
+      _lastResponseBody = '{}';
+      return;
+    }
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
       return;
     }

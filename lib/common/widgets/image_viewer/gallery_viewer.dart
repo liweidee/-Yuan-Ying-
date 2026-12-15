@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io' show File, Platform;
 
 import 'package:flutter/gestures.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart' hide Image;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:get/get.dart';
 import 'package:yuanying/common/widgets/gesture/image_horizontal_drag_gesture_recognizer.dart';
+import 'package:yuanying/common/widgets/image_viewer/header_network_image.dart';
 import 'package:yuanying/common/widgets/image_viewer/image.dart';
 import 'package:yuanying/common/widgets/image_viewer/loading_indicator.dart';
 import 'package:yuanying/common/widgets/image_viewer/viewer.dart';
@@ -21,6 +23,7 @@ import 'package:easy_debounce/easy_throttle.dart';
 /// 图片资源模型
 class SourceModel {
   final String url;
+  final Map<String, String>? headers;
   final String? liveUrl;
   final bool isLongPic;
   final SourceType sourceType;
@@ -29,6 +32,7 @@ class SourceModel {
 
   const SourceModel({
     required this.url,
+    this.headers,
     this.liveUrl,
     this.isLongPic = false,
     this.sourceType = SourceType.networkImage,
@@ -80,7 +84,7 @@ class _GalleryViewerState extends State<GalleryViewer>
   late final TapGestureRecognizer _tapGestureRecognizer;
   late final DoubleTapGestureRecognizer _doubleTapGestureRecognizer;
   late final ImageHorizontalDragGestureRecognizer
-      _horizontalDragGestureRecognizer;
+  _horizontalDragGestureRecognizer;
   late final LongPressGestureRecognizer _longPressGestureRecognizer;
 
   late final AnimationController _animateController;
@@ -89,6 +93,10 @@ class _GalleryViewerState extends State<GalleryViewer>
 
   Offset _offset = Offset.zero;
   bool _dragging = false;
+  double _horizontalDragDistance = 0;
+  final ValueNotifier<bool> _zoomedNotifier = ValueNotifier<bool>(false);
+  int? _mouseDragPointer;
+  Offset? _mouseDragStart;
 
   String _getActualUrl(String url) {
     return _quality != 100 ? ImageUtils.thumbnailUrl(url, _quality) : url;
@@ -111,7 +119,18 @@ class _GalleryViewerState extends State<GalleryViewer>
     _doubleTapGestureRecognizer = DoubleTapGestureRecognizer()
       ..onDoubleTap = () {}
       ..gestureSettings = gestureSettings;
-    _horizontalDragGestureRecognizer = ImageHorizontalDragGestureRecognizer();
+    _horizontalDragGestureRecognizer =
+        ImageHorizontalDragGestureRecognizer(
+            supportedDevices: const {
+              PointerDeviceKind.touch,
+              PointerDeviceKind.stylus,
+              PointerDeviceKind.invertedStylus,
+              PointerDeviceKind.trackpad,
+            },
+          )
+          ..onStart = _onHorizontalDragStart
+          ..onUpdate = _onHorizontalDragUpdate
+          ..onEnd = _onHorizontalDragEnd;
     _longPressGestureRecognizer = LongPressGestureRecognizer()
       ..onLongPress = _onLongPress
       ..gestureSettings = gestureSettings;
@@ -145,14 +164,46 @@ class _GalleryViewerState extends State<GalleryViewer>
       ..onDoubleTap = null
       ..dispose();
     _longPressGestureRecognizer.dispose();
+    _zoomedNotifier.dispose();
     Future.delayed(const Duration(milliseconds: 200), _currIndex.close);
     super.dispose();
   }
 
   void _onPointerDown(PointerDownEvent event) {
+    if (event.kind == PointerDeviceKind.mouse &&
+        !_zoomedNotifier.value &&
+        event.buttons & kPrimaryButton != 0) {
+      _mouseDragPointer = event.pointer;
+      _mouseDragStart = event.position;
+    }
     _tapGestureRecognizer.addPointer(event);
     _doubleTapGestureRecognizer.addPointer(event);
     _longPressGestureRecognizer.addPointer(event);
+  }
+
+  void _onPointerUp(PointerUpEvent event) {
+    if (event.pointer != _mouseDragPointer) return;
+    final start = _mouseDragStart;
+    _mouseDragPointer = null;
+    _mouseDragStart = null;
+    if (start == null || _zoomedNotifier.value) return;
+    final delta = event.position - start;
+    final threshold = (_containerSize.width * 0.12).clamp(40.0, 100.0);
+    if (delta.dx.abs() >= threshold && delta.dx.abs() > delta.dy.abs() * 1.2) {
+      final offset = delta.dx < 0 ? 1 : -1;
+      // Listener 的 up 回调早于手势竞技场清理；延后到当前指针事件处理完
+      // 再驱动 PageView，避免刚结束的拖拽把翻页动画取消。
+      scheduleMicrotask(() {
+        if (mounted) _onChangePage?.call(offset);
+      });
+    }
+  }
+
+  void _onPointerCancel(PointerCancelEvent event) {
+    if (event.pointer == _mouseDragPointer) {
+      _mouseDragPointer = null;
+      _mouseDragStart = null;
+    }
   }
 
   @override
@@ -160,6 +211,8 @@ class _GalleryViewerState extends State<GalleryViewer>
     return Listener(
       behavior: HitTestBehavior.opaque,
       onPointerDown: _onPointerDown,
+      onPointerUp: _onPointerUp,
+      onPointerCancel: _onPointerCancel,
       child: Stack(
         fit: StackFit.expand,
         alignment: Alignment.center,
@@ -203,36 +256,58 @@ class _GalleryViewerState extends State<GalleryViewer>
   }
 
   Widget get _buildIndicator => Positioned(
-        bottom: 0,
-        left: 0,
-        right: 0,
-        child: IgnorePointer(
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(12, 8, 20, 8),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.transparent,
-                  Colors.black.withValues(alpha: 0.3),
-                ],
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Obx(
-              () => Text(
-                "${_currIndex.value + 1}/${widget.sources.length}",
-                style: const TextStyle(color: Colors.white),
-              ),
-            ),
+    bottom: 0,
+    left: 0,
+    right: 0,
+    child: IgnorePointer(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(12, 8, 20, 8),
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              Colors.transparent,
+              Colors.black.withValues(alpha: 0.3),
+            ],
           ),
         ),
-      );
+        alignment: Alignment.center,
+        child: Obx(
+          () => Text(
+            "${_currIndex.value + 1}/${widget.sources.length}",
+            style: const TextStyle(color: Colors.white),
+          ),
+        ),
+      ),
+    ),
+  );
 
   void _onPageChanged(int index) {
     _currIndex.value = index;
     widget.onPageChanged?.call(index);
+  }
+
+  void _onHorizontalDragStart(DragStartDetails details) {
+    _horizontalDragDistance = 0;
+  }
+
+  void _onHorizontalDragUpdate(DragUpdateDetails details) {
+    _horizontalDragDistance += details.primaryDelta ?? 0;
+  }
+
+  void _onHorizontalDragEnd(DragEndDetails details) {
+    final velocity = details.primaryVelocity ?? 0;
+    final threshold = (_containerSize.width * 0.12).clamp(40.0, 100.0);
+    final direction = _horizontalDragDistance.abs() >= threshold
+        ? _horizontalDragDistance
+        : velocity.abs() >= 250
+        ? velocity
+        : 0.0;
+    _horizontalDragDistance = 0;
+    if (direction != 0) {
+      _onChangePage?.call(direction < 0 ? 1 : -1);
+    }
   }
 
   late final ValueChanged<int>? _onChangePage = widget.sources.length == 1
@@ -256,10 +331,10 @@ class _GalleryViewerState extends State<GalleryViewer>
     final scale = 1.0 + (0.25 - 1.0) * val;
     final tmp = (1.0 - scale) / 2.0;
     return Matrix4.diagonal3Values(scale, scale, scale)..setTranslationRaw(
-        _containerSize.width * (val * dx + tmp),
-        _containerSize.height * (val * dy + tmp),
-        0,
-      );
+      _containerSize.width * (val * dx + tmp),
+      _containerSize.height * (val * dy + tmp),
+      0,
+    );
   }
 
   void _updateMoveAnimation() {
@@ -325,17 +400,22 @@ class _GalleryViewerState extends State<GalleryViewer>
           doubleTapGestureRecognizer: _doubleTapGestureRecognizer,
           horizontalDragGestureRecognizer: _horizontalDragGestureRecognizer,
           onChangePage: _onChangePage,
+          zoomNotifier: _zoomedNotifier,
         );
       case SourceType.networkImage:
         child = Image(
           key: _key,
-          image: NetworkImage(_getActualUrl(item.url)),  // ← 改为 NetworkImage
+          image: HeaderNetworkImage(
+            _getActualUrl(item.url),
+            headers: item.headers ?? const {},
+          ),
           minScale: widget.minScale,
           maxScale: widget.maxScale,
           containerSize: _containerSize,
           doubleTapGestureRecognizer: _doubleTapGestureRecognizer,
           horizontalDragGestureRecognizer: _horizontalDragGestureRecognizer,
           onChangePage: _onChangePage,
+          zoomNotifier: _zoomedNotifier,
           frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
             if (wasSynchronouslyLoaded) {
               return child;
@@ -348,8 +428,9 @@ class _GalleryViewerState extends State<GalleryViewer>
                   image: ResizeImage.resizeIfNeeded(
                     _containerSize.width.toInt(),
                     null,
-                    NetworkImage(  // ← 改为 NetworkImage
+                    HeaderNetworkImage(
                       ImageUtils.thumbnailUrl(item.url, widget.quality),
+                      headers: item.headers ?? const {},
                     ),
                   ),
                   minScale: widget.minScale,
@@ -359,8 +440,10 @@ class _GalleryViewerState extends State<GalleryViewer>
                   onDragUpdate: null,
                   onDragEnd: null,
                   doubleTapGestureRecognizer: _doubleTapGestureRecognizer,
-                  horizontalDragGestureRecognizer: _horizontalDragGestureRecognizer,
+                  horizontalDragGestureRecognizer:
+                      _horizontalDragGestureRecognizer,
                   onChangePage: _onChangePage,
+                  zoomNotifier: _zoomedNotifier,
                 );
               }
             }

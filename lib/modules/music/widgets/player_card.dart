@@ -3,6 +3,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
+import 'package:yuanying/modules/music/models/direct_music_playlist.dart';
 import 'package:yuanying/modules/music/widgets/vinyl_record.dart';
 import 'package:yuanying/modules/music/widgets/lyric_scroller.dart';
 import 'package:yuanying/modules/music/widgets/current_list.dart';
@@ -26,7 +27,8 @@ class PlayerCard extends StatefulWidget {
   State<PlayerCard> createState() => PlayerCardState();
 }
 
-class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMixin {
+class PlayerCardState extends State<PlayerCard>
+    with SingleTickerProviderStateMixin {
   late PageController _pageController;
   final RxInt _currentPage = 0.obs;
   final RxBool _isLike = false.obs;
@@ -35,7 +37,17 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
   void initState() {
     super.initState();
     _pageController = PageController(initialPage: 0);
-    _loadFavoriteStatus();
+    final directPlaylist = DirectMusicPlaylist.fromArguments(Get.arguments);
+    if (directPlaylist != null) {
+      // PlayerCard 可能由已经挂载的 MusicPlayerView(Obx) 打开；初始化队列
+      // 会更新多个 Rx，必须等路由首帧构建结束后执行，避免 build 阶段
+      // 通知其他 Obx 触发 setState during build。
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _initializeDirectPlayback(directPlaylist);
+      });
+    } else {
+      _loadFavoriteStatus();
+    }
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -45,8 +57,43 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
     });
   }
 
+  void _initializeDirectPlayback(DirectMusicPlaylist playlist) {
+    const directSite = <String, dynamic>{
+      'name': '小程序',
+      'api': '',
+      'key': 'hiker',
+      'type': 'hiker',
+    };
+    Get.find<MusicPlayerController>()
+      ..onPlayCompleted = null
+      ..setPlaybackSite(directSite)
+      ..setPlaylist(
+        playlist.toEpisodes(),
+        initialIndex: playlist.initialIndex,
+        vodId: playlist.vodId,
+        sourceName: playlist.sourceName,
+        channel: 't4',
+        playbackSite: directSite,
+        supportsFavorite: playlist.supportsFavorite,
+        supportsHistory: playlist.supportsHistory,
+        showLoadingWhileResolving: true,
+        urlFetcher: playlist.resolveEpisode,
+      )
+      ..updateSongInfo(
+        cover: playlist.cover,
+        author: '',
+        album: playlist.title,
+      )
+      ..playIndex(playlist.initialIndex);
+    _loadFavoriteStatus();
+  }
+
   void _loadFavoriteStatus() {
     final controller = Get.find<MusicPlayerController>();
+    if (!controller.supportsFavorite) {
+      _isLike.value = false;
+      return;
+    }
 
     if (controller.isLxChannel) {
       final trackId = controller.currentTrackId;
@@ -85,6 +132,10 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
 
   void _toggleLike() async {
     final controller = Get.find<MusicPlayerController>();
+    if (!controller.supportsFavorite) {
+      ToastUtils.show('小程序暂不支持收藏');
+      return;
+    }
     final trackId = controller.currentTrackId;
     if (trackId == null || trackId.isEmpty) {
       ToastUtils.show('无法获取歌曲ID');
@@ -98,7 +149,10 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
 
     final vodId = controller.currentVodId;
     final episode = controller.currentEpisode;
-    if (vodId == null || vodId.isEmpty || episode == null || episode.url.isEmpty) {
+    if (vodId == null ||
+        vodId.isEmpty ||
+        episode == null ||
+        episode.url.isEmpty) {
       ToastUtils.show('无法获取当前歌曲信息');
       return;
     }
@@ -121,7 +175,9 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
       ToastUtils.show('已取消收藏');
     } else {
       final typeLabel = SourceManager.sourceTypeLabel(site);
-      final typeName = typeLabel.isEmpty ? sourceName : '$sourceName ($typeLabel)';
+      final typeName = typeLabel.isEmpty
+          ? sourceName
+          : '$sourceName ($typeLabel)';
 
       final item = {
         'vod_id': vodId,
@@ -253,13 +309,17 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: isSelected ? colorScheme.primary : colorScheme.surfaceContainerHighest,
+                  color: isSelected
+                      ? colorScheme.primary
+                      : colorScheme.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   '${speed}x',
                   style: TextStyle(
-                    color: isSelected ? colorScheme.onPrimary : colorScheme.onSurface,
+                    color: isSelected
+                        ? colorScheme.onPrimary
+                        : colorScheme.onSurface,
                   ),
                 ),
               ),
@@ -326,7 +386,9 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
                   trailing: Obx(() {
                     final current = controller.timerMinutes.value;
                     final selected = (current == option['value']);
-                    return selected ? Icon(Icons.done, size: 20, color: colorScheme.primary) : const SizedBox.shrink();
+                    return selected
+                        ? Icon(Icons.done, size: 20, color: colorScheme.primary)
+                        : const SizedBox.shrink();
                   }),
                 ),
               ),
@@ -710,7 +772,9 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
               margin: const EdgeInsets.symmetric(horizontal: 4),
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: index == _currentPage.value ? colorScheme.primary : Colors.white.withOpacity(0.3),
+                color: index == _currentPage.value
+                    ? colorScheme.primary
+                    : Colors.white.withOpacity(0.3),
               ),
             ),
           ),
@@ -818,7 +882,8 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
       } else {
         final episodeUrl = controller.currentEpisode?.url ?? '';
         final apiUrl = controller.currentPlaybackSite?['api']?.toString() ?? '';
-        isFav = episodeUrl.isNotEmpty &&
+        isFav =
+            episodeUrl.isNotEmpty &&
             GStorage.isAudioFavorite(
               vodId: vodId,
               apiUrl: apiUrl,
@@ -830,7 +895,9 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
       _TopAction(
         id: 'fav',
         icon: isFav ? Icons.favorite : Icons.favorite_border,
-        label: isFav ? '取消收藏' : '收藏',
+        label: controller.supportsFavorite
+            ? (isFav ? '取消收藏' : '收藏')
+            : '收藏（小程序暂不支持）',
         active: isFav,
         onTap: _toggleLike,
       ),
@@ -842,14 +909,18 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
       _TopAction(
         id: 'timer',
         icon: isTimerActive ? Icons.timer : Icons.timer_outlined,
-        label: isTimerActive ? '定时关闭（${_formatTimer(controller.timerMinutes.value)}）' : '定时关闭',
+        label: isTimerActive
+            ? '定时关闭（${_formatTimer(controller.timerMinutes.value)}）'
+            : '定时关闭',
         active: isTimerActive,
         onTap: () => _showTimerPicker(context),
       ),
     );
 
     // 5. 跳过片头片尾（进「更多」）
-    final isSkipActive = controller.skipStartDuration.value > 0 || controller.skipEndDuration.value > 0;
+    final isSkipActive =
+        controller.skipStartDuration.value > 0 ||
+        controller.skipEndDuration.value > 0;
     actions.add(
       _TopAction(
         id: 'skip',
@@ -891,7 +962,9 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
   /// - 图标保持 24dp，视觉大小不变
   Widget _buildIconButton(_TopAction action, ColorScheme colorScheme) {
     final isEnabled = action.onTap != null;
-    final color = !isEnabled ? Colors.white.withOpacity(0.3) : (action.active ? colorScheme.primary : Colors.white);
+    final color = !isEnabled
+        ? Colors.white.withOpacity(0.3)
+        : (action.active ? colorScheme.primary : Colors.white);
 
     return IconButton(
       iconSize: 24,
@@ -952,13 +1025,19 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
               (action) => ListTile(
                 leading: Icon(
                   action.icon,
-                  color: action.active ? colorScheme.primary : colorScheme.onSurfaceVariant,
+                  color: action.active
+                      ? colorScheme.primary
+                      : colorScheme.onSurfaceVariant,
                 ),
                 title: Text(
                   action.label,
                   style: TextStyle(
-                    color: action.active ? colorScheme.primary : colorScheme.onSurface,
-                    fontWeight: action.active ? FontWeight.w600 : FontWeight.normal,
+                    color: action.active
+                        ? colorScheme.primary
+                        : colorScheme.onSurface,
+                    fontWeight: action.active
+                        ? FontWeight.w600
+                        : FontWeight.normal,
                   ),
                 ),
                 trailing: action.active
@@ -1010,7 +1089,9 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
         final position = snapshot.data ?? Duration.zero;
         final duration = controller.duration;
 
-        final progress = duration.inSeconds > 0 ? position.inSeconds / duration.inSeconds : 0.0;
+        final progress = duration.inSeconds > 0
+            ? position.inSeconds / duration.inSeconds
+            : 0.0;
 
         return Column(
           children: [
@@ -1080,11 +1161,24 @@ class PlayerCardState extends State<PlayerCard> with SingleTickerProviderStateMi
         Obx(
           () => IconButton(
             iconSize: 56,
-            onPressed: controller.togglePlay,
-            icon: Icon(
-              controller.playing.value ? Icons.pause_circle_filled : Icons.play_circle_filled,
-              color: colorScheme.primary,
-            ),
+            onPressed: controller.isLoading.value
+                ? null
+                : controller.togglePlay,
+            icon: controller.isLoading.value
+                ? SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 3,
+                      color: colorScheme.primary,
+                    ),
+                  )
+                : Icon(
+                    controller.playing.value
+                        ? Icons.pause_circle_filled
+                        : Icons.play_circle_filled,
+                    color: colorScheme.primary,
+                  ),
           ),
         ),
         const SizedBox(width: 20),
@@ -1133,10 +1227,14 @@ class _VinylPage extends StatelessWidget {
       builder: (context, constraints) {
         final availableHeight = constraints.maxHeight;
         final availableWidth = constraints.maxWidth;
-        final maxSize = (availableHeight < availableWidth ? availableHeight * 0.5 : availableWidth * 0.5).clamp(
-          100.0,
-          300.0,
-        );
+        final maxSize =
+            (availableHeight < availableWidth
+                    ? availableHeight * 0.5
+                    : availableWidth * 0.5)
+                .clamp(
+                  100.0,
+                  300.0,
+                );
 
         final controller = Get.find<MusicPlayerController>();
 
@@ -1157,7 +1255,9 @@ class _VinylPage extends StatelessWidget {
             Obx(() {
               final episodes = controller.playlist;
               final index = controller.currentIndex.value;
-              final name = episodes.isNotEmpty && index < episodes.length ? episodes[index].name : '未选择歌曲';
+              final name = episodes.isNotEmpty && index < episodes.length
+                  ? episodes[index].name
+                  : '未选择歌曲';
               return Text(
                 name,
                 style: const TextStyle(
@@ -1173,7 +1273,9 @@ class _VinylPage extends StatelessWidget {
             const SizedBox(height: 4),
             Obx(
               () => Text(
-                controller.author.value.isNotEmpty ? controller.author.value : controller.albumName.value,
+                controller.author.value.isNotEmpty
+                    ? controller.author.value
+                    : controller.albumName.value,
                 style: const TextStyle(
                   fontSize: 11,
                   color: Colors.white70,

@@ -15,19 +15,23 @@ import 'package:yuanying/modules/hiker/controllers/hiker_controller.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_context.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_result.dart';
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
+import 'package:yuanying/modules/hiker/models/hiker_image_spec.dart';
 import 'package:yuanying/modules/hiker/models/hiker_page_rule.dart';
 import 'package:yuanying/modules/hiker/models/hiker_playback_target.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule_draft.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_import_service.dart';
+import 'package:yuanying/modules/hiker/services/hiker_lazy_rule_script.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_script_builder.dart';
+import 'package:yuanying/modules/hiker/services/hiker_text_sanitizer.dart';
 import 'package:yuanying/modules/hiker/services/hiker_ui_feedback.dart';
 import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 import 'package:yuanying/modules/hiker/services/hiker_webview_runner.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_action_dialog.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_qr_dialog.dart';
+import 'package:yuanying/modules/video/models/direct_video_resolver.dart';
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/services/proxy/proxy_contract.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
@@ -39,6 +43,30 @@ typedef HikerMediaSniffer =
       String? userAgent,
       Duration timeout,
     );
+typedef HikerGalleryLauncher =
+    Future<void> Function(List<SourceModel> sources, int initialIndex);
+typedef HikerWebRuleExecutor =
+    Future<String> Function(
+      String url,
+      String code,
+      Map<String, String> headers,
+      String? userAgent,
+      String initScript,
+      bool injectAtDocumentStart,
+    );
+
+@visibleForTesting
+List<String> hikerPictureUrls(String value) {
+  var payload = value.trim();
+  if (payload.toLowerCase().startsWith('pics://')) {
+    payload = payload.substring('pics://'.length);
+  }
+  return payload
+      .split(RegExp(r'&&|,|\r?\n'))
+      .map((entry) => entry.trim())
+      .where((entry) => entry.isNotEmpty)
+      .toList(growable: false);
+}
 
 class HikerContentController extends GetxController {
   HikerContentController(
@@ -46,22 +74,20 @@ class HikerContentController extends GetxController {
     this.store, {
     HikerRuntimeService? runtime,
     this.mediaSniffer,
+    this.galleryLauncher,
+    this.webRuleExecutor,
   }) : runtime = runtime ?? HikerRuntimeService(store) {
     sessionKey = _newSessionKey();
     className = _firstValue(rule.className);
     classUrl = _firstValue(rule.classUrl);
-    areaName = _firstValue(rule.areaName);
-    areaUrl = _firstValue(rule.areaUrl);
-    yearName = _firstValue(rule.yearName);
-    yearUrl = _firstValue(rule.yearUrl);
-    sortName = _firstValue(rule.sortName);
-    sortUrl = _firstValue(rule.sortUrl);
   }
 
   final HikerRule rule;
   final HikerRuleStore store;
   final HikerRuntimeService runtime;
   final HikerMediaSniffer? mediaSniffer;
+  final HikerGalleryLauncher? galleryLauncher;
+  final HikerWebRuleExecutor? webRuleExecutor;
   late String sessionKey;
 
   final loading = false.obs;
@@ -80,7 +106,12 @@ class HikerContentController extends GetxController {
   final noMore = false.obs;
   final pageFlags = Rxn<HikerUrlFlags>();
   HikerUrlFlags? _pendingPageFlags;
+  Map<String, dynamic> _activeParams = const {};
+  ({List<HikerItem> chapters, int selectedIndex})? _pendingPictureChapters;
+  ({List<HikerItem> items, int selectedIndex})? _pendingLazyEpisodeList;
+  String? _pendingMediaArtwork;
   final loadingOverlayEnabled = true.obs;
+  final loadingMessage = '加载中...'.obs;
   final history = <_HikerPageFrame>[];
 
   HikerPageRule? pageRule;
@@ -139,6 +170,7 @@ class HikerContentController extends GetxController {
       url: currentUrl.isEmpty ? rule.url : currentUrl,
       page: pageRule,
       flagsOverride: pageFlags.value,
+      params: _activeParams,
     );
   }
 
@@ -173,22 +205,80 @@ class HikerContentController extends GetxController {
 
   Future<void> _openItem(HikerItem item) async {
     final target = item.url.trim();
-    if (_isPictureItem(item) && item.pic.isNotEmpty) {
-      await _openPictures([item.pic], item.title);
+    if (target.toLowerCase().startsWith('pics://')) {
+      final pictureUrls = hikerPictureUrls(target);
+      if (pictureUrls.length == 1 &&
+          (isSecondaryPage || item.colType.startsWith('pic_'))) {
+        final selection = _currentPictureSelection(
+          item,
+          fallback: pictureUrls.single,
+        );
+        await _openGallery(
+          selection.images.isEmpty ? pictureUrls : selection.images,
+          item.title,
+          selection.initialIndex,
+        );
+      } else {
+        await _openPictureReader(pictureUrls, item.title);
+      }
       return;
     }
-    if (target.isEmpty || target == 'hiker://empty') return;
-    await openUrl(
+    if (target.isEmpty || target == 'hiker://empty') {
+      final selection = _currentPictureSelection(item, fallback: item.pic);
+      if (selection.images.isNotEmpty) {
+        await _openGallery(
+          selection.images,
+          item.title,
+          selection.initialIndex,
+        );
+      }
+      return;
+    }
+    final targetImage = HikerImageSpec.parse(
       target,
-      itemTitle: item.title,
-      pageUrl: item.extra.raw['url']?.toString() ?? '',
-    );
+      fallbackReferer: _pageImageReferer,
+    ).url;
+    if (_looksLikeDirectImage(target) || _looksLikeDirectImage(targetImage)) {
+      final selection = _currentPictureSelection(
+        item,
+        fallback: target,
+      );
+      await _openGallery(
+        selection.images.isEmpty ? [target] : selection.images,
+        item.title,
+        selection.initialIndex,
+      );
+      return;
+    }
+    final chapters = _pictureChapterContext(item);
+    final previous = _pendingPictureChapters;
+    if (chapters != null) _pendingPictureChapters = chapters;
+    final lazyEpisodeList = _lazyEpisodeListContext(item);
+    final previousEpisodeList = _pendingLazyEpisodeList;
+    if (lazyEpisodeList != null) _pendingLazyEpisodeList = lazyEpisodeList;
+    final previousArtwork = _pendingMediaArtwork;
+    if (item.pic.trim().isNotEmpty && item.pic.trim() != '*') {
+      _pendingMediaArtwork = item.pic.trim();
+    }
+    try {
+      await openUrl(
+        target,
+        itemTitle: item.title,
+        pageUrl: item.extra.raw['url']?.toString() ?? '',
+        itemParams: item.extra.raw,
+      );
+    } finally {
+      _pendingPictureChapters = previous;
+      _pendingLazyEpisodeList = previousEpisodeList;
+      _pendingMediaArtwork = previousArtwork;
+    }
   }
 
   Future<void> openUrl(
     String rawUrl, {
     String itemTitle = '',
     String pageUrl = '',
+    Map<String, dynamic> itemParams = const {},
   }) async {
     final sourceUrl = rawUrl.trim();
     final flags = HikerUrlFlags.parse(sourceUrl);
@@ -206,6 +296,7 @@ class HikerContentController extends GetxController {
         url: url,
         page: null,
         flags: flags,
+        params: itemParams,
       );
       return;
     }
@@ -217,7 +308,12 @@ class HikerContentController extends GetxController {
             )
             .trim();
         if (decoded.isNotEmpty && decoded != url) {
-          await openUrl(decoded, itemTitle: itemTitle, pageUrl: pageUrl);
+          await openUrl(
+            decoded,
+            itemTitle: itemTitle,
+            pageUrl: pageUrl,
+            itemParams: itemParams,
+          );
         }
       } on FormatException {
         showHikerToast('base64 链接无效');
@@ -227,7 +323,12 @@ class HikerContentController extends GetxController {
     if (url.startsWith('func://background')) {
       final target = url.substring('func://background'.length).trim();
       if (target.isNotEmpty) {
-        await openUrl(target, itemTitle: itemTitle, pageUrl: pageUrl);
+        await openUrl(
+          target,
+          itemTitle: itemTitle,
+          pageUrl: pageUrl,
+          itemParams: itemParams,
+        );
       }
       return;
     }
@@ -364,14 +465,8 @@ class HikerContentController extends GetxController {
       await goBack();
       return;
     }
-    if (url.startsWith('pics://')) {
-      final values = url
-          .substring('pics://'.length)
-          .split(RegExp(r'[,\n]'))
-          .map((value) => value.trim())
-          .where((value) => value.isNotEmpty)
-          .toList(growable: false);
-      await _openPictures(values, itemTitle);
+    if (url.toLowerCase().startsWith('pics://')) {
+      await _openPictureReader(hikerPictureUrls(url), itemTitle);
       return;
     }
     final inlineAction = _parseInlineAction(url);
@@ -381,6 +476,43 @@ class HikerContentController extends GetxController {
     }
     if (url.startsWith('hiker://qrcode')) {
       await _openQrCode(url);
+      return;
+    }
+    // 883 先识别 @rule/@lazyRule，再判断媒体、图片或 WebView。
+    // #noLoading# 等标记会被先移除，所以这里必须拿到尚未截断的 url。
+    final ruleParts = _splitRuleModifiers(url);
+    if (ruleParts.ruleCode != null) {
+      final codeRule = HikerRule(
+        raw: {
+          ...rule.raw,
+          if (itemTitle.isNotEmpty) 'displayName': itemTitle,
+          'detail_find_rule': ruleParts.ruleCode,
+          'detail_col_type': rule.detailColType,
+          'preRule': '',
+        },
+      );
+      if (ruleParts.lazy) {
+        await _executeLazyRule(
+          codeRule,
+          baseUrl: ruleParts.baseUrl,
+          fallbackPageUrl: pageUrl,
+          itemTitle: itemTitle,
+          flags: flags,
+          itemParams: itemParams,
+        );
+        return;
+      }
+      _rememberCurrent();
+      _resetPaging();
+      await _executeWithRule(
+        codeRule,
+        type: HikerExecutionType.detail,
+        url: ruleParts.baseUrl,
+        input: ruleParts.baseUrl,
+        page: null,
+        flagsOverride: flags,
+        params: itemParams,
+      );
       return;
     }
     if (url.startsWith('x5Play://') ||
@@ -423,43 +555,8 @@ class HikerContentController extends GetxController {
       }
       return;
     }
-    if (!flags.ignoreImage &&
-        _looksLikeDirectImage(Uri.tryParse(url)?.path ?? url)) {
-      await _openPictures([url], itemTitle);
-      return;
-    }
-
-    final ruleParts = _splitRuleModifiers(url);
-    if (ruleParts.ruleCode != null) {
-      final codeRule = HikerRule(
-        raw: {
-          ...rule.raw,
-          if (itemTitle.isNotEmpty) 'displayName': itemTitle,
-          'detail_find_rule': ruleParts.ruleCode,
-          'detail_col_type': rule.detailColType,
-          'preRule': '',
-        },
-      );
-      if (ruleParts.lazy) {
-        await _executeLazyRule(
-          codeRule,
-          baseUrl: ruleParts.baseUrl,
-          fallbackPageUrl: pageUrl,
-          itemTitle: itemTitle,
-          flags: flags,
-        );
-        return;
-      }
-      _rememberCurrent();
-      _resetPaging();
-      await _executeWithRule(
-        codeRule,
-        type: HikerExecutionType.detail,
-        url: ruleParts.baseUrl,
-        input: ruleParts.baseUrl,
-        page: null,
-        flagsOverride: flags,
-      );
+    if (!flags.ignoreImage && _looksLikeDirectImage(url)) {
+      await _openGallery([url], itemTitle, 0);
       return;
     }
 
@@ -497,6 +594,20 @@ class HikerContentController extends GetxController {
       return;
     }
 
+    if (url.startsWith('hiker://empty/') &&
+        rule.detailFindRule.trim().isNotEmpty) {
+      _rememberCurrent();
+      _resetPaging();
+      await _execute(
+        type: HikerExecutionType.detail,
+        url: url,
+        page: null,
+        flags: flags,
+        params: itemParams,
+      );
+      return;
+    }
+
     if (rule.detailFindRule.trim().isNotEmpty &&
         !url.startsWith('video://') &&
         (url.startsWith('http://') || url.startsWith('https://'))) {
@@ -511,17 +622,42 @@ class HikerContentController extends GetxController {
       return;
     }
 
+    final webRuleTarget = _parseWebRuleTarget(url);
+    if (webRuleTarget != null) {
+      final resolved = await _resolveWebRuleTarget(
+        webRuleTarget,
+        itemParams,
+        flags: flags,
+      );
+      if (resolved != null) {
+        await openUrl(
+          resolved,
+          itemTitle: itemTitle,
+          pageUrl: pageUrl,
+          itemParams: itemParams,
+        );
+        return;
+      }
+      await _openWebViewFallback(
+        webRuleTarget.url,
+        itemTitle,
+        flags: flags,
+        failureMessage: '动态解析没有返回播放地址',
+      );
+      return;
+    }
+    final lowerUrl = url.toLowerCase();
+    if (lowerUrl.startsWith('x5rule://') || lowerUrl.startsWith('webrule://')) {
+      showHikerToast('动态解析规则格式有误');
+      return;
+    }
+
     if (url.startsWith('web://') ||
         url.startsWith('webview://') ||
         url.startsWith('x5WebView://') ||
-        url.startsWith('x5://') ||
-        url.startsWith('x5Rule://')) {
+        url.startsWith('x5://')) {
       final separator = url.indexOf('://');
-      var target = url.substring(separator + 3);
-      if (url.startsWith('x5Rule://')) {
-        final ruleMarker = target.indexOf('@');
-        if (ruleMarker >= 0) target = target.substring(0, ruleMarker);
-      }
+      final target = url.substring(separator + 3);
       if (target.startsWith('http://') || target.startsWith('https://')) {
         await Get.toNamed(
           AppPages.webview,
@@ -682,7 +818,7 @@ return __handler(MY_PARAMS);
     final playbackEntries = [
       for (final entry in entries)
         HikerPlaybackEntry(
-          name: entry.name,
+          name: hikerPlainText(entry.name),
           url: _normalizePlaybackUrl(entry.url),
           headers: entry.headers,
         ),
@@ -704,7 +840,20 @@ return __handler(MY_PARAMS);
       await _openAudioEntries(playbackEntries, itemTitle);
       return;
     }
-    final title = itemTitle.isEmpty ? playbackEntries.first.url : itemTitle;
+    final lazyList = entries.length == 1 ? _pendingLazyEpisodeList : null;
+    final hasEpisodeList = lazyList != null && lazyList.items.isNotEmpty;
+    final initialEpisodeIndex = hasEpisodeList
+        ? lazyList.selectedIndex.clamp(0, lazyList.items.length - 1)
+        : 0;
+    final selectedTitle = hikerPlainText(itemTitle);
+    final pageTitle = hikerPlainText(title.value);
+    final overallTitle =
+        hasEpisodeList && lazyList.items.length > 1 && pageTitle.isNotEmpty
+        ? pageTitle
+        : selectedTitle.isNotEmpty
+        ? selectedTitle
+        : hikerPlainText(playbackEntries.first.name);
+    final fallbackTitle = overallTitle.isEmpty ? '小程序视频' : overallTitle;
     final backend = MediaProxyBackend.instance;
     String playUrl(HikerPlaybackEntry entry) =>
         entry.headers.isEmpty || _isLocalFileUrl(entry.url)
@@ -714,26 +863,82 @@ return __handler(MY_PARAMS);
             targetUrl: entry.url,
             headers: entry.headers,
           );
-    final sources = [
-      for (var index = 0; index < playbackEntries.length; index++)
+    final resolvedCache = <int, HikerPlaybackEntry>{
+      if (hasEpisodeList) initialEpisodeIndex: playbackEntries.single,
+    };
+    DirectVideoEpisodeResolver? episodeResolver;
+    late final List<PlaySource> sources;
+    if (hasEpisodeList) {
+      sources = [
         PlaySource(
-          name: playbackEntries[index].name.isEmpty
-              ? '线路 ${index + 1}'
-              : playbackEntries[index].name,
+          name: '小程序线路',
           episodes: [
-            Episode(
-              name: playbackEntries[index].name,
-              url: playUrl(playbackEntries[index]),
-            ),
+            for (var index = 0; index < lazyList.items.length; index++)
+              Episode(
+                name: hikerPlainText(lazyList.items[index].title).isNotEmpty
+                    ? hikerPlainText(lazyList.items[index].title)
+                    : '第${index + 1}集',
+                url: lazyList.items.length == 1
+                    ? playUrl(playbackEntries.single)
+                    : 'hiker://episode/$index',
+              ),
           ],
         ),
-    ];
+      ];
+      if (lazyList.items.length > 1) {
+        episodeResolver = (String sourceId) async {
+          final index = int.tryParse(
+            sourceId.substring(sourceId.lastIndexOf('/') + 1),
+          );
+          if (index == null || index < 0 || index >= lazyList.items.length) {
+            return null;
+          }
+          var resolved = resolvedCache[index];
+          if (resolved == null) {
+            resolved = await _resolveLazyPlaybackEntry(
+              lazyList.items[index],
+              expectAudio: false,
+            );
+            if (resolved == null) return null;
+            resolvedCache[index] = resolved;
+          }
+          return <String, dynamic>{
+            'url': resolved.url,
+            'headers': resolved.headers,
+          };
+        };
+      }
+    } else {
+      sources = [
+        for (var index = 0; index < playbackEntries.length; index++)
+          PlaySource(
+            name: hikerPlainText(playbackEntries[index].name).isEmpty
+                ? '线路 ${index + 1}'
+                : hikerPlainText(playbackEntries[index].name),
+            episodes: [
+              Episode(
+                name: playbackEntries.length == 1 && selectedTitle.isNotEmpty
+                    ? selectedTitle
+                    : hikerPlainText(playbackEntries[index].name).isEmpty
+                    ? fallbackTitle
+                    : hikerPlainText(playbackEntries[index].name),
+                url: playUrl(playbackEntries[index]),
+              ),
+            ],
+          ),
+      ];
+    }
     final directPlayUrl = playUrl(playbackEntries.first);
     final detail = VideoDetail(
-      vodId: playbackEntries.first.url,
-      vodName: title,
-      vodPic: pagePic.value,
-      vodContent: _descriptionText(),
+      vodId: hasEpisodeList
+          ? 'hiker_video_${DateTime.now().microsecondsSinceEpoch}'
+          : playbackEntries.first.url,
+      vodName: fallbackTitle,
+      vodPic: _playbackArtwork(),
+      vodContent: hikerPlainText(
+        _descriptionText(),
+        preserveLines: true,
+      ),
       vodYear: '',
       vodActor: '',
       vodDirector: '',
@@ -741,17 +946,23 @@ return __handler(MY_PARAMS);
       typeName: '小程序',
       playSources: sources,
     );
-    await Get.toNamed(
-      AppPages.detail,
-      arguments: {
-        'isPush': true,
-        'directUrl': directPlayUrl,
-        'directTitle': title,
-        'videoDetail': detail,
-        'sourceName': '小程序',
-        'isDirectPushMode': true,
-      },
-    );
+    final arguments = <String, dynamic>{
+      'isPush': true,
+      'directUrl': directPlayUrl,
+      'directTitle': selectedTitle.isEmpty ? fallbackTitle : selectedTitle,
+      'videoDetail': detail,
+      'sourceName': '小程序',
+      'isDirectPushMode': true,
+      'directSourceKind': 'hiker',
+      'directSupportsFavorite': false,
+      'directSupportsHistory': false,
+      'directInitialSourceIndex': 0,
+      'directInitialEpisodeIndex': initialEpisodeIndex,
+    };
+    if (episodeResolver != null) {
+      arguments['directEpisodeResolver'] = episodeResolver;
+    }
+    await Get.toNamed(AppPages.detail, arguments: arguments);
   }
 
   static bool _isLocalFileUrl(String value) =>
@@ -769,32 +980,215 @@ return __handler(MY_PARAMS);
     final playbackEntries = [
       for (final entry in entries)
         HikerPlaybackEntry(
-          name: entry.name,
+          name: hikerPlainText(entry.name),
           url: _normalizePlaybackUrl(entry.url),
           headers: entry.headers,
         ),
     ].where((entry) => entry.url.isNotEmpty).toList(growable: false);
     if (playbackEntries.isEmpty) return;
-    final title = itemTitle.trim().isEmpty
+    final lazyList = entries.length == 1 ? _pendingLazyEpisodeList : null;
+    final hasLazyList = lazyList != null && lazyList.items.isNotEmpty;
+    final initialIndex = hasLazyList
+        ? lazyList.selectedIndex.clamp(0, lazyList.items.length - 1)
+        : 0;
+    final resolvedCache = <int, HikerPlaybackEntry>{
+      if (hasLazyList) initialIndex: playbackEntries.single,
+    };
+    final pageTitle = hikerPlainText(title.value);
+    final playbackTitle =
+        hasLazyList && lazyList.items.length > 1 && pageTitle.isNotEmpty
+        ? pageTitle
+        : hikerPlainText(itemTitle).isNotEmpty
+        ? hikerPlainText(itemTitle)
+        : playbackEntries.first.name.trim().isNotEmpty
         ? playbackEntries.first.name.trim()
-        : itemTitle.trim();
-    await Get.toNamed(
-      AppPages.musicDetail,
-      arguments: {
-        'vodId': 'hiker:${playbackEntries.first.url}',
-        'pwd': '',
-        'directTitle': title.isEmpty ? '小程序音乐' : title,
-        'directPic': pagePic.value,
-        'sourceName': '小程序',
-        'directPlaylist': [
-          for (final entry in playbackEntries)
-            {
-              'title': entry.name,
-              'url': entry.url,
-              'headers': entry.headers,
-            },
-        ],
+        : '小程序音乐';
+    final playlist = hasLazyList
+        ? [
+            for (var index = 0; index < lazyList.items.length; index++)
+              {
+                'title': hikerPlainText(lazyList.items[index].title).isEmpty
+                    ? '第${index + 1}集'
+                    : hikerPlainText(lazyList.items[index].title),
+                'url': resolvedCache[index]?.url ?? lazyList.items[index].url,
+                'sourceId': '$index',
+                'headers':
+                    resolvedCache[index]?.headers ?? const <String, String>{},
+              },
+          ]
+        : [
+            for (final entry in playbackEntries)
+              {
+                'title': entry.name,
+                'url': entry.url,
+                'headers': entry.headers,
+              },
+          ];
+    Future<Map<String, dynamic>?> Function(String)? trackResolver;
+    if (hasLazyList && lazyList.items.length > 1) {
+      trackResolver = (String sourceId) async {
+        final index = int.tryParse(sourceId);
+        if (index == null || index < 0 || index >= lazyList.items.length) {
+          return null;
+        }
+        var resolved = resolvedCache[index];
+        if (resolved == null) {
+          resolved = await _resolveLazyPlaybackEntry(
+            lazyList.items[index],
+            expectAudio: true,
+          );
+          if (resolved == null) return null;
+          resolvedCache[index] = resolved;
+        }
+        return <String, dynamic>{
+          'url': resolved.url,
+          'headers': resolved.headers,
+        };
+      };
+    }
+    final arguments = <String, dynamic>{
+      'vodId': 'hiker_audio_${DateTime.now().microsecondsSinceEpoch}',
+      'pwd': '',
+      'directTitle': playbackTitle,
+      'directPic': _playbackArtwork(),
+      'sourceName': '小程序',
+      'directSourceKind': 'hiker',
+      'directSupportsFavorite': false,
+      'directSupportsHistory': false,
+      'directInitialIndex': initialIndex,
+      'directPlaylist': playlist,
+    };
+    if (trackResolver != null) {
+      arguments['directTrackResolver'] = trackResolver;
+    }
+    await Get.toNamed(AppPages.musicPlayer, arguments: arguments);
+  }
+
+  ({List<HikerItem> items, int selectedIndex})? _lazyEpisodeListContext(
+    HikerItem selected,
+  ) {
+    if (!_splitRuleModifiers(selected.url.trim()).lazy) return null;
+    final selectedIndex = items.indexWhere(
+      (item) =>
+          identical(item, selected) ||
+          (item.url == selected.url && item.title == selected.title),
+    );
+    if (selectedIndex < 0) return null;
+    bool isCandidate(HikerItem item) {
+      return item.colType == selected.colType &&
+          item.title.trim().isNotEmpty &&
+          _splitRuleModifiers(item.url.trim()).lazy;
+    }
+
+    var start = selectedIndex;
+    var end = selectedIndex;
+    while (start > 0 && isCandidate(items[start - 1])) {
+      start--;
+    }
+    while (end + 1 < items.length && isCandidate(items[end + 1])) {
+      end++;
+    }
+    final list = items.sublist(start, end + 1);
+    return (items: list, selectedIndex: selectedIndex - start);
+  }
+
+  Future<HikerPlaybackEntry?> _resolveLazyPlaybackEntry(
+    HikerItem item, {
+    required bool expectAudio,
+  }) async {
+    if (!expectAudio) {
+      // 883 视频播放器切集解析显示短暂提示，音乐模式不显示全局加载弹窗。
+      showHikerToast('动态解析规则中，请稍候');
+    }
+    final parts = _splitRuleModifiers(item.url.trim());
+    final code = parts.ruleCode;
+    if (code == null) {
+      final parsed = HikerPlaybackTarget.parseMediaEntry(item.url);
+      return parsed == null
+          ? null
+          : HikerPlaybackEntry(
+              name: item.title,
+              url: _normalizePlaybackUrl(parsed.url),
+              headers: parsed.headers,
+            );
+    }
+    final codeRule = HikerRule(
+      raw: {
+        ...rule.raw,
+        'displayName': item.title,
+        'detail_find_rule': code,
+        'detail_col_type': rule.detailColType,
+        'preRule': '',
       },
+    );
+    final result = await _runLazyRule(
+      codeRule,
+      baseUrl: parts.baseUrl,
+      itemParams: item.extra.raw,
+    );
+    if (result.error != null) {
+      showHikerToast(result.error!);
+      return null;
+    }
+    final rawTarget = result.rawResult;
+    var target = result.actionUrl?.trim().isNotEmpty == true
+        ? result.actionUrl!.trim()
+        : rawTarget is String
+        ? rawTarget.trim()
+        : '';
+    final webRuleTarget = _parseWebRuleTarget(target);
+    if (webRuleTarget != null) {
+      final resolved = await _resolveWebRuleTarget(
+        webRuleTarget,
+        item.extra.raw,
+        showFeedback: false,
+      );
+      if (resolved == null) {
+        showHikerToast('当前剧集动态解析失败');
+        return null;
+      }
+      target = resolved;
+    }
+    if (target.startsWith('toast://') || target.startsWith('error:')) {
+      final message = target.replaceFirst(RegExp(r'^(?:toast|error)://'), '');
+      showHikerToast(message.isEmpty ? '获取播放地址失败' : message);
+      return null;
+    }
+    final playbackTarget = HikerPlaybackTarget.parse(target);
+    HikerPlaybackEntry? parsed;
+    if (!playbackTarget.isEmpty) {
+      for (final entry in playbackTarget.entries) {
+        final matches = expectAudio
+            ? _looksLikeAudioMedia(entry.url)
+            : _looksLikeDirectMedia(entry.url) &&
+                  !_looksLikeAudioMedia(entry.url);
+        if (matches) {
+          parsed = entry;
+          break;
+        }
+      }
+      parsed ??= playbackTarget.entries.first;
+    } else {
+      parsed = HikerPlaybackTarget.parseMediaEntry(target);
+    }
+    final isAudio =
+        parsed != null &&
+        (parsed.url.isNotEmpty &&
+            (_looksLikeAudioMedia(parsed.url) ||
+                target.toLowerCase().contains('#ismusic=true#')));
+    final isVideo =
+        parsed != null &&
+        parsed.url.isNotEmpty &&
+        !isAudio &&
+        (_looksLikeDirectMedia(target) || _looksLikeDirectMedia(parsed.url));
+    if (parsed == null || (expectAudio ? !isAudio : !isVideo)) {
+      showHikerToast(expectAudio ? '当前剧集没有返回音频地址' : '当前剧集没有返回视频地址');
+      return null;
+    }
+    return HikerPlaybackEntry(
+      name: item.title,
+      url: _normalizePlaybackUrl(parsed.url),
+      headers: parsed.headers,
     );
   }
 
@@ -808,33 +1202,60 @@ return __handler(MY_PARAMS);
         .join('\n');
   }
 
+  String _playbackArtwork() {
+    for (final value in [pagePic.value, _pendingMediaArtwork ?? '']) {
+      final raw = value.trim();
+      if (raw.isEmpty || raw == '*') continue;
+      final spec = HikerImageSpec.parse(
+        raw,
+        fallbackReferer: _pageImageReferer,
+        fallbackUserAgent: _imageUserAgent,
+      );
+      if (spec.url.isNotEmpty) return spec.url;
+    }
+    return '';
+  }
+
   Future<void> _executeLazyRule(
     HikerRule codeRule, {
     required String baseUrl,
     String fallbackPageUrl = '',
     required String itemTitle,
     HikerUrlFlags? flags,
+    Map<String, dynamic> itemParams = const {},
   }) async {
-    final result = await runtime.execute(
-      HikerExecutionContext(
-        rule: codeRule,
-        type: HikerExecutionType.eval,
-        page: pageRule,
-        url: baseUrl,
-        pageNumber: pageNumber.value,
-        keyword: keyword,
-        className: className,
-        classUrl: classUrl,
-        areaName: areaName,
-        areaUrl: areaUrl,
-        yearName: yearName,
-        yearUrl: yearUrl,
-        sortName: sortName,
-        sortUrl: sortUrl,
-        input: baseUrl,
-        callbackKey: sessionKey,
-        scriptOverride: codeRule.detailFindRule,
-      ),
+    final showLoading = flags?.noLoading != true;
+    if (showLoading) {
+      loadingMessage.value = '动态解析规则中，请稍候';
+      loadingOverlayEnabled.value = true;
+      loading.value = true;
+    }
+    try {
+      await _executeLazyRuleCore(
+        codeRule,
+        baseUrl: baseUrl,
+        fallbackPageUrl: fallbackPageUrl,
+        itemTitle: itemTitle,
+        flags: flags,
+        itemParams: itemParams,
+      );
+    } finally {
+      if (showLoading) loading.value = false;
+    }
+  }
+
+  Future<void> _executeLazyRuleCore(
+    HikerRule codeRule, {
+    required String baseUrl,
+    String fallbackPageUrl = '',
+    required String itemTitle,
+    HikerUrlFlags? flags,
+    Map<String, dynamic> itemParams = const {},
+  }) async {
+    final result = await _runLazyRule(
+      codeRule,
+      baseUrl: baseUrl,
+      itemParams: itemParams,
     );
     final fallbackSource = _firstValidHttpUrl([
       fallbackPageUrl,
@@ -867,7 +1288,11 @@ return __handler(MY_PARAMS);
     if (result.refreshRequested) {
       var refreshed = false;
       if (target.isNotEmpty && target != 'hiker://empty') {
-        await openUrl(target, itemTitle: itemTitle);
+        await openUrl(
+          target,
+          itemTitle: itemTitle,
+          itemParams: itemParams,
+        );
         refreshed = target.startsWith('hiker-refresh://');
       }
       if (!refreshed) await refreshPage();
@@ -912,7 +1337,169 @@ return __handler(MY_PARAMS);
       );
       return;
     }
-    await openUrl(target, itemTitle: itemTitle);
+    await openUrl(
+      target,
+      itemTitle: itemTitle,
+      itemParams: itemParams,
+    );
+  }
+
+  Future<HikerExecutionResult> _runLazyRule(
+    HikerRule codeRule, {
+    required String baseUrl,
+    Map<String, dynamic> itemParams = const {},
+  }) {
+    _activeParams = Map<String, dynamic>.unmodifiable(itemParams);
+    final lazyCode = codeRule.detailFindRule.trim();
+    final isJsLazy = HikerLazyRuleScript.isJavaScript(lazyCode);
+    final pageUrl = _lazyRulePageUrl();
+    String? scriptOverride;
+    if (!isJsLazy) {
+      final documentUrl = _lazyRuleDocumentUrl(baseUrl, pageUrl);
+      final parseBase = _lazyRuleParseBase(baseUrl, pageUrl);
+      scriptOverride = HikerLazyRuleScript.selector(
+        selectorRule: lazyCode,
+        documentUrl: documentUrl,
+        parseBase: parseBase,
+        headers: _lazyRuleFetchHeaders(documentUrl),
+      );
+    }
+    return runtime.execute(
+      HikerExecutionContext(
+        rule: codeRule,
+        type: HikerExecutionType.eval,
+        page: pageRule,
+        // 883 LazyRuleParser: input 是点击项的前缀，MY_URL 是宿主当前页。
+        url: pageUrl,
+        pageNumber: pageNumber.value,
+        keyword: keyword,
+        className: className,
+        classUrl: classUrl,
+        areaName: areaName,
+        areaUrl: areaUrl,
+        yearName: yearName,
+        yearUrl: yearUrl,
+        sortName: sortName,
+        sortUrl: sortUrl,
+        params: itemParams,
+        input: baseUrl,
+        callbackKey: sessionKey,
+        scriptOverride: scriptOverride ?? codeRule.detailFindRule,
+      ),
+    );
+  }
+
+  String _lazyRulePageUrl() {
+    return _firstValidHttpUrl([
+          currentUrl,
+          pageRule?.params['url']?.toString() ?? '',
+          rule.url,
+        ]) ??
+        currentUrl.trim();
+  }
+
+  String _lazyRuleDocumentUrl(String baseUrl, String pageUrl) {
+    final base = baseUrl.trim();
+    if (base.startsWith('http://') || base.startsWith('https://')) {
+      return base;
+    }
+    return _firstValidHttpUrl([base]) ?? pageUrl;
+  }
+
+  String _lazyRuleParseBase(String baseUrl, String pageUrl) {
+    final base = baseUrl.trim();
+    if (base.startsWith('http://') || base.startsWith('https://')) {
+      return base;
+    }
+    return _firstValidHttpUrl([base]) ?? pageUrl;
+  }
+
+  Map<String, String> _lazyRuleFetchHeaders(String documentUrl) {
+    final request = HikerUrlCodec.parseRequest(documentUrl);
+    final headers = <String, String>{...request.headers};
+    if (!headers.keys.any((key) => key.toLowerCase() == 'user-agent')) {
+      final userAgent = _playbackUserAgent;
+      if (userAgent != null) headers['User-Agent'] = userAgent;
+    }
+    return headers;
+  }
+
+  ({String url, String code})? _parseWebRuleTarget(String raw) {
+    final value = raw.trim();
+    final lower = value.toLowerCase();
+    final prefix = lower.startsWith('x5rule://')
+        ? value.substring(0, 'x5Rule://'.length)
+        : lower.startsWith('webrule://')
+        ? value.substring(0, 'webRule://'.length)
+        : null;
+    if (prefix == null) return null;
+    final payload = value.substring(prefix.length);
+    final separator = payload.indexOf('@');
+    if (separator <= 0 || separator >= payload.length - 1) return null;
+    final url = payload.substring(0, separator).trim();
+    final code = payload.substring(separator + 1).trim();
+    if (url.isEmpty || code.isEmpty) return null;
+    return (url: url, code: code);
+  }
+
+  Future<String?> _resolveWebRuleTarget(
+    ({String url, String code}) target,
+    Map<String, dynamic> extra, {
+    HikerUrlFlags? flags,
+    bool showFeedback = true,
+  }) async {
+    final itemExtra = HikerItemExtra(extra);
+    final headers = <String, String>{...itemExtra.headers};
+    if (itemExtra.referer.isNotEmpty &&
+        !headers.keys.any((key) => key.toLowerCase() == 'referer')) {
+      headers['Referer'] = itemExtra.referer;
+    }
+    final userAgent = itemExtra.ua.trim().isNotEmpty
+        ? itemExtra.ua.trim()
+        : _playbackUserAgent;
+    final initScript = itemExtra.js;
+    final injectAtDocumentStart = itemExtra.jsLoadingInject;
+    final usePageLoading =
+        loading.value && loadingOverlayEnabled.value && items.isNotEmpty;
+    final showLoading =
+        showFeedback && flags?.noLoading != true && !usePageLoading;
+    if (showLoading) showHikerLoading('动态解析规则中，请稍候');
+    try {
+      var current = target;
+      for (var depth = 0; depth < 4; depth++) {
+        final executor = webRuleExecutor;
+        final result = executor == null
+            ? await HikerWebViewRunner.executeRule(
+                current.url,
+                current.code,
+                headers: headers,
+                userAgent: userAgent,
+                initScript: initScript,
+                injectAtDocumentStart: injectAtDocumentStart,
+              )
+            : await executor(
+                current.url,
+                current.code,
+                headers,
+                userAgent,
+                initScript,
+                injectAtDocumentStart,
+              );
+        final value = result.trim();
+        if (value.isEmpty) return null;
+        final nested = _parseWebRuleTarget(value);
+        if (nested == null) return value;
+        current = nested;
+      }
+      lastActionError.value = '动态解析嵌套层级过深';
+      return null;
+    } catch (error) {
+      lastActionError.value = '动态解析失败';
+      debugPrint('[Hiker] webRule parse failed: $error');
+      return null;
+    } finally {
+      if (showLoading) await hideHikerLoading();
+    }
   }
 
   Future<void> _openWebViewFallback(
@@ -932,7 +1519,11 @@ return __handler(MY_PARAMS);
       return;
     }
     final showLoading = !sourceFlags.noLoading;
-    if (showLoading) {
+    final usePageLoadingOverlay =
+        loadingOverlayEnabled.value && loading.value && items.isNotEmpty;
+    if (showLoading && usePageLoadingOverlay) {
+      loadingMessage.value = '正在网页中嗅探真实播放地址';
+    } else if (showLoading) {
       showHikerLoading('正在网页中嗅探真实播放地址');
     }
     HikerSniffedMedia? sniffed;
@@ -955,7 +1546,7 @@ return __handler(MY_PARAMS);
               sniffTimeout,
             );
     } finally {
-      if (showLoading) hideHikerLoading();
+      if (showLoading && !usePageLoadingOverlay) await hideHikerLoading();
     }
     if (sniffed != null) {
       showHikerToast('已嗅探到真实播放地址');
@@ -985,18 +1576,286 @@ return __handler(MY_PARAMS);
     );
   }
 
-  Future<void> _openPictures(List<String> urls, String title) async {
-    final sources = [
-      for (final url in urls)
-        if (url.isNotEmpty) SourceModel(url: url),
-    ];
+  Future<void> _openGallery(
+    List<String> urls,
+    String title,
+    int initialIndex,
+  ) async {
+    final sources = <SourceModel>[];
+    final seen = <String>{};
+    for (final value in urls) {
+      final spec = HikerImageSpec.parse(
+        value,
+        fallbackReferer: _pageImageReferer,
+        fallbackUserAgent: _imageUserAgent,
+      );
+      if (spec.url.isEmpty || !seen.add(spec.url)) continue;
+      sources.add(
+        SourceModel(
+          url: spec.url,
+          headers: spec.headers.isEmpty ? null : spec.headers,
+        ),
+      );
+    }
     if (sources.isEmpty) return;
+    final index = initialIndex.clamp(0, sources.length - 1).toInt();
+    final launcher = galleryLauncher;
+    if (launcher != null) {
+      await launcher(sources, index);
+      return;
+    }
     await Get.to(
       () => GalleryViewer(
         quality: 90,
         sources: sources,
-        initIndex: 0,
+        initIndex: index,
       ),
+    );
+  }
+
+  Future<void> _openPictureReader(List<String> urls, String title) async {
+    final images = _resolvedPictureImages(urls);
+    if (images.isEmpty) return;
+    final chapterContext = _pendingPictureChapters;
+    final chapterItems = chapterContext == null
+        ? const <HikerItem>[]
+        : List<HikerItem>.of(chapterContext.chapters);
+    final hasChapters = chapterItems.length > 1;
+    final readerTitle = hasChapters && this.title.value.trim().isNotEmpty
+        ? this.title.value.trim()
+        : title;
+    await Get.toNamed(
+      AppPages.mangaReader,
+      arguments: {
+        'vodId': 'hiker_pictures_${DateTime.now().microsecondsSinceEpoch}',
+        'vodName': readerTitle.isEmpty ? '图片阅读' : readerTitle,
+        'episodes': const <Map<String, String>>[],
+        'initialChapter': hasChapters ? chapterContext!.selectedIndex : 0,
+        'sourceName': '小程序',
+        'directImages': images,
+        if (hasChapters) ...{
+          'directChapters': [
+            for (final chapter in chapterItems)
+              {'name': chapter.title, 'url': chapter.url},
+          ],
+          'directChapterLoader': (int index) =>
+              _resolvePictureChapterImages(chapterItems[index]),
+        },
+      },
+    );
+  }
+
+  List<Map<String, dynamic>> _resolvedPictureImages(Iterable<String> urls) {
+    final images = <Map<String, dynamic>>[];
+    final seen = <String>{};
+    for (final value in urls) {
+      final spec = HikerImageSpec.parse(
+        value,
+        fallbackReferer: _pageImageReferer,
+        fallbackUserAgent: _imageUserAgent,
+      );
+      if (spec.url.isEmpty || !seen.add(spec.url)) continue;
+      images.add({'url': spec.url, 'headers': spec.headers});
+    }
+    return images;
+  }
+
+  ({List<HikerItem> chapters, int selectedIndex})? _pictureChapterContext(
+    HikerItem selected,
+  ) {
+    if (selected.colType != 'text_1') return null;
+    final chapters = <HikerItem>[];
+    var selectedIndex = -1;
+    for (final candidate in items) {
+      if (candidate.colType != 'text_1') continue;
+      final parts = _splitRuleModifiers(candidate.url.trim());
+      if (!parts.lazy) continue;
+      if (identical(candidate, selected) ||
+          (candidate.url == selected.url &&
+              candidate.title == selected.title)) {
+        selectedIndex = chapters.length;
+      }
+      chapters.add(candidate);
+    }
+    if (chapters.length < 2 || selectedIndex < 0) return null;
+    return (chapters: chapters, selectedIndex: selectedIndex);
+  }
+
+  Future<List<Map<String, dynamic>>> _resolvePictureChapterImages(
+    HikerItem chapter,
+  ) async {
+    final parts = _splitRuleModifiers(chapter.url.trim());
+    final code = parts.ruleCode;
+    if (code == null) {
+      return _resolvedPictureImages([
+        if (chapter.url.toLowerCase().startsWith('pics://'))
+          ...hikerPictureUrls(chapter.url)
+        else
+          chapter.url,
+      ]);
+    }
+    final codeRule = HikerRule(
+      raw: {
+        ...rule.raw,
+        'displayName': chapter.title,
+        'detail_find_rule': code,
+        'detail_col_type': rule.detailColType,
+        'preRule': '',
+      },
+    );
+    final result = await _runLazyRule(
+      codeRule,
+      baseUrl: parts.baseUrl,
+      itemParams: chapter.extra.raw,
+    );
+    if (result.error != null) throw StateError(result.error!);
+    final rawTarget = result.rawResult;
+    final target = result.actionUrl?.trim().isNotEmpty == true
+        ? result.actionUrl!.trim()
+        : rawTarget is String
+        ? rawTarget.trim()
+        : '';
+    if (target.startsWith('toast://') || target.startsWith('error:')) {
+      final message = target.replaceFirst(RegExp(r'^(?:toast|error)://'), '');
+      throw StateError(message.isEmpty ? '当前章节解析失败' : message);
+    }
+    if (target.toLowerCase().startsWith('pics://')) {
+      return _resolvedPictureImages(hikerPictureUrls(target));
+    }
+    final imageUrl = HikerImageSpec.parse(
+      target,
+      fallbackReferer: _pageImageReferer,
+    ).url;
+    if (_looksLikeDirectImage(imageUrl)) {
+      return _resolvedPictureImages([target]);
+    }
+    throw StateError('当前章节没有返回图片组');
+  }
+
+  String get _pageImageReferer {
+    for (final value in [currentUrl, rule.url]) {
+      final uri = Uri.tryParse(value.trim());
+      if (uri != null &&
+          (uri.scheme == 'http' || uri.scheme == 'https') &&
+          uri.hasAuthority) {
+        return value.trim();
+      }
+    }
+    return '';
+  }
+
+  String get _imageUserAgent {
+    // 883 GlideUtil 使用解析后的全局图片 UA；规则里的 mobile/pc 只是语义标记。
+    return HikerScriptBuilder.mobileUa;
+  }
+
+  ({List<String> images, int initialIndex}) _currentPictureSelection(
+    HikerItem selected, {
+    String fallback = '',
+  }) {
+    final fallbackSpec = HikerImageSpec.parse(
+      fallback,
+      fallbackReferer: _pageImageReferer,
+      fallbackUserAgent: _imageUserAgent,
+    );
+    String normalizedUrl(String value) {
+      return HikerImageSpec.parse(
+        value,
+        fallbackReferer: _pageImageReferer,
+        fallbackUserAgent: _imageUserAgent,
+      ).url;
+    }
+
+    String pictureValue(HikerItem item) {
+      final rawTarget = item.url.trim();
+      final rawPicture = item.pic.trim();
+      final picture = normalizedUrl(rawPicture);
+      final hasPicture =
+          _looksLikeDirectImage(rawPicture) || _looksLikeDirectImage(picture);
+      if (rawTarget.toLowerCase().startsWith('pics://')) {
+        final entries = hikerPictureUrls(rawTarget);
+        if (entries.isEmpty) return hasPicture ? rawPicture : '';
+        final target = normalizedUrl(entries.first);
+        if (!_looksLikeDirectImage(entries.first) &&
+            !_looksLikeDirectImage(target)) {
+          return hasPicture ? rawPicture : '';
+        }
+        // `pics://` 是动作协议，不是图片地址。优先保留 pic 上的请求头；
+        // 只有两者指向同一张图片时才复用 pic，避免误取另一张图。
+        return hasPicture && picture == target ? rawPicture : entries.first;
+      }
+      if (_looksLikeDirectImage(rawTarget) ||
+          _looksLikeDirectImage(normalizedUrl(rawTarget))) {
+        return rawTarget;
+      }
+      return hasPicture ? rawPicture : '';
+    }
+
+    bool isPicture(HikerItem item) {
+      return pictureValue(item).isNotEmpty;
+    }
+
+    final selectedValue = pictureValue(selected);
+    final selectedUrl = normalizedUrl(selectedValue);
+    if (selectedValue.isEmpty ||
+        selectedUrl.isEmpty ||
+        selectedUrl != fallbackSpec.url ||
+        (!_looksLikeDirectImage(selectedValue) &&
+            !_looksLikeDirectImage(selectedUrl))) {
+      return (
+        images:
+            _looksLikeDirectImage(fallback) ||
+                _looksLikeDirectImage(fallbackSpec.url)
+            ? [fallback]
+            : const [],
+        initialIndex: 0,
+      );
+    }
+    final selectedType = selected.colType;
+    final selectedIndex = items.indexWhere((item) => identical(item, selected));
+    if (selectedType.isEmpty || selectedIndex < 0) {
+      return (images: [fallback], initialIndex: 0);
+    }
+
+    // 883 ArticleListFragment 只聚合相邻同类型图片：向前最多 8 张，
+    // 向后最多 15 张，遇到类型或资源边界立即停止。
+    var start = selectedIndex;
+    var end = selectedIndex;
+    for (var count = 0; start > 0 && count < 8; count++) {
+      final candidate = items[start - 1];
+      if (candidate.colType != selectedType || !isPicture(candidate)) break;
+      start--;
+    }
+    for (var count = 0; end + 1 < items.length && count < 15; count++) {
+      final candidate = items[end + 1];
+      if (candidate.colType != selectedType || !isPicture(candidate)) break;
+      end++;
+    }
+
+    final values = <String>[];
+    final seen = <String>{};
+    var initialIndex = 0;
+    void add(String value) {
+      final spec = HikerImageSpec.parse(
+        value,
+        fallbackReferer: _pageImageReferer,
+        fallbackUserAgent: _imageUserAgent,
+      );
+      if (spec.url.isNotEmpty &&
+          (_looksLikeDirectImage(value) || _looksLikeDirectImage(spec.url))) {
+        if (seen.add(spec.url)) {
+          if (spec.url == selectedUrl) initialIndex = values.length;
+          values.add(value);
+        }
+      }
+    }
+
+    for (var index = start; index <= end; index++) {
+      add(pictureValue(items[index]));
+    }
+    return (
+      images: values.isEmpty ? [fallback] : values,
+      initialIndex: initialIndex,
     );
   }
 
@@ -1023,7 +1882,7 @@ return __handler(MY_PARAMS);
       showHikerToast('下载失败：$error');
     } finally {
       client.close(force: true);
-      hideHikerLoading();
+      await hideHikerLoading();
     }
   }
 
@@ -1330,9 +2189,10 @@ return __handler(MY_PARAMS);
     for (var index = 0; index < values.length; index++) {
       final value = values[index];
       if (value is! Map) continue;
-      final url = value['url']?.toString().trim() ?? '';
-      if (url.isEmpty) continue;
-      final headers = value['headers'] is Map
+      final rawUrl = value['url']?.toString().trim() ?? '';
+      final parsed = HikerPlaybackTarget.parseMediaEntry(rawUrl);
+      if (parsed == null || parsed.url.isEmpty) continue;
+      final explicitHeaders = value['headers'] is Map
           ? {
               for (final entry in (value['headers'] as Map).entries)
                 if (entry.value != null)
@@ -1344,8 +2204,8 @@ return __handler(MY_PARAMS);
           name: value['title']?.toString().trim().isNotEmpty == true
               ? value['title'].toString().trim()
               : '线路 ${index + 1}',
-          url: url,
-          headers: headers,
+          url: parsed.url,
+          headers: {...parsed.headers, ...explicitHeaders},
         ),
       );
     }
@@ -1624,6 +2484,7 @@ return __handler(MY_PARAMS);
     required HikerPageRule? page,
     bool append = false,
     HikerUrlFlags? flags,
+    Map<String, dynamic> params = const {},
   }) {
     return _executeWithRule(
       rule,
@@ -1632,6 +2493,7 @@ return __handler(MY_PARAMS);
       page: page,
       append: append,
       flagsOverride: flags,
+      params: params,
     );
   }
 
@@ -1643,14 +2505,17 @@ return __handler(MY_PARAMS);
     String input = '',
     bool append = false,
     HikerUrlFlags? flagsOverride,
+    Map<String, dynamic> params = const {},
   }) async {
     final generation = ++runGeneration;
     final flags = flagsOverride ?? HikerUrlFlags.parse(url);
     if (!append) _pendingPageFlags = flags;
+    if (!append) _activeParams = Map<String, dynamic>.unmodifiable(params);
     loadingOverlayEnabled.value = !flags.noLoading;
     _activeRule = executionRule;
     _activeType = type;
     loading.value = true;
+    loadingMessage.value = '加载中...';
     error.value = '';
     try {
       if (_shouldRunPreRule(executionRule, type, page)) {
@@ -1660,6 +2525,7 @@ return __handler(MY_PARAMS);
             type: HikerExecutionType.preHome,
             url: url,
             page: null,
+            params: params,
           ),
         );
         if (generation != runGeneration) return;
@@ -1677,6 +2543,7 @@ return __handler(MY_PARAMS);
           url: url,
           page: page,
           input: input,
+          params: params,
         ),
       );
       if (generation != runGeneration) return;
@@ -1689,6 +2556,7 @@ return __handler(MY_PARAMS);
             url: url,
             page: page,
             input: input,
+            params: params,
             includePreRule: true,
           ),
         );
@@ -1727,6 +2595,7 @@ return __handler(MY_PARAMS);
     required HikerPageRule? page,
     String input = '',
     bool includePreRule = false,
+    Map<String, dynamic> params = const {},
   }) {
     return HikerExecutionContext(
       rule: executionRule,
@@ -1743,7 +2612,7 @@ return __handler(MY_PARAMS);
       yearUrl: yearUrl,
       sortName: sortName,
       sortUrl: sortUrl,
-      params: page?.params ?? const {},
+      params: params,
       input: input,
       callbackKey: sessionKey,
       includePreRule: includePreRule,
@@ -1916,11 +2785,6 @@ return __handler(MY_PARAMS);
         .split('&')
         .map((entry) => entry.trim())
         .firstWhere((entry) => entry.isNotEmpty, orElse: () => '');
-  }
-
-  static bool _isPictureItem(HikerItem item) {
-    final type = item.colType;
-    return type.startsWith('pic_') || type.startsWith('card_pic_');
   }
 
   static bool _isSearchEntry(HikerItem item) {
@@ -2189,7 +3053,21 @@ return __handler(MY_PARAMS);
   }
 
   static bool _looksLikeDirectImage(String value) {
-    return const {
+    final raw = value.trim();
+    if (raw.isEmpty ||
+        raw.startsWith('x5Play://') ||
+        raw.contains('@rule=') ||
+        raw.contains('@lazyRule=') ||
+        raw.contains('isVideo=true')) {
+      return false;
+    }
+    final uri = Uri.tryParse(raw);
+    final searchable = uri != null && uri.hasScheme
+        ? '${uri.path}${uri.hasQuery ? '?${uri.query}' : ''}'
+              '${uri.hasFragment ? '#${uri.fragment}' : ''}'
+        : raw;
+    final lower = searchable.toLowerCase();
+    const extensions = {
       '.jpg',
       '.jpeg',
       '.png',
@@ -2197,7 +3075,8 @@ return __handler(MY_PARAMS);
       '.gif',
       '.bmp',
       '.avif',
-    }.contains(_extension(value));
+    };
+    return extensions.any(lower.contains);
   }
 
   static String _extension(String value) {
@@ -2305,6 +3184,7 @@ return __handler(MY_PARAMS);
       'x5play',
       'x5',
       'x5rule',
+      'webrule',
       'hiker',
       'webview',
       'x5webview',

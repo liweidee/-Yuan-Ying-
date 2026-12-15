@@ -286,9 +286,9 @@ class _CardPictureItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final blur = int.tryParse(item.desc.trim())?.clamp(0, 25) ?? 15;
     final center = type == 'card_pic_3_center';
     if (type == 'card_pic_3' || type == 'card_pic_3_center') {
+      final titleMinHeight = MediaQuery.textScalerOf(context).scale(40);
       final image = ClipRRect(
         borderRadius: BorderRadius.circular(10),
         child: AspectRatio(
@@ -296,16 +296,7 @@ class _CardPictureItem extends StatelessWidget {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              if (blur > 0)
-                ImageFiltered(
-                  imageFilter: ui.ImageFilter.blur(
-                    sigmaX: blur.toDouble(),
-                    sigmaY: blur.toDouble(),
-                  ),
-                  child: _HikerImage(url: item.pic),
-                )
-              else
-                _HikerImage(url: item.pic),
+              _HikerImage(url: item.pic),
             ],
           ),
         ),
@@ -322,16 +313,24 @@ class _CardPictureItem extends StatelessWidget {
             if (item.title.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 3),
-                child: HikerStyledText(
-                  item.title,
-                  maxLines: 2,
-                  textAlign: center ? TextAlign.center : TextAlign.start,
+                child: ConstrainedBox(
+                  key: const ValueKey('hiker-card-pic-3-title'),
+                  constraints: BoxConstraints(minHeight: titleMinHeight),
+                  child: Align(
+                    alignment: center ? Alignment.topCenter : Alignment.topLeft,
+                    child: HikerStyledText(
+                      item.title,
+                      maxLines: 2,
+                      textAlign: center ? TextAlign.center : TextAlign.start,
+                    ),
+                  ),
                 ),
               ),
           ],
         ),
       );
     }
+    final blur = int.tryParse(item.desc.trim())?.clamp(0, 25) ?? 15;
     final card = ClipRRect(
       borderRadius: BorderRadius.circular(15),
       child: Stack(

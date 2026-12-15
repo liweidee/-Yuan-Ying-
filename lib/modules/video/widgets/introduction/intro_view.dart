@@ -263,6 +263,7 @@ class IntroView extends StatelessWidget {
                   // ===== 收藏按钮 =====
                   Obx(() {
                     final isFav = introController.isFavorite.value;
+                    final supported = introController.supportsFavorite;
                     return GestureDetector(
                       onTap: () => introController.toggleFavorite(),
                       child: Container(
@@ -288,16 +289,24 @@ class IntroView extends StatelessWidget {
                             Icon(
                               isFav ? Icons.star : Icons.star_border,
                               size: 14,
-                              color: isFav
+                              color: !supported
+                                  ? colorScheme.outline
+                                  : isFav
                                   ? colorScheme.primary
                                   : colorScheme.outline,
                             ),
                             const SizedBox(width: 3),
                             Text(
-                              isFav ? '已收藏' : '收藏',
+                              !supported
+                                  ? '暂不支持'
+                                  : isFav
+                                  ? '已收藏'
+                                  : '收藏',
                               style: TextStyle(
                                 fontSize: 11,
-                                color: isFav
+                                color: !supported
+                                    ? colorScheme.outline
+                                    : isFav
                                     ? colorScheme.primary
                                     : colorScheme.outline,
                                 fontWeight: FontWeight.w500,

@@ -92,6 +92,7 @@ class _MovieItem extends StatelessWidget {
                     descFontSize: 14,
                     descMaxLines: 3,
                     descGap: 15,
+                    titleMinHeight: 40,
                   ),
                 ),
               ],
@@ -238,20 +239,20 @@ class _MovieBlurCard extends StatelessWidget {
         : 85.0;
     final gradientColors = dark
         ? const [
-            Color(0xFF000000),
-            Color(0xFF000000),
-            Color(0xFF000000),
+            Color(0x00000000),
+            Color(0x00000000),
+            Color(0x00000000),
             Color(0x801B1B1B),
-            Color(0xFF1B1B1B),
-            Color(0xFF1B1B1B),
+            Color(0x801B1B1B),
+            Color(0x991B1B1B),
           ]
         : const [
-            Color(0xFFFFFFFF),
-            Color(0xFFFFFFFF),
-            Color(0xFFFFFFFF),
+            Color(0x00FFFFFF),
+            Color(0x00FFFFFF),
+            Color(0x00FFFFFF),
             Color(0x80FFFFFF),
-            Color(0xFFFFFFFF),
-            Color(0xFFFFFFFF),
+            Color(0x80FFFFFF),
+            Color(0x99FFFFFF),
           ];
     return Stack(
       key: const ValueKey('hiker-movie-blur-card'),
@@ -271,7 +272,6 @@ class _MovieBlurCard extends StatelessWidget {
                 url: item.pic,
                 fallbackReferer: imageReferer,
                 showErrorIcon: false,
-                cacheWidth: 320,
               ),
             ),
           ),
@@ -364,6 +364,7 @@ class _MovieText extends StatelessWidget {
     required this.descFontSize,
     this.descMaxLines = 1,
     this.descGap = 0,
+    this.titleMinHeight = 0,
   });
 
   final HikerItem item;
@@ -371,6 +372,7 @@ class _MovieText extends StatelessWidget {
   final double descFontSize;
   final int descMaxLines;
   final double descGap;
+  final double titleMinHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -378,12 +380,15 @@ class _MovieText extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        HikerStyledText(
-          item.title,
-          maxLines: 2,
-          style: TextStyle(
-            fontSize: titleFontSize,
-            fontWeight: FontWeight.w500,
+        ConstrainedBox(
+          constraints: BoxConstraints(minHeight: titleMinHeight),
+          child: HikerStyledText(
+            item.title,
+            maxLines: 2,
+            style: TextStyle(
+              fontSize: titleFontSize,
+              fontWeight: FontWeight.w500,
+            ),
           ),
         ),
         if (item.desc.isNotEmpty && item.desc != '*' && item.desc != 'null')

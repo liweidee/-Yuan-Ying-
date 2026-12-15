@@ -100,6 +100,7 @@ void main() {
       await service.handle('fetch', ['hiker://files/data/network.txt']),
       '本地内容',
     );
+    expect(await service.handle('fetch', ['hiker://bookmark']), '{}');
 
     final posted = await service.handle('post', [
       '$origin/post',

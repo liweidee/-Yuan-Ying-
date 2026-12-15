@@ -11,15 +11,15 @@ void showHikerToast(String message) {
 
 void showHikerLoading([String message = '加载中...']) {
   try {
-    SmartDialog.showLoading(msg: message);
+    SmartDialog.showLoading(msg: message).catchError((_) => null);
   } catch (_) {
     // Loading feedback is optional when no UI overlay is available.
   }
 }
 
-void hideHikerLoading() {
+Future<void> hideHikerLoading() async {
   try {
-    SmartDialog.dismiss(status: SmartStatus.loading);
+    await SmartDialog.dismiss(status: SmartStatus.loading);
   } catch (_) {
     // There is nothing to dismiss for a headless execution.
   }

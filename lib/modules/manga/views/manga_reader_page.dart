@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:yuanying/common/widgets/image_viewer/header_network_image.dart';
 import 'package:get/get.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
@@ -20,6 +21,9 @@ import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
         hideSystemBar,
         showSystemBar;
 
+typedef MangaDirectChapterLoader =
+    Future<List<Map<String, dynamic>>> Function(int index);
+
 class MangaReaderPage extends StatefulWidget {
   const MangaReaderPage({super.key});
   @override
@@ -36,9 +40,14 @@ class _MangaReaderPageState extends State<MangaReaderPage>
   late String _pwd;
   late Map<String, dynamic>? _site;
   late String _sourceName;
-  late ISpiderService _apiService;
+  ISpiderService? _apiService;
 
   List<String> _imageUrls = [];
+  Map<String, Map<String, String>> _imageHeaders = const {};
+  bool _directMode = false;
+  List<Map<String, dynamic>> _directImages = const [];
+  MangaDirectChapterLoader? _directChapterLoader;
+  int _directLoadGeneration = 0;
   int _currentPage = 0;
   int _totalPages = 0;
   bool _loading = true;
@@ -71,8 +80,37 @@ class _MangaReaderPageState extends State<MangaReaderPage>
     _pwd = args?['pwd']?.toString() ?? 'tinydust';
     _site = args?['site'] as Map<String, dynamic>?;
     _sourceName = args?['sourceName']?.toString() ?? '';
+    final directImagesData = args?['directImages'] as List?;
+    _directMode = directImagesData != null && directImagesData.isNotEmpty;
+    _directImages = _directMode
+        ? directImagesData!
+              .whereType<Map>()
+              .map(
+                (entry) => entry.map(
+                  (key, value) => MapEntry(key.toString(), value),
+                ),
+              )
+              .toList(growable: false)
+        : const [];
+    final directChaptersData = args?['directChapters'] as List?;
+    final chapterLoader = args?['directChapterLoader'];
+    _directChapterLoader = chapterLoader is MangaDirectChapterLoader
+        ? chapterLoader
+        : null;
     final episodesData = args?['episodes'] as List?;
-    if (episodesData != null) {
+    if (_directMode) {
+      _episodes = directChaptersData == null || directChaptersData.isEmpty
+          ? [Episode(name: '图片', url: '')]
+          : [
+              for (final entry in directChaptersData)
+                Episode(
+                  name: entry is Map
+                      ? entry['name']?.toString() ?? ''
+                      : entry.toString(),
+                  url: '',
+                ),
+            ];
+    } else if (episodesData != null) {
       _episodes = episodesData
           .map(
             (e) => Episode(
@@ -84,13 +122,17 @@ class _MangaReaderPageState extends State<MangaReaderPage>
     } else {
       _episodes = [];
     }
-    _apiService = _site != null
+    _apiService = _directMode
+        ? null
+        : _site != null
         ? Get.find<SourceManager>().createIndependentService(_site!)
         : Get.find<SourceManager>().currentApiService;
     MangaReaderSettings.load();
     _scale = MangaReaderSettings.zoomLevel;
     _currentChapterIdx = _initialChapter.clamp(0, _episodes.length - 1);
-    if (_episodes.isEmpty) {
+    if (_directMode) {
+      _loadDirectImages();
+    } else if (_episodes.isEmpty) {
       _error = '没有章节';
       _loading = false;
     } else {
@@ -135,6 +177,10 @@ class _MangaReaderPageState extends State<MangaReaderPage>
   }
 
   Future<void> _loadChapter(int idx) async {
+    if (_directMode) {
+      await _loadDirectChapter(idx);
+      return;
+    }
     if (idx < 0 || idx >= _episodes.length) return;
     _currentChapterIdx = idx;
     setState(() {
@@ -152,7 +198,7 @@ class _MangaReaderPageState extends State<MangaReaderPage>
       if (cached.isNotEmpty) {
         urls = jsonDecode(cached).cast<String>();
       } else {
-        final playUrl = await _apiService.getPlayUrl(
+        final playUrl = await _apiService!.getPlayUrl(
           playParams: _episodes[idx].url,
           flag: _sourceName,
           pwd: _pwd,
@@ -235,6 +281,60 @@ class _MangaReaderPageState extends State<MangaReaderPage>
         });
       }
     }
+  }
+
+  Future<void> _loadDirectChapter(int idx) async {
+    if (idx < 0 || idx >= _episodes.length) return;
+    final loader = _directChapterLoader;
+    if (loader == null) {
+      _loadDirectImages();
+      return;
+    }
+    final generation = ++_directLoadGeneration;
+    setState(() {
+      _currentChapterIdx = idx;
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final images = await loader(idx);
+      if (!mounted || generation != _directLoadGeneration) return;
+      _directImages = images;
+      _loadDirectImages();
+    } catch (error) {
+      if (!mounted || generation != _directLoadGeneration) return;
+      setState(() {
+        _loading = false;
+        _error = '加载章节失败: $error';
+      });
+    }
+  }
+
+  void _loadDirectImages() {
+    final data = buildMangaDirectImageData(_directImages);
+    final headers = data.headers;
+    final urls = data.urls;
+    if (!mounted) return;
+    setState(() {
+      _imageUrls = urls;
+      _imageHeaders = headers;
+      _totalPages = urls.length;
+      _currentPage = 0;
+      _loading = false;
+      _error = urls.isEmpty ? '未解析到图片' : null;
+    });
+    if (urls.isEmpty) return;
+    _pageController?.dispose();
+    _pageController = PageController(initialPage: 0);
+    if (_readMode == MangaReadMode.strip) _resetStripScroll();
+  }
+
+  ImageProvider _networkImage(String url) {
+    final headers = _imageHeaders[url];
+    if (headers == null || headers.isEmpty) {
+      return NetworkImage(url);
+    }
+    return HeaderNetworkImage(url, headers: headers);
   }
 
   void _saveProgress() {
@@ -322,6 +422,10 @@ class _MangaReaderPageState extends State<MangaReaderPage>
   }
 
   void _openToc() async {
+    if (_directMode &&
+        (_directChapterLoader == null || _episodes.length <= 1)) {
+      return;
+    }
     final titles = _episodes.map((e) => e.name).toList();
     final picked = await showChapterSheet(
       context,
@@ -915,12 +1019,15 @@ class _MangaReaderPageState extends State<MangaReaderPage>
                           onTap: _prevChapter,
                           color: appBarTextColor,
                         ),
-                        _buildActionBtn(
-                          icon: Icons.list_alt,
-                          label: '目录',
-                          onTap: _openToc,
-                          color: appBarTextColor,
-                        ),
+                        if (!_directMode ||
+                            (_directChapterLoader != null &&
+                                _episodes.length > 1))
+                          _buildActionBtn(
+                            icon: Icons.list_alt,
+                            label: '目录',
+                            onTap: _openToc,
+                            color: appBarTextColor,
+                          ),
                         _buildActionBtn(
                           icon: MangaReaderSettings.autoScroll
                               ? Icons.pause_circle_outline
@@ -1076,8 +1183,8 @@ class _MangaReaderPageState extends State<MangaReaderPage>
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: _imageUrls.map((url) {
-              return Image.network(
-                url,
+              return Image(
+                image: _networkImage(url),
                 width: screenSize.width,
                 fit: BoxFit.fitWidth,
                 loadingBuilder: (context, child, loadingProgress) {
@@ -1130,8 +1237,8 @@ class _MangaReaderPageState extends State<MangaReaderPage>
           child: Transform.scale(
             scale: _scale,
             alignment: Alignment.center,
-            child: Image.network(
-              url,
+            child: Image(
+              image: _networkImage(url),
               fit: BoxFit.contain,
               loadingBuilder: (context, child, loadingProgress) {
                 if (loadingProgress == null) return child;
@@ -1221,4 +1328,25 @@ class _MangaReaderPageState extends State<MangaReaderPage>
       ),
     );
   }
+}
+
+@visibleForTesting
+({List<String> urls, Map<String, Map<String, String>> headers})
+buildMangaDirectImageData(List<Map<String, dynamic>> images) {
+  final urls = <String>[];
+  final headers = <String, Map<String, String>>{};
+  for (final entry in images) {
+    final url = entry['url']?.toString().trim() ?? '';
+    if (url.isEmpty || headers.containsKey(url)) continue;
+    final rawHeaders = entry['headers'];
+    headers[url] = rawHeaders is Map
+        ? {
+            for (final header in rawHeaders.entries)
+              if (header.value != null)
+                header.key.toString(): header.value.toString(),
+          }
+        : const {};
+    urls.add(url);
+  }
+  return (urls: urls, headers: headers);
 }

@@ -36,12 +36,6 @@ String _hikerImageReferer(HikerItem item) {
       explicitUri.hasAuthority) {
     return explicit;
   }
-  final targetUri = Uri.tryParse(item.url.trim());
-  if (targetUri != null &&
-      (targetUri.scheme == 'http' || targetUri.scheme == 'https') &&
-      targetUri.hasAuthority) {
-    return item.url.trim();
-  }
   return '';
 }
 
@@ -131,6 +125,27 @@ class _TapSurface extends StatelessWidget {
   }
 }
 
+class HikerImageContext extends InheritedWidget {
+  const HikerImageContext({
+    super.key,
+    required this.pageUrl,
+    required this.userAgent,
+    required super.child,
+  });
+
+  final String pageUrl;
+  final String userAgent;
+
+  static HikerImageContext? maybeOf(BuildContext context) {
+    return context.dependOnInheritedWidgetOfExactType<HikerImageContext>();
+  }
+
+  @override
+  bool updateShouldNotify(HikerImageContext oldWidget) {
+    return pageUrl != oldWidget.pageUrl || userAgent != oldWidget.userAgent;
+  }
+}
+
 class _HikerImage extends StatelessWidget {
   const _HikerImage({
     required this.url,
@@ -138,9 +153,9 @@ class _HikerImage extends StatelessWidget {
     this.height,
     this.aspectRatio,
     this.fit = BoxFit.cover,
+    this.alignment = Alignment.center,
     this.showErrorIcon = true,
     this.fallbackReferer = '',
-    this.cacheWidth,
   });
 
   final String url;
@@ -148,9 +163,9 @@ class _HikerImage extends StatelessWidget {
   final double? height;
   final double? aspectRatio;
   final BoxFit fit;
+  final AlignmentGeometry alignment;
   final bool showErrorIcon;
   final String fallbackReferer;
-  final int? cacheWidth;
 
   @override
   Widget build(BuildContext context) {
@@ -176,9 +191,13 @@ class _HikerImage extends StatelessWidget {
             : null,
       );
     } else {
+      final imageContext = HikerImageContext.maybeOf(context);
       final spec = HikerImageSpec.parse(
         url,
-        fallbackReferer: fallbackReferer,
+        fallbackReferer: fallbackReferer.trim().isEmpty
+            ? imageContext?.pageUrl ?? ''
+            : fallbackReferer,
+        fallbackUserAgent: imageContext?.userAgent ?? '',
       );
       if (spec.url.startsWith('data:')) {
         final comma = spec.url.indexOf(',');
@@ -197,6 +216,7 @@ class _HikerImage extends StatelessWidget {
               width: width,
               height: height,
               fit: fit,
+              alignment: alignment,
               errorBuilder: (_, _, _) => _imageError(context),
             );
           } on FormatException {
@@ -209,17 +229,21 @@ class _HikerImage extends StatelessWidget {
         final resolved = spec.url.startsWith('//')
             ? 'https:${spec.url}'
             : spec.url;
-        image = Image.network(
-          resolved,
+        final provider = HeaderNetworkImage(resolved, headers: spec.headers);
+        image = Image(
+          image: provider,
           width: width,
           height: height,
-          headers: spec.headers.isEmpty ? null : spec.headers,
           fit: fit,
-          cacheWidth: cacheWidth,
+          alignment: alignment,
           loadingBuilder: (context, child, progress) {
             return progress == null ? child : _imagePlaceholder(context);
           },
-          errorBuilder: (_, _, _) => _imageError(context),
+          errorBuilder: (_, error, _) {
+            final host = Uri.tryParse(resolved)?.host ?? 'invalid';
+            debugPrint('[Hiker][image] $host 加载失败: $error');
+            return _imageError(context);
+          },
         );
       }
     }

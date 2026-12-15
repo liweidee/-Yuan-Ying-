@@ -60,6 +60,7 @@ class _HikerGridItem extends StatelessWidget {
     required this.revision,
     required this.forceSyncRevision,
     this.immersiveTheme = false,
+    this.pageViewportHeight,
     this.dense = false,
   });
 
@@ -77,6 +78,7 @@ class _HikerGridItem extends StatelessWidget {
   onWebUrlInterceptor;
   final int pageHorizontalInset;
   final bool immersiveTheme;
+  final double? pageViewportHeight;
   final int revision;
   final int forceSyncRevision;
   final bool dense;
@@ -162,6 +164,7 @@ class _HikerGridItem extends StatelessWidget {
           onPlayback: onWebPlayback,
           onRule: onWebRule,
           onUrlInterceptor: onWebUrlInterceptor,
+          pageViewportHeight: pageViewportHeight,
         ),
       );
     }

@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'dart:async';
 
 import 'package:yuanying/modules/video/controllers/intro_controller.dart';
+import 'package:yuanying/modules/video/models/direct_video_resolver.dart';
 import 'package:yuanying/modules/video/widgets/episode_panel_dialog.dart';
 import 'package:yuanying/modules/video/widgets/parser_menu.dart';
 import 'package:yuanying/plugin/pl_player/controller.dart';
@@ -165,6 +166,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
   /// Web 源推送的播放地址解析器（pageUrl → 真实直链）
   /// 仅 Web Tab 的 openVod 会注入；其它入口为 null
   Future<String?> Function(String url)? _webResolver;
+  DirectVideoEpisodeResolver? _directEpisodeResolver;
 
   /// 判断 URL 是否已是可直接播放的媒体地址
   bool _isDirectMediaUrl(String url) {
@@ -1141,6 +1143,14 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     } else {
       _initHeaders = null;
     }
+    final directResolver = args['directEpisodeResolver'];
+    _directEpisodeResolver = directResolver is DirectVideoEpisodeResolver
+        ? directResolver
+        : null;
+    introController.setPlaybackCapabilities(
+      supportsFavorite: args['directSupportsFavorite'] != false,
+      supportsHistory: args['directSupportsHistory'] != false,
+    );
 
     // 只处理直链/解析模式
     if (args['directUrl'] == null || args['directUrl'].toString().isEmpty) {
@@ -1242,7 +1252,27 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     // - 匹配失败 / playSources 为空 / 单集场景 保持原行为（从第 0 集开始）
     // - 不抛异常、不阻塞播放
     // ============================================================
-    _locateCurrentEpisodeInPushMode(detail, url, title);
+    final initialSourceIndex = args['directInitialSourceIndex'];
+    final initialEpisodeIndex = args['directInitialEpisodeIndex'];
+    var hasExplicitEpisode = false;
+    if (initialSourceIndex is int &&
+        initialSourceIndex >= 0 &&
+        initialSourceIndex < detail.playSources.length) {
+      final episodes = detail.playSources[initialSourceIndex].episodes;
+      final index = initialEpisodeIndex is int ? initialEpisodeIndex : 0;
+      if (index >= 0 && index < episodes.length) {
+        _currentSourceIndex = initialSourceIndex;
+        _currentEpisodeIndex = index;
+        _currentEpisode = episodes[index];
+        introController
+          ..switchPlaySource(initialSourceIndex)
+          ..switchEpisode(index);
+        hasExplicitEpisode = true;
+      }
+    }
+    if (!hasExplicitEpisode) {
+      _locateCurrentEpisodeInPushMode(detail, url, title);
+    }
 
     final resumeSeconds = args['resumePositionSeconds'];
     _playDirect(
@@ -2086,6 +2116,34 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     } catch (_) {}
   }
 
+  Future<({String url, Map<String, String> headers})?> _resolveDirectPushMedia(
+    Episode episode,
+  ) async {
+    final headers = <String, String>{...?_initHeaders};
+    var url = episode.url;
+    final resolver = _directEpisodeResolver;
+    if (resolver != null) {
+      final resolved = await resolver(episode.url);
+      if (resolved == null) return null;
+      final resolvedUrl = resolved['url']?.toString().trim() ?? '';
+      if (resolvedUrl.isEmpty) return null;
+      url = resolvedUrl;
+      final rawHeaders = resolved['headers'];
+      if (rawHeaders is Map) {
+        for (final entry in rawHeaders.entries) {
+          if (entry.value != null) {
+            headers[entry.key.toString()] = entry.value.toString();
+          }
+        }
+      }
+    } else if (!_isDirectMediaUrl(url) && _webResolver != null) {
+      final resolved = await _webResolver!(url);
+      if (resolved == null || resolved.isEmpty) return null;
+      url = resolved;
+    }
+    return (url: url, headers: headers);
+  }
+
   /// 播放核心逻辑
   Future<void> _playEpisode(
     Episode episode, {
@@ -2137,29 +2195,23 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     // }
 
     if (_isDirectPushMode) {
-      var playUrl = episode.url;
-      // Web 源懒解析：url 非直链且有 resolver → 页面内实时解析
-      if (!_isDirectMediaUrl(playUrl) && _webResolver != null) {
-        try {
-          final resolved = await _webResolver!(playUrl);
-          if (resolved != null && resolved.isNotEmpty) {
-            playUrl = resolved;
-          } else {
-            _handlePlayFailure('解析播放地址失败，请重试');
-            return;
-          }
-        } catch (e) {
-          _handlePlayFailure('解析异常: $e');
+      try {
+        final resolved = await _resolveDirectPushMedia(episode);
+        if (resolved == null) {
+          _handlePlayFailure('解析播放地址失败，请重试');
           return;
         }
+        final directPlayUrl = PlayUrl(
+          parse: 0,
+          qualities: [PlayQuality(label: '直链', url: resolved.url)],
+          headers: resolved.headers.isEmpty ? null : resolved.headers,
+        );
+        await _startPlay(directPlayUrl, autoPlay, seekTo: seekTo);
+        return;
+      } catch (e) {
+        _handlePlayFailure('解析异常: $e');
+        return;
       }
-      final directPlayUrl = PlayUrl(
-        parse: 0,
-        qualities: [PlayQuality(label: '直链', url: playUrl)],
-        headers: _initHeaders,
-      );
-      await _startPlay(directPlayUrl, autoPlay, seekTo: seekTo);
-      return;
     }
 
     try {
@@ -2903,6 +2955,8 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
 
   /// 包装 URL：只有 M3U8 且开关开启时才走代理
   String _wrapUrlIfNeeded(String url, {Map<String, String>? headers}) {
+    // 本地缓存 M3U8 不是 HTTP 源，交给去广告 HTTP 代理会因无 host 失败。
+    if (Uri.tryParse(url)?.scheme.toLowerCase() == 'file') return url;
     if (ProxyContract.isAdBlockUrl(url)) return url;
     url = MediaProxyBackend.instance.authorizeLocalUrl(url);
     // 媒体代理和去广告代理必须各司其职，禁止二次嵌套。
@@ -2933,6 +2987,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
   // ===== 添加历史记录 =====
   void _addToHistory({Duration? initialPosition}) {
     try {
+      if (!introController.supportsHistory) return;
       final detail = introController.videoDetail.value;
       if (detail == null) return;
 
@@ -3103,6 +3158,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
 
   void _updateHistoryProgress() {
     try {
+      if (!introController.supportsHistory) return;
       final detail = introController.videoDetail.value;
       if (detail == null) return;
 
@@ -3618,18 +3674,13 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     final episode = source.episodes[index];
 
     if (_isDirectPushMode) {
-      var mediaUrl = episode.url;
-      if (!_isDirectMediaUrl(mediaUrl) && _webResolver != null) {
-        final resolved = await _webResolver!(mediaUrl);
-        if (resolved == null || resolved.isEmpty) return null;
-        mediaUrl = resolved;
-      }
+      final resolved = await _resolveDirectPushMedia(episode);
+      if (resolved == null) return null;
+      final mediaUrl = resolved.url;
       if (!_isAvPlayerCandidateUrl(mediaUrl)) return null;
       return IosPipMedia(
         url: mediaUrl,
-        headers: Map<String, String>.from(
-          _initHeaders ?? const <String, String>{},
-        ),
+        headers: resolved.headers,
         episodeIndex: index,
         episodeName: episode.name,
       );
@@ -4334,6 +4385,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
   @override
   void onClose() {
     IosPipHelper.instance.notifyPlayerDisposed(_tag ?? 'detail');
+    _directEpisodeResolver = null;
 
     // 停止录制
     if (playerController.isRecording.value) {

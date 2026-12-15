@@ -315,7 +315,11 @@ class HikerRuntimeService {
           'assets/hiker/java_shim.js',
         )}\n${await rootBundle.loadString(
           'assets/hiker/e4x_shim.js',
-        )}\n${await rootBundle.loadString('assets/hiker/web_compat.js')}';
+        )}\n${await rootBundle.loadString(
+          'assets/hiker/web_compat.js',
+        )}\n${await rootBundle.loadString(
+          'assets/hiker/regexp_compat.js',
+        )}';
     _cryptoJsSource ??= await rootBundle.loadString(
       'assets/hiker/cryptojs.compat.js',
     );
@@ -2578,7 +2582,8 @@ String? _prefetchUrl(String resolvedUrl) {
   final uri = Uri.tryParse(requestUrl);
   if (uri != null &&
       uri.scheme == 'hiker' &&
-      requestUrl.startsWith('hiker://home')) {
+      (requestUrl.startsWith('hiker://home') ||
+          requestUrl == 'hiker://bookmark')) {
     return requestUrl;
   }
   if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {

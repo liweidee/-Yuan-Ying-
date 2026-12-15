@@ -34,7 +34,8 @@ class MusicPlayerView extends StatelessWidget {
     final hasBottomSafeArea = bottomPadding > 0;
     final extraMargin = cancelMargin ? 0.0 : 34.0;
     const barHeight = 50.0;
-    final totalHeight = barHeight + extraMargin + (hasBottomSafeArea ? bottomPadding : 0);
+    final totalHeight =
+        barHeight + extraMargin + (hasBottomSafeArea ? bottomPadding : 0);
     final screenWidth = MediaQuery.of(context).size.width;
     final isDesktop = screenWidth > 600;
 
@@ -65,8 +66,20 @@ class MusicPlayerView extends StatelessWidget {
               ],
             ),
             child: isDesktop
-                ? _buildDesktopLayout(context, colorScheme, controller, isFirst, isLast)
-                : _buildMobileLayout(context, colorScheme, controller, isFirst, isLast),
+                ? _buildDesktopLayout(
+                    context,
+                    colorScheme,
+                    controller,
+                    isFirst,
+                    isLast,
+                  )
+                : _buildMobileLayout(
+                    context,
+                    colorScheme,
+                    controller,
+                    isFirst,
+                    isLast,
+                  ),
           ),
         );
       }
@@ -191,7 +204,9 @@ class MusicPlayerView extends StatelessWidget {
               iconSize: 24,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              color: isFirst ? colorScheme.outline.withOpacity(0.3) : colorScheme.primary,
+              color: isFirst
+                  ? colorScheme.outline.withOpacity(0.3)
+                  : colorScheme.primary,
               icon: const Icon(Icons.skip_previous, size: 22),
               onPressed: isFirst
                   ? null
@@ -221,7 +236,9 @@ class MusicPlayerView extends StatelessWidget {
               iconSize: 24,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
-              color: isLast ? colorScheme.outline.withOpacity(0.3) : colorScheme.primary,
+              color: isLast
+                  ? colorScheme.outline.withOpacity(0.3)
+                  : colorScheme.primary,
               icon: const Icon(Icons.skip_next, size: 22),
               onPressed: isLast
                   ? null
@@ -259,7 +276,10 @@ class MusicPlayerView extends StatelessWidget {
                 IconButton(
                   iconSize: 22,
                   padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
                   color: colorScheme.outline,
                   tooltip: '关闭',
                   icon: const Icon(Icons.close_rounded, size: 20),
@@ -353,7 +373,9 @@ class MusicPlayerView extends StatelessWidget {
               iconSize: 24,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              color: isFirst ? colorScheme.outline.withOpacity(0.3) : colorScheme.primary,
+              color: isFirst
+                  ? colorScheme.outline.withOpacity(0.3)
+                  : colorScheme.primary,
               icon: const Icon(Icons.skip_previous, size: 22),
               onPressed: isFirst
                   ? null
@@ -383,7 +405,9 @@ class MusicPlayerView extends StatelessWidget {
               iconSize: 24,
               padding: EdgeInsets.zero,
               constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-              color: isLast ? colorScheme.outline.withOpacity(0.3) : colorScheme.primary,
+              color: isLast
+                  ? colorScheme.outline.withOpacity(0.3)
+                  : colorScheme.primary,
               icon: const Icon(Icons.skip_next, size: 22),
               onPressed: isLast
                   ? null
@@ -440,9 +464,19 @@ class MusicPlayerView extends StatelessWidget {
       if (controller.isLxChannel) {
         return const SizedBox.shrink();
       }
+      if (!controller.supportsFavorite) {
+        return IconButton(
+          iconSize: 22,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+          color: colorScheme.outline.withValues(alpha: 0.6),
+          tooltip: '小程序暂不支持收藏',
+          icon: const Icon(Icons.favorite_border, size: 20),
+          onPressed: () => ToastUtils.show('小程序暂不支持收藏'),
+        );
+      }
 
-      final apiUrl =
-          controller.currentPlaybackSite?['api']?.toString() ?? '';
+      final apiUrl = controller.currentPlaybackSite?['api']?.toString() ?? '';
       final episodeUrl = controller.currentEpisode?.url ?? '';
 
       bool isFav = false;
@@ -457,11 +491,16 @@ class MusicPlayerView extends StatelessWidget {
         iconSize: 22,
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-        color: isFav ? colorScheme.primary : colorScheme.outline.withOpacity(0.6),
+        color: isFav
+            ? colorScheme.primary
+            : colorScheme.outline.withOpacity(0.6),
         icon: Icon(isFav ? Icons.favorite : Icons.favorite_border, size: 20),
         onPressed: () async {
           final episode = controller.currentEpisode;
-          if (vodId == null || vodId.isEmpty || episode == null || episode.url.isEmpty) {
+          if (vodId == null ||
+              vodId.isEmpty ||
+              episode == null ||
+              episode.url.isEmpty) {
             ToastUtils.show('无法获取当前歌曲信息');
             return;
           }
@@ -485,7 +524,7 @@ class MusicPlayerView extends StatelessWidget {
             final typeName = typeLabel.isEmpty
                 ? sourceName
                 : '$sourceName ($typeLabel)';
-          
+
             final item = {
               'vod_id': vodId,
               'vod_name': episode.name,

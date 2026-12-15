@@ -7,6 +7,7 @@ class _HikerEmbeddedWebView extends StatefulWidget {
     required this.onPlayback,
     required this.onRule,
     this.onUrlInterceptor,
+    this.pageViewportHeight,
   });
 
   final HikerItem item;
@@ -14,6 +15,7 @@ class _HikerEmbeddedWebView extends StatefulWidget {
   final Future<void> Function(String payload) onPlayback;
   final Future<void> Function(String payload) onRule;
   final Future<String?> Function(HikerItem item, String url)? onUrlInterceptor;
+  final double? pageViewportHeight;
 
   @override
   State<_HikerEmbeddedWebView> createState() => _HikerEmbeddedWebViewState();
@@ -180,8 +182,7 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
     if (_isEmptyEmbeddedWebViewUrl(widget.item.url)) {
       return const SizedBox.shrink();
     }
-    final uri = Uri.tryParse(widget.item.url);
-    if (uri == null || !const {'http', 'https', 'data'}.contains(uri.scheme)) {
+    if (!hikerEmbeddedWebViewUrlSupported(widget.item.url)) {
       return Padding(
         padding: const EdgeInsets.all(12),
         child: HikerStyledText(
@@ -198,53 +199,41 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
       key: hikerEmbeddedWebViewKey(widget.item),
       child: SizedBox(
         key: const ValueKey('hiker-webview-fullscreen'),
-        height: _height(widget.item, context),
+        height: hikerEmbeddedWebViewHeight(
+          widget.item,
+          MediaQuery.sizeOf(context),
+          pageViewportHeight: widget.pageViewportHeight,
+        ),
         child: Stack(
           children: [
             Positioned.fill(
-              child: InAppWebView(
-                initialUrlRequest: _initialRequest,
-                initialData: _initialDocument,
-                initialUserScripts: _initialUserScripts,
-                initialSettings: _initialSettings,
-                shouldInterceptRequest: (_, request) async {
-                  final target = request.url.toString();
+              child: Listener(
+                onPointerSignal: (event) {
+                  if (event is! PointerScrollEvent ||
+                      event.scrollDelta.dy == 0) {
+                    return;
+                  }
+                  final controller = _webViewController;
+                  if (controller == null) return;
                   unawaited(
-                    _recordResource(
-                      target,
-                      headers: request.headers,
-                      method: request.method ?? 'GET',
+                    controller.evaluateJavascript(
+                      source:
+                          'window.scrollBy(0, ${event.scrollDelta.dy.toStringAsFixed(2)});',
                     ),
                   );
-                  if (windowsContentBlocking &&
-                      _shouldBlockResource(target, blockRules)) {
-                    return WebResourceResponse(
-                      contentType: 'text/plain',
-                      contentEncoding: 'utf-8',
-                      data: Uint8List(0),
-                      headers: const <String, String>{},
-                      statusCode: 204,
-                      reasonPhrase: 'No Content',
-                    );
-                  }
-                  return null;
                 },
-                shouldInterceptAjaxRequest: (_, request) async {
-                  final target = request.url?.toString() ?? '';
-                  if (target.isNotEmpty) {
-                    unawaited(
-                      _recordResource(
-                        target,
-                        headers: request.headers?.getHeaders(),
-                        method: request.method ?? 'GET',
-                      ),
-                    );
-                  }
-                  return request;
-                },
-                shouldInterceptFetchRequest: (_, request) async {
-                  final target = request.url?.toString() ?? '';
-                  if (target.isNotEmpty) {
+                child: InAppWebView(
+                  gestureRecognizers: const {
+                    Factory<EagerGestureRecognizer>(
+                      EagerGestureRecognizer.new,
+                    ),
+                  },
+                  initialUrlRequest: _initialRequest,
+                  initialData: _initialDocument,
+                  initialUserScripts: _initialUserScripts,
+                  initialSettings: _initialSettings,
+                  shouldInterceptRequest: (_, request) async {
+                    final target = request.url.toString();
                     unawaited(
                       _recordResource(
                         target,
@@ -252,140 +241,183 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
                         method: request.method ?? 'GET',
                       ),
                     );
-                  }
-                  return request;
-                },
-                onLoadResource: (_, resource) {
-                  final target = resource.url?.toString() ?? '';
-                  if (target.isNotEmpty) unawaited(_recordResource(target));
-                },
-                onUpdateVisitedHistory: (_, url, _) {
-                  final target = url?.toString() ?? '';
-                  if (target.isNotEmpty) {
-                    _pageUrl = target;
-                    unawaited(_syncPageUrlToBridge());
-                  }
-                },
-                onReceivedHttpError: (_, request, errorResponse) {
-                  final target = request.url.toString();
-                  unawaited(
-                    _recordResource(
-                      target,
-                      headers: request.headers,
-                      method: request.method ?? 'GET',
-                    ),
-                  );
-                  debugPrint(
-                    '[Hiker][webview-http-error] '
-                    '${errorResponse.statusCode} $target',
-                  );
-                  if (mounted &&
-                      request.isForMainFrame != false &&
-                      (errorResponse.statusCode ?? 0) >= 400) {
-                    setState(() {
-                      _loaded = false;
-                      _error = '网页返回 HTTP ${errorResponse.statusCode}';
-                    });
-                  }
-                },
-                onWebViewCreated: (controller) {
-                  _webViewController = controller;
-                  controller.addJavaScriptHandler(
-                    handlerName: _handlerName,
-                    callback: _handleBridge,
-                  );
-                },
-                onLoadStart: (_, url) {
-                  final target = url?.toString() ?? '';
-                  if (target.isEmpty) return;
-                  _pageUrl = target;
-                  if (mounted) {
-                    setState(() {
-                      _loaded = false;
-                      _error = '';
-                    });
-                  }
-                  _resourceRegistry
-                    ..clear()
-                    ..record(
-                      url: target,
-                      headers: _initialHeaders(),
-                      pageUrl: target,
-                    );
-                },
-                onLoadStop: (controller, _) async {
-                  final current = (await controller.getUrl())?.toString() ?? '';
-                  if (current.isNotEmpty) _pageUrl = current;
-                  await controller.evaluateJavascript(
-                    source: _bridgeSource,
-                  );
-                  await _collectPageResources(controller);
-                  await _syncRegistryToBridge();
-                  await _maybeOpenSniffedPlayback(controller);
-                  if (!mounted) return;
-                  setState(() {
-                    _loaded = true;
-                  });
-                },
-                onReceivedError: (_, request, error) {
-                  if (!mounted || request.isForMainFrame != true) return;
-                  setState(() {
-                    _loaded = false;
-                    _error = error.description;
-                  });
-                },
-                onConsoleMessage: (_, message) {
-                  debugPrint(
-                    '[Hiker][webview-console] ${message.message}',
-                  );
-                },
-                shouldOverrideUrlLoading: (_, action) async {
-                  final value = action.request.url?.toString() ?? '';
-                  if (value.isNotEmpty) {
+                    if (windowsContentBlocking &&
+                        _shouldBlockResource(target, blockRules)) {
+                      return WebResourceResponse(
+                        contentType: 'text/plain',
+                        contentEncoding: 'utf-8',
+                        data: Uint8List(0),
+                        headers: const <String, String>{},
+                        statusCode: 204,
+                        reasonPhrase: 'No Content',
+                      );
+                    }
+                    return null;
+                  },
+                  shouldInterceptAjaxRequest: (_, request) async {
+                    final target = request.url?.toString() ?? '';
+                    if (target.isNotEmpty) {
+                      unawaited(
+                        _recordResource(
+                          target,
+                          headers: request.headers?.getHeaders(),
+                          method: request.method ?? 'GET',
+                        ),
+                      );
+                    }
+                    return request;
+                  },
+                  shouldInterceptFetchRequest: (_, request) async {
+                    final target = request.url?.toString() ?? '';
+                    if (target.isNotEmpty) {
+                      unawaited(
+                        _recordResource(
+                          target,
+                          headers: request.headers,
+                          method: request.method ?? 'GET',
+                        ),
+                      );
+                    }
+                    return request;
+                  },
+                  onLoadResource: (_, resource) {
+                    final target = resource.url?.toString() ?? '';
+                    if (target.isNotEmpty) unawaited(_recordResource(target));
+                  },
+                  onUpdateVisitedHistory: (_, url, _) {
+                    final target = url?.toString() ?? '';
+                    if (target.isNotEmpty) {
+                      _pageUrl = target;
+                      unawaited(_syncPageUrlToBridge());
+                    }
+                  },
+                  onReceivedHttpError: (_, request, errorResponse) {
+                    final target = request.url.toString();
                     unawaited(
                       _recordResource(
-                        value,
-                        headers: action.request.headers,
-                        method: action.request.method ?? 'GET',
+                        target,
+                        headers: request.headers,
+                        method: request.method ?? 'GET',
                       ),
                     );
-                  }
-                  if (widget.item.extra.urlInterceptor.trim().isNotEmpty &&
-                      widget.onUrlInterceptor != null) {
-                    final target = await widget.onUrlInterceptor!(
-                      widget.item,
-                      value,
+                    debugPrint(
+                      '[Hiker][webview-http-error] '
+                      '${errorResponse.statusCode} $target',
                     );
-                    if (target != null) {
-                      if (target.isNotEmpty &&
-                          target != 'false' &&
-                          target != 'hiker://empty') {
-                        await widget.onOpenUrl(target);
+                    if (mounted &&
+                        request.isForMainFrame != false &&
+                        (errorResponse.statusCode ?? 0) >= 400) {
+                      setState(() {
+                        _loaded = false;
+                        _error = '网页返回 HTTP ${errorResponse.statusCode}';
+                      });
+                    }
+                  },
+                  onWebViewCreated: (controller) {
+                    _webViewController = controller;
+                    controller.addJavaScriptHandler(
+                      handlerName: _handlerName,
+                      callback: _handleBridge,
+                    );
+                  },
+                  onLoadStart: (_, url) {
+                    final target = url?.toString() ?? '';
+                    if (target.isEmpty) return;
+                    _pageUrl = target;
+                    if (mounted) {
+                      setState(() {
+                        _loaded = false;
+                        _error = '';
+                      });
+                    }
+                    _resourceRegistry
+                      ..clear()
+                      ..record(
+                        url: target,
+                        headers: _initialHeaders(),
+                        pageUrl: target,
+                      );
+                  },
+                  onLoadStop: (controller, _) async {
+                    final current =
+                        (await controller.getUrl())?.toString() ?? '';
+                    if (current.isNotEmpty) _pageUrl = current;
+                    await controller.evaluateJavascript(
+                      source: _bridgeSource,
+                    );
+                    if (hikerReinjectsWebViewScriptOnLoad(widget.item)) {
+                      await controller.evaluateJavascript(
+                        source: widget.item.extra.js,
+                      );
+                    }
+                    await _collectPageResources(controller);
+                    await _syncRegistryToBridge();
+                    await _maybeOpenSniffedPlayback(controller);
+                    if (!mounted) return;
+                    setState(() {
+                      _loaded = true;
+                    });
+                  },
+                  onReceivedError: (_, request, error) {
+                    if (!mounted || request.isForMainFrame != true) return;
+                    setState(() {
+                      _loaded = false;
+                      _error = error.description;
+                    });
+                  },
+                  onConsoleMessage: (_, message) {
+                    debugPrint(
+                      '[Hiker][webview-console] ${message.message}',
+                    );
+                  },
+                  shouldOverrideUrlLoading: (_, action) async {
+                    final value = action.request.url?.toString() ?? '';
+                    if (value.isNotEmpty) {
+                      unawaited(
+                        _recordResource(
+                          value,
+                          headers: action.request.headers,
+                          method: action.request.method ?? 'GET',
+                        ),
+                      );
+                    }
+                    if (widget.item.extra.urlInterceptor.trim().isNotEmpty &&
+                        widget.onUrlInterceptor != null) {
+                      final target = await widget.onUrlInterceptor!(
+                        widget.item,
+                        value,
+                      );
+                      if (target != null) {
+                        if (target.isNotEmpty &&
+                            target != 'false' &&
+                            target != 'hiker://empty') {
+                          await widget.onOpenUrl(target);
+                        }
+                        return NavigationActionPolicy.CANCEL;
                       }
+                    }
+                    final uri = Uri.tryParse(value);
+                    final scheme = uri?.scheme.toLowerCase() ?? '';
+                    if (scheme == 'web') {
+                      final target = value.substring(
+                        value.indexOf('://') + 3,
+                      );
+                      await widget.onOpenUrl(target);
                       return NavigationActionPolicy.CANCEL;
                     }
-                  }
-                  final uri = Uri.tryParse(value);
-                  final scheme = uri?.scheme.toLowerCase() ?? '';
-                  if (scheme == 'web') {
-                    final target = value.substring(
-                      value.indexOf('://') + 3,
-                    );
-                    await widget.onOpenUrl(target);
-                    return NavigationActionPolicy.CANCEL;
-                  }
-                  if (const {
-                    'hiker',
-                    'video',
-                    'x5play',
-                    'toast',
-                    'x5webview',
-                  }.contains(scheme)) {
-                    await widget.onOpenUrl(value);
-                    return NavigationActionPolicy.CANCEL;
-                  }
-                  return NavigationActionPolicy.ALLOW;
-                },
+                    if (const {
+                      'hiker',
+                      'video',
+                      'x5play',
+                      'toast',
+                      'x5webview',
+                    }.contains(scheme)) {
+                      await widget.onOpenUrl(value);
+                      return NavigationActionPolicy.CANCEL;
+                    }
+                    return NavigationActionPolicy.ALLOW;
+                  },
+                ),
               ),
             ),
             if (_loaded)
@@ -1334,8 +1366,11 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
 ''';
   }
 
-  static double _height(HikerItem item, BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
+  static double hikerEmbeddedWebViewHeight(
+    HikerItem item,
+    Size size, {
+    double? pageViewportHeight,
+  }) {
     if (item.colType == 'video' && item.desc.trim().isEmpty) {
       return size.width * 9 / 16;
     }
@@ -1349,6 +1384,9 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
       if (screen != null) {
         final reduction = double.tryParse(screen.group(1) ?? '') ?? 0;
         return (size.height - reduction).clamp(120.0, size.height).toDouble();
+      }
+      if (value == 'auto') {
+        return pageViewportHeight ?? size.height;
       }
       if (value == 'video') return size.width * 9 / 16;
       if (value == '100%' && parts.contains('float')) return size.height;
@@ -1385,4 +1423,28 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
       encoding: 'utf-8',
     );
   }
+}
+
+@visibleForTesting
+bool hikerEmbeddedWebViewUrlSupported(String value) {
+  final uri = Uri.tryParse(value);
+  return uri != null &&
+      const {'http', 'https', 'data', 'about'}.contains(uri.scheme);
+}
+
+@visibleForTesting
+bool hikerReinjectsWebViewScriptOnLoad(HikerItem item) {
+  return item.extra.js.trim().isNotEmpty && item.extra.jsLoadingInject;
+}
+
+double hikerEmbeddedWebViewHeight(
+  HikerItem item,
+  Size size, {
+  double? pageViewportHeight,
+}) {
+  return _HikerEmbeddedWebViewState.hikerEmbeddedWebViewHeight(
+    item,
+    size,
+    pageViewportHeight: pageViewportHeight,
+  );
 }

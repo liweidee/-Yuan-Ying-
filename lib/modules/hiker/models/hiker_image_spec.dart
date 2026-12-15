@@ -11,7 +11,11 @@ class HikerImageSpec {
   final String url;
   final Map<String, String> headers;
 
-  static HikerImageSpec parse(String value, {String fallbackReferer = ''}) {
+  static HikerImageSpec parse(
+    String value, {
+    String fallbackReferer = '',
+    String fallbackUserAgent = '',
+  }) {
     var raw = value.trim();
     if (raw.isEmpty || raw == '*') {
       return HikerImageSpec(url: raw);
@@ -63,21 +67,18 @@ class HikerImageSpec {
     raw = referer.rest;
     final userAgent = _cutModifier(raw, '@User-Agent=');
     raw = userAgent.rest;
-    if (userAgent.value.isNotEmpty) {
-      headers['User-Agent'] = userAgent.value;
+    if (userAgent.found) {
+      if (userAgent.value.isNotEmpty) {
+        headers['User-Agent'] = userAgent.value;
+      }
+    } else if (fallbackUserAgent.trim().isNotEmpty) {
+      headers['User-Agent'] = fallbackUserAgent.trim();
     }
     if (referer.value.isNotEmpty) {
       headers['Referer'] = referer.value;
-    } else if (referer.found) {
-      final fallback = _httpReferer(fallbackReferer);
-      if (fallback.isNotEmpty) {
-        headers['Referer'] = fallback;
-      } else {
-        final uri = Uri.tryParse(raw);
-        if (uri != null && uri.hasAuthority) {
-          headers['Referer'] = '${uri.scheme}://${uri.authority}/';
-        }
-      }
+    } else if (!referer.found) {
+      final fallback = _sameOriginReferer(raw, fallbackReferer);
+      if (fallback.isNotEmpty) headers['Referer'] = fallback;
     }
 
     final js = _cutModifier(raw, '@js=');
@@ -93,14 +94,24 @@ class HikerImageSpec {
     );
   }
 
-  static String _httpReferer(String value) {
-    final uri = Uri.tryParse(value.trim());
-    if (uri == null ||
-        (uri.scheme != 'http' && uri.scheme != 'https') ||
-        !uri.hasAuthority) {
+  static String _sameOriginReferer(String imageUrl, String pageUrl) {
+    final image = Uri.tryParse(imageUrl);
+    final page = Uri.tryParse(pageUrl.trim());
+    if (image == null ||
+        page == null ||
+        !image.hasAuthority ||
+        !page.hasAuthority ||
+        (page.scheme != 'http' && page.scheme != 'https')) {
       return '';
     }
-    return value.trim();
+    final imageHost = image.host.toLowerCase();
+    final pageHost = page.host.toLowerCase();
+    if (imageHost != pageHost &&
+        !imageHost.endsWith('.$pageHost') &&
+        !pageHost.endsWith('.$imageHost')) {
+      return '';
+    }
+    return '${page.scheme}://${page.host}/';
   }
 
   static ({String rest, String value, bool found}) _cutModifier(

@@ -41,6 +41,7 @@ class Image extends StatefulWidget {
     required this.doubleTapGestureRecognizer,
     required this.horizontalDragGestureRecognizer,
     required this.onChangePage,
+    this.zoomNotifier,
   });
 
   Image.network(
@@ -77,15 +78,16 @@ class Image extends StatefulWidget {
     required this.doubleTapGestureRecognizer,
     required this.horizontalDragGestureRecognizer,
     required this.onChangePage,
+    this.zoomNotifier,
   }) : image = ResizeImage.resizeIfNeeded(
-           cacheWidth,
-           cacheHeight,
-           NetworkImage(
-             src,
-             scale: scale,
-             headers: headers,
-           ),
+         cacheWidth,
+         cacheHeight,
+         NetworkImage(
+           src,
+           scale: scale,
+           headers: headers,
          ),
+       ),
        assert(cacheWidth == null || cacheWidth > 0),
        assert(cacheHeight == null || cacheHeight > 0);
 
@@ -121,10 +123,11 @@ class Image extends StatefulWidget {
     required this.doubleTapGestureRecognizer,
     required this.horizontalDragGestureRecognizer,
     required this.onChangePage,
+    this.zoomNotifier,
   }) : assert(
-           !kIsWeb,
-           'Image.file is not supported on Flutter Web.',
-         ),
+         !kIsWeb,
+         'Image.file is not supported on Flutter Web.',
+       ),
        image = ResizeImage.resizeIfNeeded(
          cacheWidth,
          cacheHeight,
@@ -167,6 +170,7 @@ class Image extends StatefulWidget {
 
   final DoubleTapGestureRecognizer doubleTapGestureRecognizer;
   final ImageHorizontalDragGestureRecognizer horizontalDragGestureRecognizer;
+  final ValueNotifier<bool>? zoomNotifier;
 
   @override
   State<Image> createState() => _ImageState();
@@ -347,6 +351,7 @@ class _ImageState extends State<Image> with WidgetsBindingObserver {
       doubleTapGestureRecognizer: widget.doubleTapGestureRecognizer,
       horizontalDragGestureRecognizer: widget.horizontalDragGestureRecognizer,
       onChangePage: widget.onChangePage,
+      zoomNotifier: widget.zoomNotifier,
       child: RawImage(image: _imageInfo?.image),
     );
 

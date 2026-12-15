@@ -27,6 +27,7 @@ class Viewer extends StatefulWidget {
     required this.doubleTapGestureRecognizer,
     required this.horizontalDragGestureRecognizer,
     required this.onChangePage,
+    this.zoomNotifier,
     required this.child,
   });
 
@@ -44,6 +45,7 @@ class Viewer extends StatefulWidget {
 
   final DoubleTapGestureRecognizer doubleTapGestureRecognizer;
   final ImageHorizontalDragGestureRecognizer horizontalDragGestureRecognizer;
+  final ValueNotifier<bool>? zoomNotifier;
 
   @override
   State<StatefulWidget> createState() => _ViewerState();
@@ -57,10 +59,15 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
   final Matrix4 _matrix = Matrix4.identity();
 
   late double __scale;
+  late final ValueNotifier<bool>? _zoomNotifier;
   double get _scale => __scale;
   set _scale(double value) {
     __scale = value;
     _matrix[0] = _matrix[5] = _matrix[10] = value;
+    final zoomed = value > widget.minScale + 1e-6;
+    if (_zoomNotifier != null && _zoomNotifier.value != zoomed) {
+      _zoomNotifier.value = zoomed;
+    }
   }
 
   late Offset __position;
@@ -80,7 +87,7 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
 
   late final DoubleTapGestureRecognizer _doubleTapGestureRecognizer;
   late final ImageHorizontalDragGestureRecognizer
-      _horizontalDragGestureRecognizer;
+  _horizontalDragGestureRecognizer;
   late final ScaleGestureRecognizer _scaleGestureRecognizer;
 
   Offset? _downPos;
@@ -122,6 +129,7 @@ class _ViewerState extends State<Viewer> with SingleTickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
+    _zoomNotifier = widget.zoomNotifier;
     _initSize();
 
     _animationController = AnimationController(

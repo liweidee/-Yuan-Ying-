@@ -8,6 +8,7 @@ import 'package:yuanying/modules/hiker/controllers/hiker_content_controller.dart
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_script_builder.dart';
 import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_expand_button.dart';
@@ -15,6 +16,13 @@ import 'package:yuanying/modules/hiker/widgets/hiker_interaction_theme.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_styled_text.dart';
+import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
+import 'package:yuanying/modules/music/views/music_player_view.dart';
+
+@visibleForTesting
+bool hikerShouldShowAudioBar({required String sourceKind}) {
+  return sourceKind == 'hiker';
+}
 
 class HikerContentPage extends StatefulWidget {
   const HikerContentPage({
@@ -131,6 +139,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
             children: [
               Scaffold(
                 extendBodyBehindAppBar: overlayToolbar,
+                bottomNavigationBar: const _HikerInlineAudioBar(),
                 appBar: hideAppBar
                     ? overlayToolbar
                           ? AppBar(
@@ -164,6 +173,53 @@ class _HikerContentPageState extends State<HikerContentPage> {
                       warnings: controller.warnings,
                       onRetry: controller.refreshPage,
                     );
+                  }
+                  final pageViewportHeight =
+                      MediaQuery.sizeOf(context).height -
+                      (hideAppBar
+                          ? 0
+                          : MediaQuery.paddingOf(context).top + kToolbarHeight);
+                  final fullPageAutoWebView = hikerUsesFullPageAutoWebView(
+                    controller.items,
+                  );
+                  final currentUri = Uri.tryParse(controller.currentUrl);
+                  final ruleUri = Uri.tryParse(controller.rule.url);
+                  final imagePageUrl =
+                      currentUri != null &&
+                          (currentUri.scheme == 'http' ||
+                              currentUri.scheme == 'https')
+                      ? controller.currentUrl
+                      : ruleUri != null &&
+                            (ruleUri.scheme == 'http' ||
+                                ruleUri.scheme == 'https')
+                      ? controller.rule.url
+                      : '';
+                  Widget buildListRenderer() {
+                    return HikerListRenderer(
+                      items: controller.items,
+                      onOpen: controller.openItem,
+                      onInput: controller.executeInput,
+                      onInputChange: controller.executeInputChange,
+                      onLoadMore: controller.loadNextPage,
+                      onLongAction: controller.executeLongAction,
+                      onOpenUrl: (url) => controller.openUrl(url),
+                      onWebPlayback: (payload) =>
+                          controller.openWebPlayback(payload),
+                      onWebRule: (payload) => controller.openWebRule(payload),
+                      onWebUrlInterceptor: controller.evaluateWebUrlInterceptor,
+                      pageHorizontalInset: 0,
+                      immersiveTheme:
+                          secondaryPage && (overlayToolbar || fullBleed),
+                      pageViewportHeight: pageViewportHeight,
+                      imagePageUrl: imagePageUrl,
+                      imageUserAgent: HikerScriptBuilder.mobileUa,
+                      revision: controller.pageRevision.value,
+                      forceSyncRevision: controller.inputCommitRevision.value,
+                    );
+                  }
+
+                  if (fullPageAutoWebView) {
+                    return buildListRenderer();
                   }
                   final scrollView = NotificationListener<ScrollNotification>(
                     onNotification: (notification) {
@@ -199,29 +255,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
                                       ),
                                     ),
                                   )
-                                : HikerListRenderer(
-                                    items: controller.items,
-                                    onOpen: controller.openItem,
-                                    onInput: controller.executeInput,
-                                    onInputChange:
-                                        controller.executeInputChange,
-                                    onLoadMore: controller.loadNextPage,
-                                    onLongAction: controller.executeLongAction,
-                                    onOpenUrl: (url) => controller.openUrl(url),
-                                    onWebPlayback: (payload) =>
-                                        controller.openWebPlayback(payload),
-                                    onWebRule: (payload) =>
-                                        controller.openWebRule(payload),
-                                    onWebUrlInterceptor:
-                                        controller.evaluateWebUrlInterceptor,
-                                    pageHorizontalInset: 0,
-                                    immersiveTheme:
-                                        secondaryPage &&
-                                        (overlayToolbar || fullBleed),
-                                    revision: controller.pageRevision.value,
-                                    forceSyncRevision:
-                                        controller.inputCommitRevision.value,
-                                  ),
+                                : buildListRenderer(),
                           ),
                         ),
                         if (controller.loadingNext.value)
@@ -268,12 +302,13 @@ class _HikerContentPageState extends State<HikerContentPage> {
                       ],
                     ),
                   );
-                  return flags.noRefresh
+                  final pageContent = flags.noRefresh
                       ? scrollView
                       : RefreshIndicator(
                           onRefresh: controller.refreshPage,
                           child: scrollView,
                         );
+                  return pageContent;
                 }),
               ),
               Obx(() {
@@ -282,7 +317,9 @@ class _HikerContentPageState extends State<HikerContentPage> {
                     controller.items.isEmpty) {
                   return const SizedBox.shrink();
                 }
-                return const _HikerLoadingOverlay();
+                return _HikerLoadingOverlay(
+                  message: controller.loadingMessage.value,
+                );
               }),
               if (gameClose)
                 Positioned(
@@ -298,7 +335,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
                       clipBehavior: Clip.antiAlias,
                       child: InkWell(
                         customBorder: const CircleBorder(),
-                        onTap: _showGameExitMenu,
+                        onTap: _showPageMenu,
                         child: const SizedBox.square(
                           dimension: 24,
                           child: Icon(
@@ -349,22 +386,6 @@ class _HikerContentPageState extends State<HikerContentPage> {
     final navigator = Navigator.of(context);
     await controller.closePage();
     if (mounted) navigator.pop();
-  }
-
-  Future<void> _showGameExitMenu() async {
-    final action = await showHikerAdaptiveBottomSheet<String>(
-      context: context,
-      builder: (context) => Padding(
-        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-        child: ListTile(
-          leading: const Icon(Icons.exit_to_app),
-          title: const Text('退出页面'),
-          onTap: () => Navigator.pop(context, 'exit'),
-        ),
-      ),
-    );
-    if (!mounted || action != 'exit') return;
-    await _exitPage();
   }
 
   Future<void> _showSearch(HikerRule rule) async {
@@ -428,8 +449,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
           );
         }
       case 'exit':
-        await controller.closePage();
-        if (mounted) Navigator.of(context).pop();
+        await _exitPage();
     }
   }
 
@@ -450,8 +470,35 @@ class _HikerContentPageState extends State<HikerContentPage> {
   }
 }
 
+class _HikerInlineAudioBar extends StatelessWidget {
+  const _HikerInlineAudioBar();
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Get.isRegistered<MusicPlayerController>()) {
+      return const SizedBox.shrink();
+    }
+    final controller = Get.find<MusicPlayerController>();
+    return Obx(() {
+      if (!hikerShouldShowAudioBar(
+        sourceKind: controller.currentSourceKind.value,
+      )) {
+        return const SizedBox.shrink();
+      }
+      return MusicPlayerView(
+        cancelMargin: true,
+        onClose: () async {
+          await controller.dismissPlayback();
+        },
+      );
+    });
+  }
+}
+
 class _HikerLoadingOverlay extends StatelessWidget {
-  const _HikerLoadingOverlay();
+  const _HikerLoadingOverlay({required this.message});
+
+  final String message;
 
   @override
   Widget build(BuildContext context) {
@@ -484,7 +531,7 @@ class _HikerLoadingOverlay extends StatelessWidget {
                     ),
                     const SizedBox(height: 14),
                     Text(
-                      '加载中...',
+                      message,
                       style: TextStyle(
                         fontSize: 14,
                         color: colors.onSurface,
@@ -739,9 +786,25 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final background = dark
+        ? selected
+              ? colors.primaryContainer.withValues(alpha: 0.68)
+              : colors.surfaceContainerHighest
+        : selected
+        ? const Color(0xF0E6F3E6)
+        : const Color(0xFFF5F5F5);
+    final foreground = dark
+        ? selected
+              ? colors.primary
+              : colors.onSurface
+        : selected
+        ? const Color(0xFF109D58)
+        : const Color(0xFF222222);
     return Material(
       key: ValueKey('hiker-filter-chip-$title'),
-      color: selected ? const Color(0xF0E6F3E6) : const Color(0xFFF5F5F5),
+      color: background,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -757,9 +820,7 @@ class _FilterChip extends StatelessWidget {
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: 16,
-                  color: selected
-                      ? const Color(0xFF109D58)
-                      : const Color(0xFF222222),
+                  color: foreground,
                   fontWeight: selected ? FontWeight.w600 : null,
                 ),
               ),

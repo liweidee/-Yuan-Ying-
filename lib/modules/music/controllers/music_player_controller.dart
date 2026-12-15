@@ -61,6 +61,11 @@ class MusicPlayerController extends GetxController {
   final RxInt currentIndex = 0.obs;
   final RxBool playing = false.obs;
   final RxBool isLoading = false.obs;
+  bool _supportsFavorite = true;
+  bool _supportsHistory = true;
+  bool _showLoadingWhileResolving = false;
+  bool get supportsFavorite => _supportsFavorite;
+  bool get supportsHistory => _supportsHistory;
 
   // ===== 歌曲信息 =====
   final RxString coverUrl = ''.obs;
@@ -78,6 +83,7 @@ class MusicPlayerController extends GetxController {
 
   // ===== 渠道标记 =====
   final RxString currentChannel = 't4'.obs;
+  final RxString currentSourceKind = ''.obs;
 
   bool get isLxChannel => currentChannel.value == 'lx';
 
@@ -116,7 +122,8 @@ class MusicPlayerController extends GetxController {
   ///
   /// 洛雪队列的 Episode.url 保存的是单曲 ID，而 _currentVodId 保存的是
   /// lx_<第一首歌曲ID> 这种播放上下文 ID，不能用于收藏、下载等单曲操作。
-  String? get currentTrackId => isLxChannel ? currentEpisode?.url : _currentVodId;
+  String? get currentTrackId =>
+      isLxChannel ? currentEpisode?.url : _currentVodId;
 
   /// 当前播放项的唯一上下文标识，用于过滤过期的异步歌词结果。
   String? get currentEpisodeKey => episodeKeyAt(currentIndex.value);
@@ -205,10 +212,17 @@ class MusicPlayerController extends GetxController {
     Future<PlayUrl?> Function(Episode episode)? urlFetcher,
     String channel = 't4',
     Map<String, dynamic>? playbackSite,
+    bool supportsFavorite = true,
+    bool supportsHistory = true,
+    bool showLoadingWhileResolving = false,
   }) {
     if (episodes.isEmpty) return;
 
     setChannel(channel);
+    currentSourceKind.value = playbackSite?['key']?.toString().trim() ?? '';
+    _supportsFavorite = supportsFavorite;
+    _supportsHistory = supportsHistory;
+    _showLoadingWhileResolving = showLoadingWhileResolving;
     _currentPlaybackSite = playbackSite;
     _urlFetcher = urlFetcher;
     _currentSourceName = sourceName;
@@ -222,7 +236,9 @@ class MusicPlayerController extends GetxController {
     int savedIndex = initialIndex;
 
     // 优先级 1：历史记录传入的 resume 索引（名称优先匹配，防索引错位）
-    if (resumeEpisodeIndex != null && resumeEpisodeIndex >= 0 && resumeEpisodeIndex < episodes.length) {
+    if (resumeEpisodeIndex != null &&
+        resumeEpisodeIndex >= 0 &&
+        resumeEpisodeIndex < episodes.length) {
       savedIndex = resumeEpisodeIndex;
       if (resumeEpisodeName != null && resumeEpisodeName.isNotEmpty) {
         final found = episodes.indexWhere((e) => e.name == resumeEpisodeName);
@@ -256,6 +272,7 @@ class MusicPlayerController extends GetxController {
   }
 
   void _addToHistory() {
+    if (!_supportsHistory) return;
     if (_currentVodId == null || _currentVodId!.isEmpty) return;
     final episode = currentEpisode;
     if (episode == null) return;
@@ -412,9 +429,15 @@ class MusicPlayerController extends GetxController {
       final apiBase = site?['api']?.toString() ?? '';
       if (apiBase.isNotEmpty) {
         final uri = Uri.parse(apiBase);
-        final baseWithoutQuery = uri.replace(query: '', fragment: '').toString();
-        final baseUrl = baseWithoutQuery.endsWith('/') ? baseWithoutQuery : '$baseWithoutQuery/';
-        final relativePath = sniffUrl.startsWith('/') ? sniffUrl.substring(1) : sniffUrl;
+        final baseWithoutQuery = uri
+            .replace(query: '', fragment: '')
+            .toString();
+        final baseUrl = baseWithoutQuery.endsWith('/')
+            ? baseWithoutQuery
+            : '$baseWithoutQuery/';
+        final relativePath = sniffUrl.startsWith('/')
+            ? sniffUrl.substring(1)
+            : sniffUrl;
         sniffUrl = baseUrl + relativePath;
       } else {
         ToastUtils.show('无法获取播放地址');
@@ -507,7 +530,10 @@ class MusicPlayerController extends GetxController {
   void _loadParsers() {
     final parseList = _sourceManager.parses;
     if (parseList.isNotEmpty) {
-      final sources = parseList.map((e) => ParserSource.fromJson(e)).where((e) => e.url.isNotEmpty).toList();
+      final sources = parseList
+          .map((e) => ParserSource.fromJson(e))
+          .where((e) => e.url.isNotEmpty)
+          .toList();
       parserSources.value = sources;
     }
   }
@@ -538,7 +564,8 @@ class MusicPlayerController extends GetxController {
     ParserSource parser,
   ) async {
     try {
-      final fullUrl = '${parser.url}${Uri.encodeComponent(playUrl.defaultUrl ?? '')}';
+      final fullUrl =
+          '${parser.url}${Uri.encodeComponent(playUrl.defaultUrl ?? '')}';
 
       if (parser.type == 1) {
         final response = await Dio().get(
@@ -551,7 +578,10 @@ class MusicPlayerController extends GetxController {
         );
         final data = response.data;
         if (data is Map) {
-          final url = data['url']?.toString() ?? data['playUrl']?.toString() ?? data['play_url']?.toString();
+          final url =
+              data['url']?.toString() ??
+              data['playUrl']?.toString() ??
+              data['play_url']?.toString();
           if (url != null && url.startsWith('http')) {
             return PlayUrl(
               parse: 0,
@@ -698,7 +728,8 @@ class MusicPlayerController extends GetxController {
     String? expectedTrackId,
   }) async {
     if (removedIndex < 0 || removedIndex >= playlist.length) return false;
-    if (expectedTrackId != null && playlist[removedIndex].url != expectedTrackId) {
+    if (expectedTrackId != null &&
+        playlist[removedIndex].url != expectedTrackId) {
       return false;
     }
 
@@ -722,7 +753,9 @@ class MusicPlayerController extends GetxController {
     } else if (removedIndex < previousIndex) {
       currentIndex.value = previousIndex - 1;
     } else if (removingCurrent) {
-      currentIndex.value = removedIndex >= playlist.length ? playlist.length - 1 : removedIndex;
+      currentIndex.value = removedIndex >= playlist.length
+          ? playlist.length - 1
+          : removedIndex;
     }
 
     if (_currentVodId != null && _currentVodId!.isNotEmpty) {
@@ -748,6 +781,42 @@ class MusicPlayerController extends GetxController {
     await PlaybackAudioSession.instance.deactivateAndNotifyOthers();
   }
 
+  /// 明确关闭并清空当前播放上下文。
+  ///
+  /// 与仅暂停不同，此方法用于小程序底部播放条的关闭按钮：关闭后不会在页面
+  /// 重建时继续显示该播放条，也不会残留上一来源的收藏/歌词能力状态。
+  Future<void> dismissPlayback() async {
+    await closePlayer();
+    await resetPlayer();
+    _cancelTimer();
+    timerMinutes.value = 0;
+    onPlayCompleted = null;
+    _handler.isSwitchingTrack = false;
+    _lastPlaybackSucceeded = false;
+    _handlingCompleted = false;
+    playlist.clear();
+    currentIndex.value = 0;
+    coverUrl.value = '';
+    author.value = '';
+    albumName.value = '';
+    lyric.value = '';
+    _currentVodId = null;
+    _currentSourceName = null;
+    _currentPlaybackSite = null;
+    _urlFetcher = null;
+    _supportsFavorite = true;
+    _supportsHistory = true;
+    _showLoadingWhileResolving = false;
+    skipStartDuration.value = 0;
+    skipEndDuration.value = 0;
+    currentSourceKind.value = '';
+    setChannel('t4');
+    _handler
+      ..updateMetadata(cover: '', artist: '', album: '')
+      ..notifyStateChanged();
+    favoriteVersion.value++;
+  }
+
   /// 内部切歌——统一路径
   Future<void> _playIndexWithFetcher(int index) async {
     if (index < 0 || index >= playlist.length) return;
@@ -763,6 +832,7 @@ class MusicPlayerController extends GetxController {
     try {
       final fetcher = _urlFetcher;
       if (fetcher != null) {
+        if (_showLoadingWhileResolving) isLoading.value = true;
         try {
           final episode = playlist[index];
           final playUrl = await fetcher(episode);
@@ -775,6 +845,7 @@ class MusicPlayerController extends GetxController {
       // 兜底：走 UI 层回调
       onPlayCompleted?.call();
     } finally {
+      if (_showLoadingWhileResolving) isLoading.value = false;
       _handler.isSwitchingTrack = false;
       _handler.notifyStateChanged();
     }

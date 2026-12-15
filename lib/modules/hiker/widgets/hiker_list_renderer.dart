@@ -4,17 +4,20 @@ import 'dart:convert';
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:yuanying/common/widgets/image_viewer/header_network_image.dart';
 import 'package:yuanying/modules/action/widgets/simple_html_text.dart';
 import 'package:yuanying/modules/hiker/models/hiker_image_spec.dart';
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
 import 'package:yuanying/modules/hiker/services/hiker_web_dom_parser_js.dart';
 import 'package:yuanying/modules/hiker/services/hiker_web_bridge_host.dart';
 import 'package:yuanying/modules/hiker/services/hiker_web_resource_registry.dart';
+import 'package:yuanying/modules/hiker/services/hiker_text_sanitizer.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_col_type.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_expand_button.dart';
@@ -63,6 +66,18 @@ const _lineBoundaryTypes = <String>{
 bool _isEmptyEmbeddedWebViewUrl(String value) {
   final uri = Uri.tryParse(value.trim());
   return uri != null && uri.scheme == 'hiker' && uri.host == 'empty';
+}
+
+bool hikerUsesFullPageAutoWebView(List<HikerItem> items) {
+  if (items.length != 1) return false;
+  final item = items.single;
+  if (HikerColTypeRegistry.normalize(item) != 'x5_webview_single') {
+    return false;
+  }
+  return item.desc
+      .split('&&')
+      .map((value) => value.trim().toLowerCase())
+      .contains('auto');
 }
 
 @visibleForTesting
@@ -164,6 +179,9 @@ class HikerListRenderer extends StatelessWidget {
     this.onWebUrlInterceptor,
     this.pageHorizontalInset = 0,
     this.immersiveTheme = false,
+    this.pageViewportHeight,
+    this.imagePageUrl = '',
+    this.imageUserAgent = '',
     this.revision = 0,
     this.forceSyncRevision = 0,
   });
@@ -181,6 +199,9 @@ class HikerListRenderer extends StatelessWidget {
   onWebUrlInterceptor;
   final int pageHorizontalInset;
   final bool immersiveTheme;
+  final double? pageViewportHeight;
+  final String imagePageUrl;
+  final String imageUserAgent;
   final int revision;
   final int forceSyncRevision;
 
@@ -188,189 +209,196 @@ class HikerListRenderer extends StatelessWidget {
   Widget build(BuildContext context) {
     final landscape =
         MediaQuery.sizeOf(context).width > MediaQuery.sizeOf(context).height;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final children = <HikerStaggeredEntry>[];
-        Widget buildItem(
-          HikerItem item,
-          String type, {
-          bool dense = false,
-        }) {
-          return _HikerGridItem(
-            item: item,
-            type: type,
-            dense: dense,
-            onOpen: onOpen,
-            onInput: onInput,
-            onInputChange: onInputChange,
-            onLoadMore: onLoadMore,
-            onLongAction: onLongAction,
-            onOpenUrl: onOpenUrl,
-            onWebPlayback: onWebPlayback,
-            onWebRule: onWebRule,
-            onWebUrlInterceptor: onWebUrlInterceptor,
-            pageHorizontalInset: pageHorizontalInset,
-            immersiveTheme: immersiveTheme,
-            revision: revision,
-            forceSyncRevision: forceSyncRevision,
-          );
-        }
-
-        Widget present(
-          HikerItem item,
-          String type, {
-          bool dense = false,
-        }) {
-          final child = buildItem(item, type, dense: dense);
-          if (!item.extra.lineVisible || !_lineBoundaryTypes.contains(type)) {
-            return child;
-          }
-          return _HikerLineBoundary(child: child);
-        }
-
-        double edgeInsetFor(HikerItem item, String type) {
-          if (pageHorizontalInset <= 0) return 0;
-          final fullBleed =
-              HikerColTypeRegistry.isPageFullBleed(type) ||
-              item.extra.nativeView?.kind == 'movieDetailHeader';
-          if (fullBleed) return 0;
-          return pageHorizontalInset.toDouble();
-        }
-
-        Widget withVerticalSpacing(Widget child, String type) {
-          final padding = switch (type) {
-            'pic_2_card' => const EdgeInsets.only(bottom: 12),
-            'pic_3' || 'pic_3_square' => const EdgeInsets.only(top: 3),
-            'pic_2' => const EdgeInsets.symmetric(vertical: 6),
-            'card_pic_1' ||
-            'card_pic_2' ||
-            'card_pic_2_2' ||
-            'card_pic_2_2_left' ||
-            'card_pic_3' ||
-            'card_pic_3_center' => const EdgeInsets.symmetric(vertical: 7),
-            'icon_2' || 'icon_2_round' => const EdgeInsets.symmetric(
-              vertical: 5,
-            ),
-            'icon_3_fill' ||
-            'icon_3_round_fill' => const EdgeInsets.symmetric(vertical: 5),
-            'icon_small_3' ||
-            'icon_4' ||
-            'icon_round_4' ||
-            'icon_small_4' ||
-            'icon_round_small_4' ||
-            'icon_4_card' ||
-            'icon_5' ||
-            'icon_5_no_crop' => const EdgeInsets.only(top: 15, bottom: 10),
-            'text_2' ||
-            'text_3' ||
-            'text_4' => const EdgeInsets.symmetric(vertical: 5),
-            'text_5' => const EdgeInsets.symmetric(vertical: 3),
-            'movie_2' ||
-            'movie_3' ||
-            'movie_3_marquee' => const EdgeInsets.symmetric(vertical: 6),
-            _ => EdgeInsets.zero,
-          };
-          if (padding == EdgeInsets.zero) return child;
-          return Padding(
-            key: ValueKey('hiker-item-spacing-$type'),
-            padding: padding,
-            child: child,
-          );
-        }
-
-        var x5Count = 0;
-        for (var index = 0; index < items.length; index++) {
-          final item = items[index];
-          final type = HikerColTypeRegistry.normalize(item);
-          if (type == 'x5_webview_single' && x5Count++ > 0) {
-            continue;
-          }
-          if (type == 'flex_button' || type == 'scroll_button') {
-            final group = <HikerItem>[item];
-            while (index + 1 < items.length) {
-              final next = HikerColTypeRegistry.normalize(items[index + 1]);
-              if (next != type) break;
-              group.add(items[++index]);
-            }
-            children.add(
-              HikerStaggeredEntry(
-                span: 60,
-                horizontalInset: HikerColTypeTable.leftRight(type),
-                edgeInset: edgeInsetFor(item, type),
-                child: _ButtonGroup(
-                  items: group,
-                  scroll: type == 'scroll_button',
-                  onOpen: onOpen,
-                  onLongAction: onLongAction,
-                ),
-              ),
+    return HikerImageContext(
+      pageUrl: imagePageUrl,
+      userAgent: imageUserAgent,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final children = <HikerStaggeredEntry>[];
+          Widget buildItem(
+            HikerItem item,
+            String type, {
+            bool dense = false,
+          }) {
+            return _HikerGridItem(
+              item: item,
+              type: type,
+              dense: dense,
+              onOpen: onOpen,
+              onInput: onInput,
+              onInputChange: onInputChange,
+              onLoadMore: onLoadMore,
+              onLongAction: onLongAction,
+              onOpenUrl: onOpenUrl,
+              onWebPlayback: onWebPlayback,
+              onWebRule: onWebRule,
+              onWebUrlInterceptor: onWebUrlInterceptor,
+              pageHorizontalInset: pageHorizontalInset,
+              immersiveTheme: immersiveTheme,
+              pageViewportHeight: pageViewportHeight,
+              revision: revision,
+              forceSyncRevision: forceSyncRevision,
             );
-            continue;
           }
-          if (type == 'card_pic_2_2' || type == 'card_pic_2_2_left') {
-            final adjacent = index + 1 < items.length ? items[index + 1] : null;
-            if (adjacent != null &&
-                HikerColTypeRegistry.normalize(adjacent) == type) {
-              index++;
+
+          Widget present(
+            HikerItem item,
+            String type, {
+            bool dense = false,
+          }) {
+            final child = buildItem(item, type, dense: dense);
+            if (!item.extra.lineVisible || !_lineBoundaryTypes.contains(type)) {
+              return child;
+            }
+            return _HikerLineBoundary(child: child);
+          }
+
+          double edgeInsetFor(HikerItem item, String type) {
+            if (pageHorizontalInset <= 0) return 0;
+            final fullBleed =
+                HikerColTypeRegistry.isPageFullBleed(type) ||
+                item.extra.nativeView?.kind == 'movieDetailHeader';
+            if (fullBleed) return 0;
+            return pageHorizontalInset.toDouble();
+          }
+
+          Widget withVerticalSpacing(Widget child, String type) {
+            final padding = switch (type) {
+              'pic_2_card' => const EdgeInsets.only(bottom: 12),
+              'pic_3' || 'pic_3_square' => const EdgeInsets.only(top: 3),
+              'pic_2' => const EdgeInsets.symmetric(vertical: 6),
+              'card_pic_1' ||
+              'card_pic_2' ||
+              'card_pic_2_2' ||
+              'card_pic_2_2_left' ||
+              'card_pic_3' ||
+              'card_pic_3_center' => const EdgeInsets.symmetric(vertical: 7),
+              'icon_2' || 'icon_2_round' => const EdgeInsets.symmetric(
+                vertical: 5,
+              ),
+              'icon_3_fill' ||
+              'icon_3_round_fill' => const EdgeInsets.symmetric(vertical: 5),
+              'icon_small_3' ||
+              'icon_4' ||
+              'icon_round_4' ||
+              'icon_small_4' ||
+              'icon_round_small_4' ||
+              'icon_4_card' ||
+              'icon_5' ||
+              'icon_5_no_crop' => const EdgeInsets.only(top: 15, bottom: 10),
+              'text_2' ||
+              'text_3' ||
+              'text_4' => const EdgeInsets.symmetric(vertical: 5),
+              'text_5' => const EdgeInsets.symmetric(vertical: 3),
+              'movie_2' ||
+              'movie_3' ||
+              'movie_3_marquee' => const EdgeInsets.symmetric(vertical: 6),
+              _ => EdgeInsets.zero,
+            };
+            if (padding == EdgeInsets.zero) return child;
+            return Padding(
+              key: ValueKey('hiker-item-spacing-$type'),
+              padding: padding,
+              child: child,
+            );
+          }
+
+          var x5Count = 0;
+          for (var index = 0; index < items.length; index++) {
+            final item = items[index];
+            final type = HikerColTypeRegistry.normalize(item);
+            if (type == 'x5_webview_single' && x5Count++ > 0) {
+              continue;
+            }
+            if (type == 'flex_button' || type == 'scroll_button') {
+              final group = <HikerItem>[item];
+              while (index + 1 < items.length) {
+                final next = HikerColTypeRegistry.normalize(items[index + 1]);
+                if (next != type) break;
+                group.add(items[++index]);
+              }
               children.add(
                 HikerStaggeredEntry(
-                  span: HikerColTypeTable.span(
-                    type,
-                    landscape: landscape,
-                  ),
+                  span: 60,
                   horizontalInset: HikerColTypeTable.leftRight(type),
                   edgeInset: edgeInsetFor(item, type),
-                  child: _CardPairGroup(
-                    key: const ValueKey('hiker-card-pair-group'),
-                    first: present(item, type),
-                    second: present(adjacent, type),
+                  child: _ButtonGroup(
+                    items: group,
+                    scroll: type == 'scroll_button',
+                    onOpen: onOpen,
+                    onLongAction: onLongAction,
                   ),
                 ),
               );
               continue;
             }
-          }
-          if (type == 'icon_small_3') {
-            final group = <HikerItem>[item];
-            while (index + 1 < items.length) {
-              final next = items[index + 1];
-              if (HikerColTypeRegistry.normalize(next) != type) break;
-              group.add(items[++index]);
-            }
-            for (final entry in group) {
-              children.add(
-                HikerStaggeredEntry(
-                  span: HikerColTypeTable.span(
-                    type,
-                    landscape: landscape,
-                  ),
-                  horizontalInset: HikerColTypeTable.leftRight(type),
-                  edgeInset: edgeInsetFor(entry, type),
-                  child: withVerticalSpacing(
-                    present(
-                      entry,
+            if (type == 'card_pic_2_2' || type == 'card_pic_2_2_left') {
+              final adjacent = index + 1 < items.length
+                  ? items[index + 1]
+                  : null;
+              if (adjacent != null &&
+                  HikerColTypeRegistry.normalize(adjacent) == type) {
+                index++;
+                children.add(
+                  HikerStaggeredEntry(
+                    span: HikerColTypeTable.span(
                       type,
-                      dense: group.length >= 4,
+                      landscape: landscape,
                     ),
-                    type,
+                    horizontalInset: HikerColTypeTable.leftRight(type),
+                    edgeInset: edgeInsetFor(item, type),
+                    child: _CardPairGroup(
+                      key: const ValueKey('hiker-card-pair-group'),
+                      first: present(item, type),
+                      second: present(adjacent, type),
+                    ),
                   ),
-                ),
-              );
+                );
+                continue;
+              }
             }
-            continue;
+            if (type == 'icon_small_3') {
+              final group = <HikerItem>[item];
+              while (index + 1 < items.length) {
+                final next = items[index + 1];
+                if (HikerColTypeRegistry.normalize(next) != type) break;
+                group.add(items[++index]);
+              }
+              for (final entry in group) {
+                children.add(
+                  HikerStaggeredEntry(
+                    span: HikerColTypeTable.span(
+                      type,
+                      landscape: landscape,
+                    ),
+                    horizontalInset: HikerColTypeTable.leftRight(type),
+                    edgeInset: edgeInsetFor(entry, type),
+                    child: withVerticalSpacing(
+                      present(
+                        entry,
+                        type,
+                        dense: group.length >= 4,
+                      ),
+                      type,
+                    ),
+                  ),
+                );
+              }
+              continue;
+            }
+            final span = HikerColTypeTable.span(type, landscape: landscape);
+            children.add(
+              HikerStaggeredEntry(
+                span: span,
+                horizontalInset: HikerColTypeTable.leftRight(type),
+                edgeInset: edgeInsetFor(item, type),
+                child: withVerticalSpacing(present(item, type), type),
+              ),
+            );
           }
-          final span = HikerColTypeTable.span(type, landscape: landscape);
-          children.add(
-            HikerStaggeredEntry(
-              span: span,
-              horizontalInset: HikerColTypeTable.leftRight(type),
-              edgeInset: edgeInsetFor(item, type),
-              child: withVerticalSpacing(present(item, type), type),
-            ),
-          );
-        }
-        return HikerStaggeredLayout(entries: children);
-      },
+          return HikerStaggeredLayout(entries: children);
+        },
+      ),
     );
   }
 }

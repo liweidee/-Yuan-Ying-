@@ -15,6 +15,10 @@ class IntroController extends GetxController {
   final RxBool isFavorite = false.obs;
   final RxBool episodeOrderReversed = false.obs;
   final RxString sourceName = ''.obs;
+  bool _supportsFavorite = true;
+  bool _supportsHistory = true;
+  bool get supportsFavorite => _supportsFavorite;
+  bool get supportsHistory => _supportsHistory;
 
   // 路由传入的原始 vodId（完整 URL）
   String? originalVodId;
@@ -43,6 +47,15 @@ class IntroController extends GetxController {
     siteConfig = site;
   }
 
+  void setPlaybackCapabilities({
+    bool supportsFavorite = true,
+    bool supportsHistory = true,
+  }) {
+    _supportsFavorite = supportsFavorite;
+    _supportsHistory = supportsHistory;
+    if (!supportsFavorite) isFavorite.value = false;
+  }
+
   void setVideoDetail(VideoDetail detail) {
     videoDetail.value = detail;
     displaySourceIndex.value = 0;
@@ -57,6 +70,10 @@ class IntroController extends GetxController {
   }
 
   void _loadFavoriteStatus() {
+    if (!_supportsFavorite) {
+      isFavorite.value = false;
+      return;
+    }
     final vodId = originalVodId;
     if (vodId == null || vodId.isEmpty) {
       isFavorite.value = false;
@@ -83,6 +100,10 @@ class IntroController extends GetxController {
     final detail = videoDetail.value;
 
     if (detail == null) return;
+    if (!_supportsFavorite) {
+      SmartDialog.showToast('小程序暂不支持收藏');
+      return;
+    }
 
     // 推送模式（本地文件 / WebDAV / Emby / Jellyfin / FTP / SMB / AList / 飞牛 等）没有 originalVodId，
     // 无法构造收藏记录，直接提示用户
@@ -211,6 +232,8 @@ class IntroController extends GetxController {
   void onClose() {
     videoDetail.value = null;
     siteConfig = null;
+    _supportsFavorite = true;
+    _supportsHistory = true;
     super.onClose();
   }
 }

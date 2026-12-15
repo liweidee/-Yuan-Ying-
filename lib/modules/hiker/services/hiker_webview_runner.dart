@@ -40,17 +40,28 @@ abstract final class HikerWebViewRunner {
     Map<String, String> headers = const {},
     String? userAgent,
     Duration timeout = const Duration(seconds: 30),
+    String initScript = '',
+    bool injectAtDocumentStart = false,
+    Duration pollInterval = const Duration(milliseconds: 250),
   }) {
     return _run(
       url,
       headers: headers,
       userAgent: userAgent,
       timeout: timeout,
+      initScript: initScript,
+      injectAtDocumentStart: injectAtDocumentStart,
+      repeatUntilNonEmpty: true,
+      pollInterval: pollInterval,
       evaluate:
           '''(() => {
-        const value = (() => { $code })();
-        if (value == null) return '';
-        return typeof value === 'string' ? value : JSON.stringify(value);
+        try {
+          const value = eval(${jsonEncode(code)});
+          if (value == null) return '';
+          return typeof value === 'string' ? value : JSON.stringify(value);
+        } catch (_) {
+          return '';
+        }
       })()''',
     );
   }
@@ -294,6 +305,10 @@ abstract final class HikerWebViewRunner {
     required String? userAgent,
     required Duration timeout,
     required String evaluate,
+    String initScript = '',
+    bool injectAtDocumentStart = false,
+    bool repeatUntilNonEmpty = false,
+    Duration pollInterval = const Duration(milliseconds: 250),
   }) async {
     final created = Completer<InAppWebViewController>();
     final loaded = Completer<void>();
@@ -310,6 +325,15 @@ abstract final class HikerWebViewRunner {
           transparentBackground: true,
           userAgent: userAgent,
         ),
+        initialUserScripts: initScript.isNotEmpty && injectAtDocumentStart
+            ? UnmodifiableListView([
+                UserScript(
+                  source: initScript,
+                  injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+                  forMainFrameOnly: true,
+                ),
+              ])
+            : null,
         onWebViewCreated: (value) {
           if (!created.isCompleted) created.complete(value);
         },
@@ -334,13 +358,34 @@ abstract final class HikerWebViewRunner {
       if (failed.isCompleted) {
         throw StateError(await failed.future);
       }
-      final result = await webController.evaluateJavascript(source: evaluate);
-      if (result == null) return '';
-      if (result is String) return result;
-      try {
-        return jsonEncode(result);
-      } catch (_) {
-        return result.toString();
+      if (initScript.isNotEmpty) {
+        try {
+          await webController.evaluateJavascript(source: initScript);
+        } catch (_) {
+          // 海阔注入失败仍会重试执行取链规则；这里保持同样容错。
+        }
+      }
+      final deadline = DateTime.now().add(timeout);
+      while (true) {
+        final result = await webController.evaluateJavascript(
+          source: evaluate,
+        );
+        final value = result == null
+            ? ''
+            : result is String
+            ? result
+            : () {
+                try {
+                  return jsonEncode(result);
+                } catch (_) {
+                  return result.toString();
+                }
+              }();
+        if (!repeatUntilNonEmpty || value.trim().isNotEmpty) {
+          return value;
+        }
+        if (!DateTime.now().isBefore(deadline)) return '';
+        await Future<void>.delayed(pollInterval);
       }
     } finally {
       await headless?.dispose();

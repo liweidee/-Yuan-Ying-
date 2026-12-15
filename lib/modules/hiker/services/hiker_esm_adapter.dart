@@ -70,6 +70,7 @@ abstract final class HikerEsmAdapter {
 
   static String transform(String source) {
     var output = _normalizeRhinoSyntax(source);
+    output = transformRegExpTests(output);
     if (!looksLikeEsm(output)) return output;
     final exported = <String, String>{};
 
@@ -190,6 +191,102 @@ abstract final class HikerEsmAdapter {
     }
     output.write(source.substring(offset));
     return output.toString();
+  }
+
+  /// QuickJS 会在字节码中内联正则字面量的 `.test()`，绕过 JS 层覆写，
+  /// 导致后续 `RegExp.$1` 没有更新。仅对可静态确认是 RegExp 的接收者
+  /// 改写为等价的 `.exec() !== null`，保持 lastIndex 和判定结果一致。
+  static String transformRegExpTests(String source) {
+    var output = source;
+    for (var round = 0; round < 20; round++) {
+      final mask = _CodeMask.scan(output);
+      final regexVariables = <String>{};
+      for (final match in RegExp(
+        r'''\b(?:var|let|const)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:/(?![/*])|new\s+RegExp\b)''',
+      ).allMatches(output)) {
+        if (mask.isCodeRange(match.start, match.end)) {
+          regexVariables.add(match[1]!);
+        }
+      }
+      final calls = <({int start, int dot, int open, int end})>[];
+      for (final match in RegExp(r'\.test\s*\(').allMatches(output)) {
+        if (!mask.isCodeRange(match.start, match.end)) continue;
+        final start = _regExpReceiverStart(
+          output,
+          mask,
+          match.start,
+          regexVariables,
+        );
+        if (start == null) continue;
+        final open = match.end - 1;
+        final end = _matchingDelimiter(output, mask, open, '(', ')');
+        if (end == null) continue;
+        calls.add((start: start, dot: match.start, open: open, end: end));
+      }
+      if (calls.isEmpty) return output;
+      final innermost = [
+        for (final call in calls)
+          if (!calls.any(
+            (other) => other.start > call.start && other.end < call.end,
+          ))
+            call,
+      ];
+      final ordered = List.of(innermost)
+        ..sort((left, right) => left.start.compareTo(right.start));
+      final buffer = StringBuffer();
+      var offset = 0;
+      for (final call in ordered) {
+        buffer.write(output.substring(offset, call.start));
+        if (output[call.start] == '/') {
+          buffer
+            ..write('(RegExp.prototype.test.call(')
+            ..write(output.substring(call.start, call.dot))
+            ..write(', ')
+            ..write(output.substring(call.open + 1, call.end).trimLeft())
+            ..write('))');
+        } else {
+          buffer
+            ..write('(')
+            ..write(output.substring(call.start, call.dot))
+            ..write('.exec')
+            ..write(output.substring(call.open, call.end + 1))
+            ..write(' !== null)');
+        }
+        offset = call.end + 1;
+      }
+      buffer.write(output.substring(offset));
+      output = buffer.toString();
+    }
+    return output;
+  }
+
+  static int? _regExpReceiverStart(
+    String source,
+    _CodeMask mask,
+    int dot,
+    Set<String> regexVariables,
+  ) {
+    var index = dot - 1;
+    while (index >= 0 && _CodeMask._isWhitespace(source[index])) {
+      index--;
+    }
+    if (index < 0) return null;
+    if (!mask.isCodeRange(index, index + 1)) {
+      while (index >= 0 && !mask.isCodeRange(index, index + 1)) {
+        index--;
+      }
+      return index + 1;
+    }
+    if (!_CodeMask._isIdentifierPart(source[index])) return null;
+    final end = index + 1;
+    while (index >= 0 &&
+        (_CodeMask._isIdentifierPart(source[index]) || source[index] == '.')) {
+      index--;
+    }
+    final start = index + 1;
+    final receiver = source.substring(start, end);
+    final name = receiver.split('.').last;
+    return regexVariables.contains(name) ? start : null;
   }
 
   static String? _previousCodeCharacter(

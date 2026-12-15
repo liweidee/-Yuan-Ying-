@@ -80,6 +80,7 @@ class _ButtonGroupState extends State<_ButtonGroup> {
 
   Widget _button(BuildContext context, HikerItem item) {
     final colors = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final explicitColor = item.extra.textColor == 0
         ? null
         : Color(item.extra.textColor);
@@ -87,9 +88,19 @@ class _ButtonGroupState extends State<_ButtonGroup> {
       item.extra.backgroundColor,
     );
     final selected = item.selected;
-    final foreground =
-        explicitColor ??
-        (selected ? HikerStyleTokens.selectedText : colors.onSurface);
+    final defaultForeground = selected
+        ? dark
+              ? colors.primary
+              : HikerStyleTokens.selectedText
+        : colors.onSurface;
+    final defaultBackground = selected
+        ? dark
+              ? colors.primaryContainer.withValues(alpha: 0.68)
+              : HikerStyleTokens.selectedFill
+        : dark
+        ? colors.surfaceContainerHighest
+        : HikerStyleTokens.compactFill;
+    final foreground = explicitColor ?? defaultForeground;
     return GestureDetector(
       onLongPress: () {
         final custom = item.extra.longClick;
@@ -100,10 +111,7 @@ class _ButtonGroupState extends State<_ButtonGroup> {
       child: OutlinedButton(
         onPressed: () => widget.onOpen(item),
         style: OutlinedButton.styleFrom(
-          backgroundColor:
-              explicitBackground ??
-              (selected ? HikerStyleTokens.selectedFill : null) ??
-              HikerStyleTokens.compactFill,
+          backgroundColor: explicitBackground ?? defaultBackground,
           foregroundColor: foreground,
           side: BorderSide.none,
           padding: widget.scroll
