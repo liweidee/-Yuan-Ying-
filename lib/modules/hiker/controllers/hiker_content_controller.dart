@@ -133,6 +133,12 @@ class HikerContentController extends GetxController {
   String get displayTitle =>
       title.value.isEmpty ? rule.displayTitle : title.value;
 
+  /// 复制页面链接时恢复请求前的完整标识，保持与海阔一致。
+  String get copyablePageUrl {
+    final source = pageFlags.value?.source.trim() ?? '';
+    return source.isNotEmpty ? source : currentUrl;
+  }
+
   /// 海阔 883 只允许二级页和 hiker://page 子页面使用沉浸式布局。
   bool get isSecondaryPage =>
       pageRule != null || _activeType == HikerExecutionType.detail;
@@ -286,7 +292,8 @@ class HikerContentController extends GetxController {
     lastActionTarget.value = sourceUrl;
     lastActionError.value = '';
     if (url.isEmpty || url == 'hiker://empty') return;
-    if (_isDynamicCurrentPageUrl(url)) {
+    final ruleParts = _splitRuleModifiers(url);
+    if (_isDynamicCurrentPageUrl(url) && ruleParts.ruleCode == null) {
       if (!flags.noHistory && !flags.noRecordHistory) {
         _rememberCurrent();
       }
@@ -480,7 +487,6 @@ class HikerContentController extends GetxController {
     }
     // 883 先识别 @rule/@lazyRule，再判断媒体、图片或 WebView。
     // #noLoading# 等标记会被先移除，所以这里必须拿到尚未截断的 url。
-    final ruleParts = _splitRuleModifiers(url);
     if (ruleParts.ruleCode != null) {
       final codeRule = HikerRule(
         raw: {
@@ -1098,7 +1104,7 @@ return __handler(MY_PARAMS);
   }) async {
     if (!expectAudio) {
       // 883 视频播放器切集解析显示短暂提示，音乐模式不显示全局加载弹窗。
-      showHikerToast('动态解析规则中，请稍候');
+      showHikerToast('动态解析规则中...');
     }
     final parts = _splitRuleModifiers(item.url.trim());
     final code = parts.ruleCode;
@@ -1226,7 +1232,7 @@ return __handler(MY_PARAMS);
   }) async {
     final showLoading = flags?.noLoading != true;
     if (showLoading) {
-      loadingMessage.value = '动态解析规则中，请稍候';
+      loadingMessage.value = '动态解析规则中...';
       loadingOverlayEnabled.value = true;
       loading.value = true;
     }
@@ -1463,7 +1469,7 @@ return __handler(MY_PARAMS);
         loading.value && loadingOverlayEnabled.value && items.isNotEmpty;
     final showLoading =
         showFeedback && flags?.noLoading != true && !usePageLoading;
-    if (showLoading) showHikerLoading('动态解析规则中，请稍候');
+    if (showLoading) showHikerLoading('动态解析规则中...');
     try {
       var current = target;
       for (var depth = 0; depth < 4; depth++) {

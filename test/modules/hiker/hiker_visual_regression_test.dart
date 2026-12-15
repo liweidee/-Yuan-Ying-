@@ -9,6 +9,37 @@ import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
 void main() {
   String? goldenFontFamily;
 
+  HikerItem webItem(String desc) => HikerItem(
+    raw: {
+      'col_type': 'x5_webview_single',
+      'url': 'https://example.test/',
+      'desc': desc,
+      'extra': <String, dynamic>{},
+    },
+  );
+
+  test('WebView 100%&&float 跟随小程序内容视口', () {
+    expect(
+      hikerEmbeddedWebViewHeight(
+        webItem('100%&&float'),
+        const Size(390, 844),
+        pageViewportHeight: 754,
+      ),
+      754,
+    );
+  });
+
+  test('WebView screen-10 使用内容视口并扣除规则高度', () {
+    expect(
+      hikerEmbeddedWebViewHeight(
+        webItem('list&&screen-10'),
+        const Size(390, 844),
+        pageViewportHeight: 754,
+      ),
+      744,
+    );
+  });
+
   setUpAll(() async {
     if (!Platform.isWindows) return;
     final windowsDir = Platform.environment['WINDIR'] ?? r'C:\Windows';

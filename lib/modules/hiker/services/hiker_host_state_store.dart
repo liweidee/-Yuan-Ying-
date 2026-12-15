@@ -6,7 +6,6 @@ class HikerHostStateStore {
 
   final Box<dynamic> settingsBox;
   static final Map<String, Map<String, String>> _cookies = {};
-  static final Map<String, String> _variables = {};
   static final Map<String, Object?> _globalMap = {};
 
   Object? getStored(String key, Object? fallback) {
@@ -22,24 +21,19 @@ class HikerHostStateStore {
   }
 
   String getVariable(String key, Object? fallback) {
-    return _variables[key] ?? fallback?.toString() ?? '';
+    return HikerRuntimeVariables.get(key, fallback);
   }
 
   void putVariable(String key, Object? value) {
-    if (key.isEmpty) return;
-    _variables[key] = value is String ? value : jsonEncode(value);
+    HikerRuntimeVariables.put(key, value);
   }
 
   void clearVariable(String key) {
-    _variables.remove(key);
+    HikerRuntimeVariables.clear(key);
   }
 
   List<String> listMyVarKeys(String ruleTitle) {
-    final prefix = '$ruleTitle@';
-    return [
-      for (final key in _variables.keys)
-        if (key.startsWith(prefix)) key.substring(prefix.length),
-    ];
+    return HikerRuntimeVariables.keysWithPrefix('$ruleTitle@');
   }
 
   bool hasGlobal(String key) => _globalMap.containsKey(key);

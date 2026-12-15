@@ -237,23 +237,15 @@ class _MovieBlurCard extends StatelessWidget {
     final topInset = immersiveTheme
         ? (statusBarHeight > 0 ? statusBarHeight : 21.0) + 64.0
         : 85.0;
-    final gradientColors = dark
-        ? const [
-            Color(0x00000000),
-            Color(0x00000000),
-            Color(0x00000000),
-            Color(0x801B1B1B),
-            Color(0x801B1B1B),
-            Color(0x991B1B1B),
-          ]
-        : const [
-            Color(0x00FFFFFF),
-            Color(0x00FFFFFF),
-            Color(0x00FFFFFF),
-            Color(0x80FFFFFF),
-            Color(0x80FFFFFF),
-            Color(0x99FFFFFF),
-          ];
+    final fadeColor = colors.surface;
+    final gradientColors = [
+      fadeColor.withValues(alpha: 0),
+      fadeColor.withValues(alpha: 0),
+      fadeColor.withValues(alpha: 0),
+      fadeColor.withValues(alpha: 0.5),
+      fadeColor,
+      fadeColor,
+    ];
     return Stack(
       key: const ValueKey('hiker-movie-blur-card'),
       children: [
@@ -265,25 +257,21 @@ class _MovieBlurCard extends StatelessWidget {
           ),
         ),
         Positioned.fill(
-          child: ClipRect(
-            child: ImageFiltered(
-              imageFilter: ui.ImageFilter.blur(sigmaX: 25, sigmaY: 25),
-              child: _HikerImage(
-                url: item.pic,
-                fallbackReferer: imageReferer,
-                showErrorIcon: false,
-              ),
-            ),
+          child: _MovieBlurBackdrop(
+            url: item.pic,
+            fallbackReferer: imageReferer,
           ),
         ),
         Positioned.fill(
           child: ColoredBox(
+            key: const ValueKey('hiker-movie-blur-scrim'),
             color: dark ? const Color(0x80000000) : const Color(0x80FFFFFF),
           ),
         ),
         if (item.extra.gradient)
           Positioned.fill(
             child: DecoratedBox(
+              key: const ValueKey('hiker-movie-blur-gradient'),
               decoration: BoxDecoration(
                 gradient: LinearGradient(
                   colors: gradientColors,
@@ -353,6 +341,44 @@ class _MovieBlurCard extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _MovieBlurBackdrop extends StatelessWidget {
+  const _MovieBlurBackdrop({
+    required this.url,
+    required this.fallbackReferer,
+  });
+
+  final String url;
+  final String fallbackReferer;
+
+  // 883 先将封面缩到 1/12 再模糊；高半径配合边缘钳制可避免透明边发白。
+  static const double _sigma = 160;
+  // 补偿 sRGB 高半径模糊造成的灰白化，使背景主色与 883 对齐。
+  static const Color _tone = Color(0xFFECE2DF);
+
+  @override
+  Widget build(BuildContext context) {
+    return ClipRect(
+      child: ColorFiltered(
+        colorFilter: const ColorFilter.mode(_tone, BlendMode.multiply),
+        child: ImageFiltered(
+          key: const ValueKey('hiker-movie-blur-filter'),
+          imageFilter: ui.ImageFilter.blur(
+            sigmaX: _sigma,
+            sigmaY: _sigma,
+            tileMode: ui.TileMode.clamp,
+          ),
+          child: _HikerImage(
+            url: url,
+            fallbackReferer: fallbackReferer,
+            fit: BoxFit.cover,
+            showErrorIcon: false,
+          ),
+        ),
+      ),
     );
   }
 }

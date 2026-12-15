@@ -263,10 +263,10 @@ class _PictureItem extends StatelessWidget {
             ],
           ),
         ),
-        const ColoredBox(
-          key: ValueKey('hiker-pic-one-gap'),
-          color: HikerStyleTokens.lineBlank,
-          child: SizedBox(height: 12, width: double.infinity),
+        ColoredBox(
+          key: const ValueKey('hiker-pic-one-gap'),
+          color: HikerStyleTokens.lineBlankFor(context),
+          child: const SizedBox(height: 12, width: double.infinity),
         ),
       ],
     );

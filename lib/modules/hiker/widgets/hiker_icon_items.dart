@@ -4,12 +4,14 @@ class _IconItem extends StatelessWidget {
   const _IconItem({
     required this.item,
     required this.type,
+    required this.index,
     required this.onTap,
     this.dense = false,
   });
 
   final HikerItem item;
   final String type;
+  final int index;
   final VoidCallback onTap;
   final bool dense;
 
@@ -142,17 +144,70 @@ class _IconItem extends StatelessWidget {
         : type.startsWith('icon_2')
         ? 28.0
         : 32.0;
+    final usesLoadFailedIcon = const {
+      'icon_2',
+      'icon_2_round',
+      'icon_3_fill',
+      'icon_3_round_fill',
+    }.contains(type);
+    final showsInitial = const {
+      'icon_4',
+      'icon_round_4',
+      'icon_small_4',
+      'icon_round_small_4',
+      'icon_4_card',
+      'icon_5',
+      'icon_5_no_crop',
+    }.contains(type);
+    final initial = showsInitial ? _hikerInitialFromTitle(item.title) : '';
+    final errorPlaceholderColor = showsInitial
+        ? HikerStyleTokens.imageFailurePlaceholders[index.abs() % 6]
+        : null;
     final image = item.pic.isEmpty
-        ? Icon(
-            Icons.widgets_outlined,
-            size: imageSize,
-            color: Theme.of(context).colorScheme.primary,
-          )
+        ? showsInitial
+              ? _HikerImage(
+                  url: '',
+                  placeholderText: initial,
+                  placeholderTextStyle: type == 'icon_4_card'
+                      ? const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        )
+                      : const TextStyle(
+                          color: Color(0xFF666666),
+                          fontSize: 18,
+                          fontWeight: FontWeight.w700,
+                        ),
+                  errorPlaceholderColor: errorPlaceholderColor,
+                )
+              : usesLoadFailedIcon
+              ? const _HikerImage(
+                  url: '',
+                  placeholder: _HikerImagePlaceholder.hikerLoadFailed,
+                )
+              : const SizedBox.shrink()
         : _HikerImage(
             url: item.pic,
             width: imageSize,
             height: imageSize,
             fit: type == 'icon_5_no_crop' ? BoxFit.contain : BoxFit.cover,
+            placeholder: usesLoadFailedIcon
+                ? _HikerImagePlaceholder.hikerLoadFailed
+                : _HikerImagePlaceholder.tile,
+            placeholderText: initial,
+            errorPlaceholderColor: errorPlaceholderColor,
+            placeholderTextStyle: type == 'icon_4_card'
+                ? const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  )
+                : const TextStyle(
+                    color: Color(0xFF666666),
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
           );
     final roundedImage = ClipRRect(
       borderRadius: BorderRadius.circular(circle ? 100 : 6),
@@ -225,7 +280,10 @@ class _IconItem extends StatelessWidget {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(circle ? 100 : 8),
-              child: image,
+              child: SizedBox.square(
+                dimension: imageSize,
+                child: image,
+              ),
             ),
             const SizedBox(height: 10),
             HikerStyledText(
@@ -363,6 +421,10 @@ class _HikerBuiltinImage {
     'test_pic': 'assets/images/bg/08.webp',
   };
 
+  static const _svgAssets = <String, String>{
+    'icon_load_failed': 'assets/hiker/icon_load_failed.svg',
+  };
+
   static const _icons = <String, IconData>{
     'account': Icons.account_circle_outlined,
     'bookmark': Icons.bookmark_border_rounded,
@@ -421,6 +483,31 @@ class _HikerBuiltinImage {
   }
 
   Widget build(BuildContext context) {
+    final catalogAsset = HikerBuiltinImageCatalog.assets[name];
+    if (catalogAsset != null) {
+      if (catalogAsset.endsWith('.svg')) {
+        return SizedBox.square(
+          key: ValueKey('hiker-builtin-image-$name'),
+          dimension: 36,
+          child: SvgPicture.asset(
+            catalogAsset,
+            key: ValueKey('hiker-builtin-svg-$name'),
+            fit: BoxFit.contain,
+          ),
+        );
+      }
+      return Image.asset(
+        catalogAsset,
+        key: ValueKey('hiker-builtin-image-$name'),
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => _icon(context),
+      );
+    }
+    if (name == 'placeholder') {
+      return const SizedBox.shrink(
+        key: ValueKey('hiker-builtin-image-placeholder'),
+      );
+    }
     final photo = _photoAssets[name];
     if (photo != null) {
       return Image.asset(
@@ -428,6 +515,18 @@ class _HikerBuiltinImage {
         key: ValueKey('hiker-builtin-image-$name'),
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => _icon(context),
+      );
+    }
+    final asset = _svgAssets[name];
+    if (asset != null) {
+      return SizedBox.square(
+        key: ValueKey('hiker-builtin-image-$name'),
+        dimension: 36,
+        child: SvgPicture.asset(
+          asset,
+          key: ValueKey('hiker-builtin-svg-$name'),
+          fit: BoxFit.contain,
+        ),
       );
     }
     final svg = _svgIcons[name];
@@ -480,3 +579,51 @@ class _HikerBuiltinImage {
     return Icons.widgets_outlined;
   }
 }
+
+String _hikerInitialFromTitle(String value) {
+  final text = hikerPlainText(value).trim();
+  if (text.isEmpty) return '';
+  final first = String.fromCharCode(text.runes.first);
+  try {
+    final bytes = const GbkCodec(allowInvalid: true).encode(first);
+    if (bytes.length == 2) {
+      int signedByte(int byte) => byte >= 128 ? byte - 256 : byte;
+      final code =
+          ((signedByte(bytes[0]) + 256) * 256 + (signedByte(bytes[1]) + 256)) -
+          65536;
+      for (final entry in _hikerPinyinInitialBounds.reversed) {
+        if (code >= entry.$1) return entry.$2;
+      }
+    }
+  } catch (_) {
+    // Non-GBK characters fall back to the original first character.
+  }
+  return first.toUpperCase();
+}
+
+// PinyinUtil.java 中 pyvalue/pystr 按首字母分组后的边界表。
+const _hikerPinyinInitialBounds = <(int, String)>[
+  (-20319, 'A'),
+  (-20283, 'B'),
+  (-19775, 'C'),
+  (-19218, 'D'),
+  (-18710, 'E'),
+  (-18526, 'F'),
+  (-18239, 'G'),
+  (-17922, 'H'),
+  (-17417, 'J'),
+  (-16474, 'K'),
+  (-16212, 'L'),
+  (-15640, 'M'),
+  (-15165, 'N'),
+  (-14922, 'O'),
+  (-14914, 'P'),
+  (-14630, 'Q'),
+  (-14149, 'R'),
+  (-14090, 'S'),
+  (-13318, 'T'),
+  (-12838, 'W'),
+  (-12556, 'X'),
+  (-11847, 'Y'),
+  (-11055, 'Z'),
+];

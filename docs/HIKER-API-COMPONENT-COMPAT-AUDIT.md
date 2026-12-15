@@ -237,3 +237,63 @@ Windows debug 真机另外执行了 ES6 语义探针，两套引擎均通过块�
 6. Windows `flutter_inappwebview` 的 `dealloc InAppWebView` 是测试退出销毁
    platform view 时的 native 生命周期日志，不是页面崩溃。数字图书馆当前
    `https://z-lib.by/` 返回 HTTP 503，属于目标站点状态，壳子需展示错误态。
+
+## 10. 组件样式、图片占位与默认图标审计
+
+### 10.1 几何与布局基线
+
+57 个 `col_type` 的枚举顺序、`itemType`、`leftRight`、竖横屏跨度和栅格单位
+继续逐项对齐 `ArticleColTypeEnum` 和 `ArticleListAdapter`；57 种类型全部可进入
+统一渲染器，未知类型回落到 `movie_3`。
+
+已补充或重新核对的行为：
+
+1. `line_blank` 和 `pic_1` 间隔使用主题感知颜色：浅色 `#F2F2F2`，深色
+   `#2D2D2D`。
+2. `movie_1_vertical_pic_blur` 的强模糊、遮罩、渐变和明暗主题收尾与 883
+   `MovieOneBlurColHolder`/`addShadowForMovieOne` 对齐，具体见
+   `docs/HIKER-DETAIL-HEADER-COMPONENTS.md`。
+3. `fypage + @rule` 卡片优先执行卡片内联规则，不再被 `detail_find_rule` 抢占。
+4. `java.lang.Thread.sleep` 不再是空操作，规则中的限流退避（例如青豆片单接口）
+   按海阔语义真实等待后重试。
+
+### 10.2 图片与图标占位
+
+海阔 883 的占位分三类：
+
+| 组件 | 海阔实现 | 源影实现 |
+| --- | --- | --- |
+| 普通图片/封面 | `shape_placeholder_radius`，`#F5F5F5`，圆角 `6dp` | `_HikerImage` 在首帧前显示同色圆角底；深色使用 `#2D2D2D` |
+| `icon_2`、`icon_2_round`、`icon_3_fill`、`icon_3_round_fill` | Glide 缩略图 `icon_load_failed`，加载中和失败均显示 | 已移植 883 的 `icon_load_failed.svg` 作为占位和失败图 |
+| `icon_4*`、`icon_5*`、`avatar` | 加载中灰色底叠加拼音首字母；失败后按位置循环 `shape_placeholder_radius_0..5` 六种彩色底并保留首字母 | 已移植六种颜色表和 883 的拼音首字母边界算法，加载/失败切换一致 |
+| `hiker://images/placeholder` | `drawable/nothing`，透明无内容 | 返回空组件 |
+| `hiker://images/icon_unknown` | `icon_unknown` 向量 | 已移植 `icon_unknown.svg` |
+
+组件图片请求失败时不再统一绘制自造的 Material 破图图标，避免与海阔的灰色占位
+或 `icon_load_failed` 产生二次视觉差异。
+
+`ImageUrlMapEnum` 的 178 个唯一 `hiker://images/*` 地址已全部移植到
+`assets/hiker/icons/`：
+
+- 125 个 Android VectorDrawable 转为 SVG；
+- 40 个 PNG、9 个 WebP、4 个 JPG 原样保留；
+- 生成目录映射 `HikerBuiltinImageCatalog`，运行时不再优先使用语义 Material 图标。
+
+海阔 883 的彩色失败占位色为：
+
+```text
+0 #cfc8fb  1 #f5ece7  2 #cee3fe
+3 #ffd1d4  4 #ffdfb0  5 #aae2b1
+```
+
+颜色按当前列表项位置 `index % 6` 选择；`icon_2`/`icon_3_fill` 系列不使用这组颜色，
+而是固定显示 `icon_load_failed`。
+
+### 10.3 仍不能宣称“全部逐像素一致”的项目
+
+- Android 独占的 Intent、Java 反射、扫码、隐私空间、账号发布等能力仍按既有
+  安全降级处理。
+- `#autoCache#/#cacheOnly#` 页面缓存、`#readTheme#/#autoReader#` 完整阅读
+  交互仍属于后续能力，不应由组件样式修改冒充完成。
+- 不同平台的字体渲染、WebView 内核和媒体播放器由系统能力决定，只能通过各平台
+  真机截图验收，不能仅凭共享 Flutter Widget 认定逐像素一致。

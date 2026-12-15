@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:convert';
 import 'dart:ui' as ui;
 
+import 'package:enough_convert/enough_convert.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -14,9 +15,11 @@ import 'package:yuanying/common/widgets/image_viewer/header_network_image.dart';
 import 'package:yuanying/modules/action/widgets/simple_html_text.dart';
 import 'package:yuanying/modules/hiker/models/hiker_image_spec.dart';
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
+import 'package:yuanying/modules/hiker/services/hiker_builtin_image_catalog.dart';
 import 'package:yuanying/modules/hiker/services/hiker_web_dom_parser_js.dart';
 import 'package:yuanying/modules/hiker/services/hiker_web_bridge_host.dart';
 import 'package:yuanying/modules/hiker/services/hiker_web_resource_registry.dart';
+import 'package:yuanying/modules/hiker/services/hiker_runtime_variables.dart';
 import 'package:yuanying/modules/hiker/services/hiker_text_sanitizer.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_col_type.dart';
@@ -218,11 +221,13 @@ class HikerListRenderer extends StatelessWidget {
           Widget buildItem(
             HikerItem item,
             String type, {
+            required int index,
             bool dense = false,
           }) {
             return _HikerGridItem(
               item: item,
               type: type,
+              index: index,
               dense: dense,
               onOpen: onOpen,
               onInput: onInput,
@@ -244,9 +249,10 @@ class HikerListRenderer extends StatelessWidget {
           Widget present(
             HikerItem item,
             String type, {
+            required int index,
             bool dense = false,
           }) {
-            final child = buildItem(item, type, dense: dense);
+            final child = buildItem(item, type, index: index, dense: dense);
             if (!item.extra.lineVisible || !_lineBoundaryTypes.contains(type)) {
               return child;
             }
@@ -338,6 +344,7 @@ class HikerListRenderer extends StatelessWidget {
                   : null;
               if (adjacent != null &&
                   HikerColTypeRegistry.normalize(adjacent) == type) {
+                final itemIndex = index;
                 index++;
                 children.add(
                   HikerStaggeredEntry(
@@ -349,8 +356,12 @@ class HikerListRenderer extends StatelessWidget {
                     edgeInset: edgeInsetFor(item, type),
                     child: _CardPairGroup(
                       key: const ValueKey('hiker-card-pair-group'),
-                      first: present(item, type),
-                      second: present(adjacent, type),
+                      first: present(item, type, index: itemIndex),
+                      second: present(
+                        adjacent,
+                        type,
+                        index: itemIndex + 1,
+                      ),
                     ),
                   ),
                 );
@@ -358,13 +369,15 @@ class HikerListRenderer extends StatelessWidget {
               }
             }
             if (type == 'icon_small_3') {
+              final groupStart = index;
               final group = <HikerItem>[item];
               while (index + 1 < items.length) {
                 final next = items[index + 1];
                 if (HikerColTypeRegistry.normalize(next) != type) break;
                 group.add(items[++index]);
               }
-              for (final entry in group) {
+              for (var offset = 0; offset < group.length; offset++) {
+                final entry = group[offset];
                 children.add(
                   HikerStaggeredEntry(
                     span: HikerColTypeTable.span(
@@ -377,6 +390,7 @@ class HikerListRenderer extends StatelessWidget {
                       present(
                         entry,
                         type,
+                        index: groupStart + offset,
                         dense: group.length >= 4,
                       ),
                       type,
@@ -392,7 +406,10 @@ class HikerListRenderer extends StatelessWidget {
                 span: span,
                 horizontalInset: HikerColTypeTable.leftRight(type),
                 edgeInset: edgeInsetFor(item, type),
-                child: withVerticalSpacing(present(item, type), type),
+                child: withVerticalSpacing(
+                  present(item, type, index: index),
+                  type,
+                ),
               ),
             );
           }

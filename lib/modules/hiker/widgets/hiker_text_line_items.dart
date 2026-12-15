@@ -54,9 +54,10 @@ class _HikerLineBlankItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const ColoredBox(
-      color: HikerStyleTokens.lineBlank,
-      child: SizedBox(height: 12, width: double.infinity),
+    return ColoredBox(
+      key: const ValueKey('hiker-line-blank'),
+      color: HikerStyleTokens.lineBlankFor(context),
+      child: const SizedBox(height: 12, width: double.infinity),
     );
   }
 }

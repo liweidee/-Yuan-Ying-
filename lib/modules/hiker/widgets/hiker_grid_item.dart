@@ -47,6 +47,7 @@ class _HikerGridItem extends StatelessWidget {
   const _HikerGridItem({
     required this.item,
     required this.type,
+    required this.index,
     required this.onOpen,
     required this.onInput,
     this.onInputChange,
@@ -66,6 +67,7 @@ class _HikerGridItem extends StatelessWidget {
 
   final HikerItem item;
   final String type;
+  final int index;
   final ValueChanged<HikerItem> onOpen;
   final void Function(HikerItem item, String value) onInput;
   final void Function(HikerItem item, String value)? onInputChange;
@@ -247,6 +249,7 @@ class _HikerGridItem extends StatelessWidget {
         _IconItem(
           item: item,
           type: type,
+          index: index,
           dense: dense,
           onTap: () => onOpen(item),
         ),
@@ -262,7 +265,13 @@ class _HikerGridItem extends StatelessWidget {
       );
     }
     if (type == 'avatar') {
-      return withMenu(_AvatarItem(item: item, onTap: () => onOpen(item)));
+      return withMenu(
+        _AvatarItem(
+          item: item,
+          index: index,
+          onTap: () => onOpen(item),
+        ),
+      );
     }
     return withMenu(
       _TextItem(item: item, type: type, onTap: () => onOpen(item)),

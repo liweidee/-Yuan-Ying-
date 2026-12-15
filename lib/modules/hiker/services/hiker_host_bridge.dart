@@ -40,6 +40,7 @@ import 'package:yuanying/modules/hiker/services/hiker_proxy_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_qr_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_paths.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_runtime_variables.dart';
 import 'package:yuanying/modules/hiker/services/hiker_script_builder.dart';
 import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 import 'package:yuanying/modules/hiker/services/hiker_webdav_service.dart';

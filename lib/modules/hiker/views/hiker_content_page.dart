@@ -178,7 +178,9 @@ class _HikerContentPageState extends State<HikerContentPage> {
                       MediaQuery.sizeOf(context).height -
                       (hideAppBar
                           ? 0
-                          : MediaQuery.paddingOf(context).top + kToolbarHeight);
+                          : MediaQuery.paddingOf(context).top +
+                                kToolbarHeight) -
+                      MediaQuery.viewPaddingOf(context).bottom;
                   final fullPageAutoWebView = hikerUsesFullPageAutoWebView(
                     controller.items,
                   );
@@ -441,7 +443,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
         await _showSearch(controller.rule);
       case 'copy':
         await Clipboard.setData(
-          ClipboardData(text: controller.currentUrl),
+          ClipboardData(text: controller.copyablePageUrl),
         );
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(

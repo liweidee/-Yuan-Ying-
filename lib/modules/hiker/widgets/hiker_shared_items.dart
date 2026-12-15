@@ -40,9 +40,14 @@ String _hikerImageReferer(HikerItem item) {
 }
 
 class _AvatarItem extends StatelessWidget {
-  const _AvatarItem({required this.item, required this.onTap});
+  const _AvatarItem({
+    required this.item,
+    required this.index,
+    required this.onTap,
+  });
 
   final HikerItem item;
+  final int index;
   final VoidCallback onTap;
 
   @override
@@ -58,9 +63,17 @@ class _AvatarItem extends StatelessWidget {
                 key: const ValueKey('hiker-avatar-image'),
                 width: 28,
                 height: 28,
-                child: item.pic.isEmpty
-                    ? const Icon(Icons.person_outline)
-                    : _HikerImage(url: item.pic),
+                child: _HikerImage(
+                  url: item.pic,
+                  placeholderText: _hikerInitialFromTitle(item.title),
+                  errorPlaceholderColor: HikerStyleTokens
+                      .imageFailurePlaceholders[index.abs() % 6],
+                  placeholderTextStyle: const TextStyle(
+                    color: Color(0xFF666666),
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 10),
@@ -146,6 +159,8 @@ class HikerImageContext extends InheritedWidget {
   }
 }
 
+enum _HikerImagePlaceholder { tile, hikerLoadFailed }
+
 class _HikerImage extends StatelessWidget {
   const _HikerImage({
     required this.url,
@@ -154,7 +169,11 @@ class _HikerImage extends StatelessWidget {
     this.aspectRatio,
     this.fit = BoxFit.cover,
     this.alignment = Alignment.center,
-    this.showErrorIcon = true,
+    this.placeholder = _HikerImagePlaceholder.tile,
+    this.placeholderText = '',
+    this.placeholderTextStyle,
+    this.errorPlaceholderColor,
+    this.showErrorIcon = false,
     this.fallbackReferer = '',
   });
 
@@ -164,6 +183,10 @@ class _HikerImage extends StatelessWidget {
   final double? aspectRatio;
   final BoxFit fit;
   final AlignmentGeometry alignment;
+  final _HikerImagePlaceholder placeholder;
+  final String placeholderText;
+  final TextStyle? placeholderTextStyle;
+  final Color? errorPlaceholderColor;
   final bool showErrorIcon;
   final String fallbackReferer;
 
@@ -174,21 +197,9 @@ class _HikerImage extends StatelessWidget {
     if (builtin != null) {
       image = builtin.build(context);
     } else if (url.isEmpty || url == '*') {
-      image = ColoredBox(
-        color: Theme.of(
-          context,
-        ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
-        child: showErrorIcon
-            ? Center(
-                child: Icon(
-                  Icons.image_outlined,
-                  size: 18,
-                  color: Theme.of(
-                    context,
-                  ).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-                ),
-              )
-            : null,
+      image = _withImagePlaceholder(
+        context,
+        _imageErrorContent(context),
       );
     } else {
       final imageContext = HikerImageContext.maybeOf(context);
@@ -217,6 +228,7 @@ class _HikerImage extends StatelessWidget {
               height: height,
               fit: fit,
               alignment: alignment,
+              frameBuilder: _withLoadingPlaceholder,
               errorBuilder: (_, _, _) => _imageError(context),
             );
           } on FormatException {
@@ -236,9 +248,7 @@ class _HikerImage extends StatelessWidget {
           height: height,
           fit: fit,
           alignment: alignment,
-          loadingBuilder: (context, child, progress) {
-            return progress == null ? child : _imagePlaceholder(context);
-          },
+          frameBuilder: _withLoadingPlaceholder,
           errorBuilder: (_, error, _) {
             final host = Uri.tryParse(resolved)?.host ?? 'invalid';
             debugPrint('[Hiker][image] $host 加载失败: $error');
@@ -246,6 +256,10 @@ class _HikerImage extends StatelessWidget {
           },
         );
       }
+      image = _withImagePlaceholder(context, image);
+    }
+    if (width != null || height != null) {
+      image = SizedBox(width: width, height: height, child: image);
     }
     if (aspectRatio != null) {
       return AspectRatio(aspectRatio: aspectRatio!, child: image);
@@ -253,31 +267,81 @@ class _HikerImage extends StatelessWidget {
     return image;
   }
 
-  Widget _imageError(BuildContext context) {
-    return ColoredBox(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(
-        alpha: 0.55,
-      ),
-      child: showErrorIcon
-          ? Center(
-              child: Icon(
-                Icons.image_outlined,
-                size: 18,
-                color: Theme.of(
-                  context,
-                ).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
-              ),
-            )
-          : null,
+  Widget _withImagePlaceholder(BuildContext context, Widget child) {
+    final background = placeholder == _HikerImagePlaceholder.hikerLoadFailed
+        ? SvgPicture.asset(
+            'assets/hiker/icon_load_failed.svg',
+            key: const ValueKey('hiker-icon-load-failed-placeholder'),
+            fit: BoxFit.contain,
+          )
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              color: HikerStyleTokens.imagePlaceholderFor(context),
+              borderRadius: BorderRadius.circular(6),
+            ),
+          );
+    return Stack(
+      key: const ValueKey('hiker-image-placeholder'),
+      fit: StackFit.passthrough,
+      children: [
+        Positioned.fill(child: background),
+        child,
+      ],
     );
   }
 
-  Widget _imagePlaceholder(BuildContext context) {
-    return ColoredBox(
-      key: const ValueKey('hiker-image-placeholder'),
-      color: Theme.of(
-        context,
-      ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.55),
+  Widget _withLoadingPlaceholder(
+    BuildContext context,
+    Widget child,
+    int? frame,
+    bool wasSynchronouslyLoaded,
+  ) {
+    if (frame != null || placeholderText.isEmpty) return child;
+    return Stack(
+      fit: StackFit.passthrough,
+      children: [
+        child,
+        Positioned.fill(child: _placeholderLabel()),
+      ],
+    );
+  }
+
+  Widget _placeholderLabel() {
+    if (placeholderText.isEmpty) return const SizedBox.shrink();
+    return Center(
+      child: Text(
+        placeholderText,
+        maxLines: 1,
+        style: placeholderTextStyle,
+      ),
+    );
+  }
+
+  Widget _imageError(BuildContext context) {
+    if (errorPlaceholderColor != null) {
+      return DecoratedBox(
+        key: const ValueKey('hiker-image-error-background'),
+        decoration: BoxDecoration(
+          color: errorPlaceholderColor,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: _placeholderLabel(),
+      );
+    }
+    if (placeholderText.isNotEmpty) return _placeholderLabel();
+    return _imageErrorContent(context);
+  }
+
+  Widget _imageErrorContent(BuildContext context) {
+    if (!showErrorIcon) return const SizedBox.shrink();
+    return Center(
+      child: Icon(
+        Icons.image_outlined,
+        size: 18,
+        color: Theme.of(
+          context,
+        ).colorScheme.onSurfaceVariant.withValues(alpha: 0.5),
+      ),
     );
   }
 }

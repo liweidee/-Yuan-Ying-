@@ -167,6 +167,7 @@ pili_release.json
 !/test/modules/hiker/hiker_host_network_codec_test.dart
 !/test/modules/hiker/hiker_host_network_service_test.dart
 !/test/modules/hiker/hiker_host_state_store_test.dart
+!/test/modules/hiker/hiker_runtime_compat_test.dart
 !/test/modules/hiker/hiker_visual_regression_test.dart
 !/test/modules/hiker/goldens/
 !/test/modules/hiker/goldens/**

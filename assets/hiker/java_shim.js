@@ -842,10 +842,16 @@
   javaNamespace.text = {
     SimpleDateFormat: SimpleDateFormat,
   };
+  function hikerThreadSleep(milliseconds) {
+    var duration = Number(milliseconds) || 0;
+    if (duration <= 0) return;
+    var deadline = Date.now() + duration;
+    while (Date.now() < deadline) {}
+  }
   javaNamespace.lang.Thread = {
-    sleep: function () {},
+    sleep: hikerThreadSleep,
     currentThread: function () {
-      return { sleep: function () {} };
+      return { sleep: hikerThreadSleep };
     },
   };
   global.java = javaNamespace;

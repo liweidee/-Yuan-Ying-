@@ -809,6 +809,24 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
       case 'copy':
         await Clipboard.setData(ClipboardData(text: payload));
         return true;
+      case 'putVar':
+      case 'putVar2':
+        if (first == null || first.toString().isEmpty) return false;
+        HikerRuntimeVariables.putGlobal(
+          first.toString(),
+          bridgeArgs.length > 1 ? bridgeArgs[1] : '',
+        );
+        return true;
+      case 'clearVar':
+        if (first == null || first.toString().isEmpty) return false;
+        HikerRuntimeVariables.clearGlobal(first.toString());
+        return true;
+      case 'getVar':
+        if (first == null || first.toString().isEmpty) return '';
+        return HikerRuntimeVariables.getGlobal(
+          first.toString(),
+          bridgeArgs.length > 1 ? bridgeArgs[1] : '',
+        );
       default:
         return false;
     }
@@ -832,11 +850,13 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
 
   String _bridgeScript() {
     final handler = jsonEncode(_handlerName);
+    final initialVars = jsonEncode(HikerRuntimeVariables.globalSnapshot());
     const tripleDollar = r'$$$';
     return '''
 (function() {
   $hikerWebBridgeCommonParserJs
-  var internalVars = {};
+  var internalVars = $initialVars;
+  var pendingVarWrites = [];
   var resourceRegistry = {};
   var resourceOrder = [];
   var asyncResults = {};
@@ -1077,13 +1097,26 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
     });
   };
   bridge.requestAsync = bridge.fetchAsync;
+  function persistVar(action, key, value) {
+    var write = call(action, key, value);
+    pendingVarWrites.push(Promise.resolve(write).catch(function() {}));
+    return write;
+  }
   bridge.putVar = function(key, value) {
-    if (key != null) internalVars[String(key)] = normalize(value);
+    if (key == null) return Promise.resolve(false);
+    var name = String(key);
+    var text = normalize(value);
+    internalVars[name] = text;
+    return persistVar('putVar', name, text);
   };
   bridge.getVar = function(key) {
     return internalVars[String(key)] == null ? '' : internalVars[String(key)];
   };
-  bridge.clearVar = function(key) { delete internalVars[String(key)]; };
+  bridge.clearVar = function(key) {
+    var name = String(key);
+    delete internalVars[name];
+    return persistVar('clearVar', name, '');
+  };
   bridge.getItem = function(key, fallback) {
     var value = internalVars[String(key)];
     return value == null ? (fallback == null ? '' : fallback) : value;
@@ -1108,7 +1141,12 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
     });
     return cookieCache[target] || '';
   };
-  bridge.refreshPage = function() { return call('refreshPage'); };
+  bridge.refreshPage = function() {
+    var pending = pendingVarWrites.splice(0);
+    return Promise.all(pending).then(function() {
+      return call('refreshPage');
+    });
+  };
   bridge.refreshX5Desc = function(value) { return call('refreshX5Desc', value || ''); };
   bridge.back = function() { return call('back'); };
   bridge.getInternalJs = function() {
@@ -1379,17 +1417,18 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
         .map((value) => value.trim().toLowerCase())
         .where((value) => value.isNotEmpty)
         .toList(growable: false);
+    final pageHeight = pageViewportHeight ?? size.height;
     for (final value in parts) {
       final screen = RegExp(r'^screen(?:-(\d+(?:\.\d+)?))?$').firstMatch(value);
       if (screen != null) {
         final reduction = double.tryParse(screen.group(1) ?? '') ?? 0;
-        return (size.height - reduction).clamp(120.0, size.height).toDouble();
+        return (pageHeight - reduction).clamp(120.0, size.height).toDouble();
       }
       if (value == 'auto') {
-        return pageViewportHeight ?? size.height;
+        return pageHeight;
       }
       if (value == 'video') return size.width * 9 / 16;
-      if (value == '100%' && parts.contains('float')) return size.height;
+      if (value == '100%' && parts.contains('float')) return pageHeight;
       if (value == 'top' && parts.contains('float')) return 0;
       final pixels = RegExp(
         r'^(\d+(?:\.\d+)?)px$',
