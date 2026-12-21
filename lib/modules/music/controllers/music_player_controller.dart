@@ -64,8 +64,11 @@ class MusicPlayerController extends GetxController {
   bool _supportsFavorite = true;
   bool _supportsHistory = true;
   bool _showLoadingWhileResolving = false;
+  Future<bool> Function()? _externalFavoriteToggler;
+  final RxBool externalFavorite = false.obs;
   bool get supportsFavorite => _supportsFavorite;
   bool get supportsHistory => _supportsHistory;
+  bool get hasExternalFavorite => _externalFavoriteToggler != null;
 
   // ===== 歌曲信息 =====
   final RxString coverUrl = ''.obs;
@@ -214,13 +217,17 @@ class MusicPlayerController extends GetxController {
     Map<String, dynamic>? playbackSite,
     bool supportsFavorite = true,
     bool supportsHistory = true,
+    Future<bool> Function()? favoriteToggler,
+    bool favoriteInitial = false,
     bool showLoadingWhileResolving = false,
   }) {
     if (episodes.isEmpty) return;
 
     setChannel(channel);
     currentSourceKind.value = playbackSite?['key']?.toString().trim() ?? '';
-    _supportsFavorite = supportsFavorite;
+    _externalFavoriteToggler = favoriteToggler;
+    externalFavorite.value = favoriteInitial;
+    _supportsFavorite = supportsFavorite || favoriteToggler != null;
     _supportsHistory = supportsHistory;
     _showLoadingWhileResolving = showLoadingWhileResolving;
     _currentPlaybackSite = playbackSite;
@@ -253,6 +260,15 @@ class MusicPlayerController extends GetxController {
     }
 
     currentIndex.value = savedIndex;
+  }
+
+  Future<bool?> toggleExternalFavorite() async {
+    final toggler = _externalFavoriteToggler;
+    if (toggler == null) return null;
+    final next = await toggler();
+    externalFavorite.value = next;
+    favoriteVersion.value++;
+    return next;
   }
 
   void updateSongInfo({String? cover, String? author, String? album}) {
@@ -804,6 +820,8 @@ class MusicPlayerController extends GetxController {
     _currentSourceName = null;
     _currentPlaybackSite = null;
     _urlFetcher = null;
+    _externalFavoriteToggler = null;
+    externalFavorite.value = false;
     _supportsFavorite = true;
     _supportsHistory = true;
     _showLoadingWhileResolving = false;

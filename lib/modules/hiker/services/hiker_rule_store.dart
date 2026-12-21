@@ -4,6 +4,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:yuanying/core/constants/hiker_storage_keys.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule_draft.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
+import 'package:yuanying/modules/hiker/services/hiker_legacy_file_repair.dart';
 import 'package:yuanying/modules/hiker/services/hiker_paths.dart';
 
 enum HikerImportConflictPolicy { overwrite, skip, keepBoth }
@@ -70,6 +71,7 @@ class HikerRuleStore {
       settingsBox: await openBox(HikerStorageKeys.settingsBox),
     );
     await store._repairLegacyGroupData();
+    await HikerLegacyFileRepair.repair(paths);
     return store;
   }
 
@@ -154,18 +156,21 @@ class HikerRuleStore {
             );
             continue;
           case HikerImportConflictPolicy.overwrite:
+            final preservedGroup = _normalizeGroup(existing.group);
             final saved = HikerRule(
               raw: {
                 ...existing.raw,
                 ...normalizedSource.raw,
+                // 883 批量导入已有规则时先保留旧 group，再更新其余字段。
+                'group': preservedGroup,
                 'title': originalTitle,
               },
             );
             await rulesBox.put(originalTitle, saved.toJson());
-            if (normalizedGroup.isNotEmpty) {
-              await _appendGroupOrder(normalizedGroup);
+            if (preservedGroup.isNotEmpty) {
+              await _appendGroupOrder(preservedGroup);
             }
-            await _removeEmptyGroups({_normalizeGroup(existing.group)});
+            await _removeEmptyGroups({preservedGroup, normalizedGroup});
             results.add(
               HikerRuleWriteResult(
                 rule: saved,
@@ -211,6 +216,36 @@ class HikerRuleStore {
   Future<void> setLastUsedTitle(String title) =>
       settingsBox.put(HikerStorageKeys.lastUsedTitleKey, title);
 
+  /// 记录一次用户主动打开小程序的时间，供海阔 `getLastRules` 复用。
+  Future<void> markRuleUsed(String title) async {
+    final current = rule(title);
+    if (current == null) return;
+    await rulesBox.put(
+      title,
+      HikerRule(
+        raw: <String, dynamic>{
+          ...current.raw,
+          'lastUseTime': DateTime.now().millisecondsSinceEpoch,
+        },
+      ).toJson(),
+    );
+  }
+
+  /// 与海阔 883 `getLastRules` 一致：排除主页，只返回使用过的规则，
+  /// 按 `lastUseTime` 倒序。
+  List<HikerRule> recentlyUsedRules({int count = 12}) {
+    if (count <= 0) return const <HikerRule>[];
+    const reserved = <String>{'我的主页', '我的首页'};
+    final result =
+        allRules
+            .where(
+              (rule) => !reserved.contains(rule.title) && rule.lastUseTime > 0,
+            )
+            .toList(growable: false)
+          ..sort((a, b) => b.lastUseTime.compareTo(a.lastUseTime));
+    return result.take(count).toList(growable: false);
+  }
+
   /// 编辑页的统一保存入口。
   ///
   /// 保留旧规则未知字段；标题变化时同步迁移排序、收藏、历史、最近使用及
@@ -218,6 +253,7 @@ class HikerRuleStore {
   Future<HikerRule> saveDraft(
     HikerRuleDraft draft, {
     bool preserveGroupAndIcon = false,
+    bool preserveTitleColor = false,
   }) async {
     final validation = HikerRuleValidator.validate(draft);
     if (!validation.valid) throw ArgumentError(validation.firstMessage);
@@ -252,6 +288,13 @@ class HikerRuleStore {
         },
         'title': nextTitle,
       };
+      if (preserveTitleColor && oldRaw != null) {
+        if (oldRaw.containsKey('titleColor')) {
+          mergedRaw['titleColor'] = oldRaw['titleColor'];
+        } else {
+          mergedRaw.remove('titleColor');
+        }
+      }
       final mergedGroup = _normalizeGroup(
         mergedRaw['group']?.toString() ?? '',
       );
@@ -461,10 +504,12 @@ class HikerRuleStore {
     await settingsBox.put(HikerStorageKeys.ruleOrderKey, titles);
   }
 
+  /// 将每条规则移到其所属分组的顶部，不跨越分组边界。
   Future<void> moveRulesToTop(Iterable<String> ruleTitles) async {
     await _moveRulesWithinGroups(ruleTitles, toBottom: false);
   }
 
+  /// 将每条规则移到其所属分组的底部，保持“全部分类”的分组连续性。
   Future<void> moveRulesToBottom(Iterable<String> ruleTitles) async {
     await _moveRulesWithinGroups(ruleTitles, toBottom: true);
   }

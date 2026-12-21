@@ -95,25 +95,58 @@ class HikerUrlFlags {
 
   static HikerUrlFlags parse(String input) {
     final source = input.trim();
-    var clean = source;
+    // @rule/@lazyRule 后面是可执行 JavaScript，里面经常包含
+    // "#isVideo=true#"、"#noLoading#" 等字符串。这些标记属于脚本返回值，
+    // 不是当前点击链接的页面标记。海阔先拆出规则正文再交给媒体分发器，
+    // 因而只能清理修饰符前面的路由部分；若对整段做 replaceAll，会把规则
+    // 生成的播放标记一起删掉，最终把直链误送到 WebView。
+    final modifierIndex = _ruleModifierIndex(source);
+    var route = modifierIndex < 0 ? source : source.substring(0, modifierIndex);
+    final scriptSuffix = modifierIndex < 0
+        ? ''
+        : source.substring(modifierIndex);
     final found = <String>{};
     for (final tag in clearableTags) {
-      if (!clean.contains(tag)) continue;
+      if (!route.contains(tag)) continue;
       found.add(tag);
-      clean = clean.replaceAll(tag, '');
+      route = route.replaceAll(tag, '');
     }
+    // Hiker 允许在链接任意位置插入成对的 #展示标识#（关键词、旧缓存标记
+    // 等）。它们用于展示和分组，不参与真正的导航；路由前统一剥离，避免
+    // 历史/收藏恢复时把标识误当成 URL fragment。
+    route = route.replaceAllMapped(
+      RegExp(
+        r'#(?:page=[^#\s]+|noCache|[^#\s]*[\u3400-\u9fff][^#\s]*)#',
+      ),
+      (match) {
+        final marker = match.group(0)!;
+        found.add(marker);
+        return '';
+      },
+    );
     int? threads;
-    clean = clean.replaceAllMapped(_threadsTag, (match) {
+    route = route.replaceAllMapped(_threadsTag, (match) {
       found.add(match.group(0)!);
       threads = int.tryParse(match.group(1) ?? '');
       return '';
     });
+    final clean = '$route$scriptSuffix';
     return HikerUrlFlags(
       source: source,
       cleanUrl: clean,
       tags: Set.unmodifiable(found),
       threads: threads,
     );
+  }
+
+  static int _ruleModifierIndex(String value) {
+    final indexes = [
+      value.indexOf('@rule='),
+      value.indexOf('@lazyRule='),
+    ].where((index) => index >= 0);
+    return indexes.isEmpty
+        ? -1
+        : indexes.reduce((left, right) => left < right ? left : right);
   }
 
   bool has(String tag) => tags.contains(tag);
@@ -168,6 +201,70 @@ class HikerUrlFlags {
 }
 
 abstract final class HikerUrlCodec {
+  /// 复刻海阔 883 `StringUtil.getHomeUrl`：取出规则/页面地址中的 HTTP(S)
+  /// 来源并折算为网站根地址。
+  static String? websiteHomeUrl(String input) {
+    var value = HikerUrlFlags.parse(input).cleanUrl.trim();
+    if (value.isEmpty) return null;
+
+    final lazyIndex = value.indexOf('@lazyRule=');
+    final ruleIndex = value.indexOf('@rule=');
+    final modifierIndex =
+        [
+              lazyIndex,
+              ruleIndex,
+            ]
+            .where((index) => index >= 0)
+            .fold<int?>(
+              null,
+              (current, index) =>
+                  current == null || index < current ? index : current,
+            );
+    if (modifierIndex != null) value = value.substring(0, modifierIndex);
+
+    final firstPage = RegExp(r'\[firstPage=([^\]]+)\]').firstMatch(value);
+    if (firstPage != null) value = firstPage.group(1)!.trim();
+
+    value = value.split(';').first.trim();
+    if (value.isEmpty) return null;
+
+    final lowerValue = value.toLowerCase();
+    final encodedMarker = lowerValue.indexOf(
+      'hiker://empty##https%3a%2f%2f',
+    );
+    if (encodedMarker >= 0 ||
+        lowerValue.contains('hiker://empty##http%3a%2f%2f')) {
+      final encoded = value
+          .substring('hiker://empty##'.length)
+          .split(';')
+          .first
+          .trim();
+      try {
+        value = Uri.decodeFull(encoded);
+      } on ArgumentError {
+        return null;
+      }
+    } else {
+      final lower = value.toLowerCase();
+      final httpIndex = lower.indexOf('http://');
+      final httpsIndex = lower.indexOf('https://');
+      final index = switch ((httpIndex, httpsIndex)) {
+        (-1, -1) => -1,
+        (-1, final https) => https,
+        (final http, -1) => http,
+        (final http, final https) => http < https ? http : https,
+      };
+      if (index < 0) return null;
+      value = value.substring(index);
+    }
+
+    final uri = Uri.tryParse(value);
+    if (uri == null || !uri.hasAuthority || uri.host.isEmpty) return null;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') return null;
+    return '$scheme://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}';
+  }
+
   static String resolveTemplate(
     String value, {
     required int page,

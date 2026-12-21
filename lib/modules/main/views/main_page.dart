@@ -13,6 +13,12 @@ import 'package:yuanying/common/widgets/lazy_keep_alive_indexed_stack.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/browser/controllers/browser_chrome.dart';
 
+const Set<NavigationBarType> persistentMainNavigationTypes =
+    <NavigationBarType>{
+      NavigationBarType.browser,
+      NavigationBarType.hiker,
+    };
+
 class MainPage extends StatefulWidget {
   const MainPage({super.key});
   @override
@@ -130,7 +136,8 @@ class _MainPageState extends State<MainPage> {
                 body: LazyKeepAliveIndexedStack(
                   index: selectedIndex,
                   persistentKeys: {
-                    const ValueKey(NavigationBarType.browser),
+                    for (final type in persistentMainNavigationTypes)
+                      ValueKey(type),
                   },
                   children: [
                     for (final item in navigationBars)
@@ -264,7 +271,8 @@ class _MainPageState extends State<MainPage> {
             child: LazyKeepAliveIndexedStack(
               index: selectedIndex,
               persistentKeys: {
-                const ValueKey(NavigationBarType.browser),
+                for (final type in persistentMainNavigationTypes)
+                  ValueKey(type),
               },
               children: [
                 for (final item in navigationBars)

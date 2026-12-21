@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:yuanying/core/theme/style.dart';
 
 const double _ruleLabelFontSize = 13;
 const double _ruleFloatingLabelFontSize = 11;
@@ -40,7 +41,7 @@ class HikerRuleSection extends StatelessWidget {
             key: ValueKey('hiker-rule-section-$title'),
             decoration: BoxDecoration(
               color: colors.surface,
-              borderRadius: BorderRadius.circular(14),
+              borderRadius: Style.mdRadius,
               border: Border.all(
                 color: colors.outlineVariant.withValues(alpha: 0.65),
               ),

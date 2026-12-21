@@ -148,16 +148,97 @@ abstract final class HikerEsmAdapter {
   /// the calling function. Rhino exposes top-level lexical declarations from
   /// that eval; standards-compliant engines keep them in eval's own scope.
   static String transformEvalRule(String source) {
-    return transformEvalCalls(_exposeTopLevelDeclarations(transform(source)));
+    final output = transformEvalCalls(
+      _exposeTopLevelDeclarations(transform(source)),
+    );
+    final mask = _CodeMask.scan(source);
+    final hasEval = RegExp(r'\beval\s*\(')
+        .allMatches(source)
+        .any(
+          (match) => mask.isCodeRange(match.start, match.end),
+        );
+    if (!hasEval) return output;
+    // Rhino rule scripts commonly use `let` without TDZ while sharing values
+    // with direct eval helpers. Keep eval in the caller scope and relax only
+    // scripts that actually use eval, avoiding TDZ-only failures such as
+    // `let data` in a home page and `data = [...]` in its eval'ed helper.
+    return _relaxFunctionScopeLexicals(output);
+  }
+
+  /// Hiker page modules rely on top-level declarations from one module being
+  /// visible to another. CommonJS `new Function` keeps them module-local, so
+  /// explicitly publish top-level names after the module body completes.
+  static String exposeModuleGlobals(String source) {
+    // 聚阅等模块会在函数内部直接 eval("let 数据 = ...")，随后在该函数
+    // 作用域读取“数据”。Rhino 会保留该声明，标准 JS 的 let 只存在于 eval
+    // 内部。模块体也必须经过与页面规则相同的直接 eval 适配。
+    final transformed = transformEvalCalls(source);
+    final names = _topLevelDeclarationNames(transformed);
+    if (names.isEmpty) return transformed;
+    final assignments = names
+        .map((name) => ';globalThis[${_quote(name)}] = $name;')
+        .join();
+    return '$transformed$assignments';
+  }
+
+  static List<String> _topLevelDeclarationNames(String source) {
+    final mask = _CodeMask.scan(source);
+    final names = <String>[];
+    var braces = 0;
+    var parens = 0;
+    var brackets = 0;
+    for (var index = 0; index < source.length; index++) {
+      if (!mask.isCodeRange(index, index + 1)) continue;
+      final value = source[index];
+      if (value == '{') {
+        braces++;
+        continue;
+      }
+      if (value == '}') {
+        if (braces > 0) braces--;
+        continue;
+      }
+      if (value == '(') {
+        parens++;
+        continue;
+      }
+      if (value == ')') {
+        if (parens > 0) parens--;
+        continue;
+      }
+      if (value == '[') {
+        brackets++;
+        continue;
+      }
+      if (value == ']') {
+        if (brackets > 0) brackets--;
+        continue;
+      }
+      if (braces != 0 || parens != 0 || brackets != 0) continue;
+      if (index > 0 &&
+          (_CodeMask._isIdentifierPart(source[index - 1]) ||
+              source[index - 1] == '.')) {
+        continue;
+      }
+      final declaration = RegExp(
+        r'^(?:var|let|const|function|class)\s+(?:\*\s*)?([A-Za-z_$][\w$]*)',
+      ).firstMatch(source.substring(index));
+      if (declaration == null) continue;
+      final name = declaration.group(1)!;
+      if (!names.contains(name)) names.add(name);
+    }
+    return names;
   }
 
   /// Wraps direct `eval(...)` calls while preserving direct-eval scope.
   static String transformEvalCalls(String source) {
     final pattern = RegExp(r'\beval\s*\(');
     final mask = _CodeMask.scan(source);
-    final calls = <({int open, int end})>[];
+    final calls = <({int start, int open, int end})>[];
     for (final match in pattern.allMatches(source)) {
       if (!mask.isCodeRange(match.start, match.end)) continue;
+      final before = source.substring(0, match.start).trimRight();
+      if (RegExp(r'\(\s*0\s*,\s*$').hasMatch(before)) continue;
       final previous = _previousCodeCharacter(source, mask, match.start);
       if (previous != null &&
           (_CodeMask._isIdentifierPart(previous) || previous == '.')) {
@@ -168,17 +249,17 @@ abstract final class HikerEsmAdapter {
       if (end == null) continue;
       final argument = source.substring(open + 1, end).trimLeft();
       if (argument.startsWith('__hikerPrepareEvalSource(')) continue;
-      calls.add((open: open, end: end));
+      calls.add((start: match.start, open: open, end: end));
     }
     final innermost = [
       for (final call in calls)
         if (!calls.any(
-          (other) => other.open > call.open && other.end < call.end,
+          (other) => other.start > call.start && other.end < call.end,
         ))
           call,
     ];
     if (innermost.isEmpty) return source;
-    innermost.sort((left, right) => left.open.compareTo(right.open));
+    innermost.sort((left, right) => left.start.compareTo(right.start));
     final output = StringBuffer();
     var offset = 0;
     for (final call in innermost) {
@@ -349,6 +430,111 @@ abstract final class HikerEsmAdapter {
     if (offset == 0) return source;
     output.write(source.substring(offset));
     return output.toString();
+  }
+
+  /// Rhino 200 evaluates rule helpers with lax TDZ behaviour. Convert
+  /// declarations in script/function scope to `var`, but keep declarations in
+  /// nested blocks lexical: modules such as 聚阅 deliberately shadow globals
+  /// with `if (...) { let setResult = ... }` and depend on the outer API being
+  /// restored after the block.
+  static String _relaxFunctionScopeLexicals(String source) {
+    final mask = _CodeMask.scan(source);
+    final functionBodies = <bool>[];
+    final output = StringBuffer();
+    var offset = 0;
+    var index = 0;
+    while (index < source.length) {
+      if (!mask.isCodeRange(index, index + 1)) {
+        index++;
+        continue;
+      }
+      final value = source[index];
+      if (value == '{') {
+        functionBodies.add(_isFunctionBodyBrace(source, mask, index));
+        index++;
+        continue;
+      }
+      if (value == '}') {
+        if (functionBodies.isNotEmpty) functionBodies.removeLast();
+        index++;
+        continue;
+      }
+      if (!_CodeMask._isIdentifierStart(value)) {
+        index++;
+        continue;
+      }
+      final start = index++;
+      while (index < source.length &&
+          mask.isCodeRange(index, index + 1) &&
+          _CodeMask._isIdentifierPart(source[index])) {
+        index++;
+      }
+      final word = source.substring(start, index);
+      if ((word == 'let' || word == 'const') &&
+          (functionBodies.isEmpty || functionBodies.last)) {
+        output
+          ..write(source.substring(offset, start))
+          ..write('var');
+        offset = index;
+      }
+    }
+    if (offset == 0) return source;
+    output.write(source.substring(offset));
+    return output.toString();
+  }
+
+  static bool _isFunctionBodyBrace(
+    String source,
+    _CodeMask mask,
+    int brace,
+  ) {
+    var previous = brace - 1;
+    while (previous >= 0 &&
+        (!mask.isCodeRange(previous, previous + 1) ||
+            _CodeMask._isWhitespace(source[previous]))) {
+      previous--;
+    }
+    if (previous < 0) return false;
+    if (source[previous] == '>') {
+      var arrow = previous - 1;
+      while (arrow >= 0 &&
+          (!mask.isCodeRange(arrow, arrow + 1) ||
+              _CodeMask._isWhitespace(source[arrow]))) {
+        arrow--;
+      }
+      return arrow >= 0 && source[arrow] == '=';
+    }
+    if (source[previous] != ')') return false;
+    final openParen = _matchingDelimiterBackward(
+      source,
+      mask,
+      previous,
+      '(',
+      ')',
+    );
+    if (openParen == null) return false;
+    var cursor = openParen - 1;
+    while (cursor >= 0 &&
+        (!mask.isCodeRange(cursor, cursor + 1) ||
+            _CodeMask._isWhitespace(source[cursor]))) {
+      cursor--;
+    }
+    final wordEnd = cursor + 1;
+    while (cursor >= 0 &&
+        mask.isCodeRange(cursor, cursor + 1) &&
+        _CodeMask._isIdentifierPart(source[cursor])) {
+      cursor--;
+    }
+    final before = source.substring(cursor + 1, wordEnd);
+    const controlKeywords = <String>{
+      'if',
+      'for',
+      'while',
+      'switch',
+      'catch',
+      'with',
+    };
+    return !controlKeywords.contains(before);
   }
 
   static bool _isAdapterWhitespace(String value) {

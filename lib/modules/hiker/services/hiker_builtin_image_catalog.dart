@@ -121,7 +121,7 @@ abstract final class HikerBuiltinImageCatalog {
     'backup': 'assets/hiker/icons/main_menu_backup.png',
     'ua': 'assets/hiker/icons/home_ua.png',
     'block': 'assets/hiker/icons/home_block.png',
-    'collection': 'assets/hiker/icons/home_collection.png',
+    'collection': 'assets/hiker/icons/home_collection.svg',
     'bookmark': 'assets/hiker/icons/home_bookmark.png',
     'history': 'assets/hiker/icons/home_history.png',
     'video': 'assets/hiker/icons/home_video.png',

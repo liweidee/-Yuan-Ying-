@@ -192,27 +192,28 @@ class _MovieGridCard extends StatelessWidget {
               ),
             ),
           ),
-          Padding(
-            key: const ValueKey('hiker-movie-grid-title'),
-            padding: const EdgeInsets.all(4),
-            child: marquee
-                ? SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Center(
-                      child: HikerStyledText(
-                        item.title,
-                        maxLines: 1,
-                        style: const TextStyle(fontSize: 14),
+          if (hikerPlainText(item.title).trim().isNotEmpty)
+            Padding(
+              key: const ValueKey('hiker-movie-grid-title'),
+              padding: const EdgeInsets.all(4),
+              child: marquee
+                  ? SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: Center(
+                        child: HikerStyledText(
+                          item.title,
+                          maxLines: 1,
+                          style: const TextStyle(fontSize: 14),
+                        ),
                       ),
+                    )
+                  : HikerStyledText(
+                      item.title,
+                      maxLines: 1,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 14),
                     ),
-                  )
-                : HikerStyledText(
-                    item.title,
-                    maxLines: 1,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(fontSize: 14),
-                  ),
-          ),
+            ),
         ],
       ),
     );

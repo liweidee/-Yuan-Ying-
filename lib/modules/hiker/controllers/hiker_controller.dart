@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_cloud_paste_service.dart';
+import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_import_detector.dart';
 import 'package:yuanying/modules/hiker/services/hiker_import_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
@@ -43,6 +44,12 @@ class HikerController extends GetxController {
   Future<bool> rename(String oldTitle, String newTitle) async {
     final renamed = await store.renameRule(oldTitle, newTitle);
     if (renamed) {
+      if (Get.isRegistered<HikerContentActivityStore>()) {
+        await Get.find<HikerContentActivityStore>().renameRule(
+          oldTitle,
+          newTitle,
+        );
+      }
       await load();
     }
     return renamed;
@@ -59,11 +66,21 @@ class HikerController extends GetxController {
 
   Future<void> delete(String title) async {
     await store.deleteRules([title]);
+    if (Get.isRegistered<HikerContentActivityStore>()) {
+      await Get.find<HikerContentActivityStore>().markRuleDeleted(title);
+    }
     await load();
   }
 
   Future<void> deleteMany(Iterable<String> titles) async {
-    await store.deleteRules(titles);
+    final values = titles.toSet();
+    await store.deleteRules(values);
+    if (Get.isRegistered<HikerContentActivityStore>()) {
+      final activityStore = Get.find<HikerContentActivityStore>();
+      for (final title in values) {
+        await activityStore.markRuleDeleted(title);
+      }
+    }
     await load();
   }
 
@@ -124,7 +141,7 @@ class HikerController extends GetxController {
   List<HikerRule> filteredRules(String query) {
     final normalized = query.trim().toLowerCase();
     final group = selectedGroup.value;
-    return rules
+    final matched = rules
         .where((rule) {
           if (group != null && rule.group != group) return false;
           if (normalized.isEmpty) return true;
@@ -133,6 +150,17 @@ class HikerController extends GetxController {
               rule.group.toLowerCase().contains(normalized);
         })
         .toList(growable: false);
+    if (group != null || normalized.isNotEmpty) return matched;
+    return _orderedByGroup(matched);
+  }
+
+  List<HikerRule> _orderedByGroup(List<HikerRule> source) {
+    final grouped = <HikerRule>[];
+    for (final group in store.groups) {
+      grouped.addAll(source.where((rule) => rule.group == group));
+    }
+    grouped.addAll(source.where((rule) => rule.group.trim().isEmpty));
+    return List<HikerRule>.unmodifiable(grouped);
   }
 
   void setGroup(String? group) {

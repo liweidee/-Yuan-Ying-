@@ -53,7 +53,9 @@ class _HikerGridItem extends StatelessWidget {
     this.onInputChange,
     required this.onLoadMore,
     required this.onLongAction,
+    this.onEditRule,
     required this.onOpenUrl,
+    this.onOpenWebsiteHome,
     required this.onWebPlayback,
     required this.onWebRule,
     this.onWebUrlInterceptor,
@@ -63,6 +65,7 @@ class _HikerGridItem extends StatelessWidget {
     this.immersiveTheme = false,
     this.pageViewportHeight,
     this.dense = false,
+    this.centerRuleLoadingInViewport = false,
   });
 
   final HikerItem item;
@@ -73,7 +76,9 @@ class _HikerGridItem extends StatelessWidget {
   final void Function(HikerItem item, String value)? onInputChange;
   final VoidCallback onLoadMore;
   final void Function(HikerItem item, Map<String, dynamic> action) onLongAction;
+  final VoidCallback? onEditRule;
   final Future<void> Function(String url) onOpenUrl;
+  final Future<void> Function(HikerItem item)? onOpenWebsiteHome;
   final Future<void> Function(String payload) onWebPlayback;
   final Future<void> Function(String payload) onWebRule;
   final Future<String?> Function(HikerItem item, String url)?
@@ -84,6 +89,7 @@ class _HikerGridItem extends StatelessWidget {
   final int revision;
   final int forceSyncRevision;
   final bool dense;
+  final bool centerRuleLoadingInViewport;
 
   @override
   Widget build(BuildContext context) {
@@ -108,6 +114,9 @@ class _HikerGridItem extends StatelessWidget {
     final nativeView = item.extra.nativeView;
     if (nativeView?.kind == 'movieDetailHeader') {
       return withMenu(_NativeMovieDetailHeader(view: nativeView!));
+    }
+    if (nativeView?.kind == 'fullCoverDetailHeader') {
+      return withMenu(_NativeFullCoverDetailHeader(view: nativeView!));
     }
     if (nativeView?.kind == 'expandableIntro') {
       return withMenu(_NativeExpandableIntro(view: nativeView!));
@@ -228,6 +237,7 @@ class _HikerGridItem extends StatelessWidget {
           item: item,
           type: type,
           onTap: () => onOpen(item),
+          centerRuleLoadingInViewport: centerRuleLoadingInViewport,
         ),
       );
     }
@@ -285,7 +295,6 @@ class _HikerGridItem extends StatelessWidget {
       context: context,
       builder: (context) => ListView(
         shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
         children: [
           if (!textContent &&
               item.url.isNotEmpty &&
@@ -294,6 +303,12 @@ class _HikerGridItem extends StatelessWidget {
               leading: const Icon(Icons.open_in_new),
               title: const Text('访问链接'),
               onTap: () => Navigator.pop(context, 'open'),
+            ),
+          if (onEditRule != null)
+            ListTile(
+              leading: const Icon(Icons.edit_note_rounded),
+              title: const Text('编辑小程序'),
+              onTap: () => Navigator.pop(context, 'edit_rule'),
             ),
           if (!textContent)
             ListTile(
@@ -341,8 +356,22 @@ class _HikerGridItem extends StatelessWidget {
       onOpen(item);
       return;
     }
+    if (action == 'edit_rule') {
+      onEditRule?.call();
+      return;
+    }
     if (action == 'home') {
-      await onOpenUrl('hiker://home');
+      final openWebsiteHome = onOpenWebsiteHome;
+      if (openWebsiteHome != null) {
+        await openWebsiteHome(item);
+        return;
+      }
+      final homeUrl = HikerUrlCodec.websiteHomeUrl(item.url);
+      if (homeUrl != null) {
+        await onOpenUrl(homeUrl);
+      } else {
+        SmartDialog.showToast('当前卡片没有可访问的网站首页');
+      }
       return;
     }
     if (action == 'download') {
@@ -365,6 +394,7 @@ class _HikerGridItem extends StatelessWidget {
       await showDialog<void>(
         context: context,
         builder: (context) => AlertDialog(
+          constraints: Style.dialogMaxWidthConstraints,
           title: const Text('Hiker Item'),
           content: SingleChildScrollView(
             child: SelectableText(

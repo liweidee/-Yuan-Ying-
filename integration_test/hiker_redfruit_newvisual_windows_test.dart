@@ -11,7 +11,6 @@ import 'package:yuanying/modules/hiker/models/hiker_execution_context.dart';
 import 'package:yuanying/modules/hiker/models/hiker_image_spec.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
-import 'package:yuanying/modules/hiker/services/hiker_script_builder.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 
 const String _hiveRootDefine = String.fromEnvironment(
@@ -125,6 +124,26 @@ setResult([{title:String(count),desc:String(source.length),col_type:'text_1'}]);
       expectedCount,
     );
 
+    const webViewFallbackDetailUrl =
+        'https://hongguoduanju.com/detail?series_id=7714345386122431512';
+    final fallbackDetail = await runtime.execute(
+      HikerExecutionContext(
+        rule: redFruit,
+        page: detailPage,
+        type: HikerExecutionType.detail,
+        url: webViewFallbackDetailUrl,
+      ),
+    );
+    expect(fallbackDetail.error, isNull, reason: fallbackDetail.error);
+    expect(
+      fallbackDetail.items.length,
+      greaterThan(1),
+      reason:
+          '详情预取被站点 HTTP 客户端拦截时，应由同源 WebView 取回 SSR 内容；'
+          '当前条目：${fallbackDetail.items.map((item) => item.title).join(' | ')}',
+    );
+    expect(fallbackDetail.items.first.title, contains('与君朝朝赴明月'));
+
     final newVisual = store.allRules.firstWhere(
       (rule) => rule.title == '新视觉影院',
     );
@@ -158,7 +177,7 @@ Future<int> _fetchVidCount(String pageUrl) async {
   try {
     final request = await client.getUrl(uri);
     request.headers
-      ..set(HttpHeaders.userAgentHeader, HikerScriptBuilder.mobileUa)
+      ..set(HttpHeaders.userAgentHeader, 'Googlebot')
       ..set(HttpHeaders.refererHeader, 'https://${uri.authority}/');
     final response = await request.close();
     final body = await utf8.decodeStream(response);

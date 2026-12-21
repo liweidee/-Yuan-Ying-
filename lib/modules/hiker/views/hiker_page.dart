@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -7,34 +8,302 @@ import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/common/widgets/clearable_text_field.dart';
+import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_controller.dart';
+import 'package:yuanying/modules/hiker/models/hiker_import_request.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule_draft.dart';
 import 'package:yuanying/modules/hiker/services/hiker_import_service.dart';
+import 'package:yuanying/modules/hiker/services/hiker_import_script_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_export_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_cloud_paste_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_paths.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_ui_feedback.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_action_dialog.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_expand_button.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_group_manager_sheet.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_horizontal_reveal.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_interaction_theme.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_rule_icon.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_runtime_plugin_guide.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_share_dialog.dart';
 import 'package:yuanying/utils/platform_utils.dart';
+
+enum HikerManagerInitialMode { list, groups, batch, sort }
+
+class HikerManagerPanelResult {
+  const HikerManagerPanelResult._({
+    this.rule,
+    this.saved,
+    this.openSettings = false,
+  });
+
+  const HikerManagerPanelResult.rule(HikerRule value) : this._(rule: value);
+
+  const HikerManagerPanelResult.saved(HikerRule value) : this._(saved: value);
+
+  const HikerManagerPanelResult.settings() : this._(openSettings: true);
+
+  final HikerRule? rule;
+  final HikerRule? saved;
+  final bool openSettings;
+}
+
+Future<HikerManagerPanelResult?> showHikerManagerPanel(
+  BuildContext context, {
+  HikerManagerInitialMode initialMode = HikerManagerInitialMode.list,
+  HikerRuntimeService Function()? runtimeFactory,
+  HikerQjsPluginStateProvider? qjsPluginStateProvider,
+}) {
+  return showHikerDraggableBottomSheet<HikerManagerPanelResult>(
+    context: context,
+    initialSize: BottomSheetLayout.draggableInitialFactor,
+    minSize: BottomSheetLayout.draggableMinFactor,
+    maxSize: BottomSheetLayout.maxHeightFactor,
+    borderRadius: Style.mdRadius,
+    builder: (sheetContext, scrollController) => MediaQuery.removePadding(
+      context: sheetContext,
+      removeTop: true,
+      child: HikerPage(
+        embedded: true,
+        initialMode: initialMode,
+        sheetScrollController: scrollController,
+        runtimeFactory: runtimeFactory,
+        qjsPluginStateProvider: qjsPluginStateProvider,
+        onOpenRule: (rule) => Navigator.of(
+          sheetContext,
+        ).pop(HikerManagerPanelResult.rule(rule)),
+        onSaved: (rule) => Navigator.of(
+          sheetContext,
+        ).pop(HikerManagerPanelResult.saved(rule)),
+      ),
+    ),
+  );
+}
+
+/// 旧版导入交互：剪贴板/链接/文件各自独立，合集才打开选择底部弹窗。
+Future<void> runHikerImportRequest(
+  BuildContext context,
+  HikerController controller,
+  HikerImportRequest request, {
+  ValueChanged<HikerImportHandoff>? onHandoff,
+}) async {
+  switch (request.source) {
+    case HikerImportSource.clipboard:
+      var text = request.text.trim();
+      if (text.isEmpty) {
+        final data = await Clipboard.getData(Clipboard.kTextPlain);
+        text = data?.text?.trim() ?? '';
+      }
+      if (HikerImportScriptService.parse(text) != null) {
+        final outcome = await HikerImportScriptService(
+          controller.store,
+        ).execute(text);
+        if (outcome.error != null) {
+          SmartDialog.showToast(outcome.error!);
+          return;
+        }
+        if (outcome.handoff case final handoff?) onHandoff?.call(handoff);
+        return;
+      }
+      if (text.isEmpty) {
+        SmartDialog.showToast('剪贴板没有可识别的文本');
+        return;
+      }
+      final entries = HikerCloudPasteService.extractEntries(text);
+      if (entries.length > 1) {
+        if (!context.mounted) return;
+        final selected = await _showHikerImportSelection<HikerCloudPasteEntry>(
+          context: context,
+          entries: [
+            for (final entry in entries)
+              _ImportSelectionEntry(
+                value: entry,
+                title: entry.displayTitle,
+                subtitle: entry.token,
+              ),
+          ],
+          heading: '检测到 ${entries.length} 个导入口令',
+          description: '可选择一个进入编辑，或批量导入',
+        );
+        if (!context.mounted || selected == null) return;
+        if (selected.isEmpty) {
+          SmartDialog.showToast('请至少选择一个小程序');
+          return;
+        }
+        if (selected.length == 1) {
+          final preview = await controller.importService.previewText(
+            selected.single.token,
+          );
+          if (preview.error != null) {
+            SmartDialog.showToast(preview.error!);
+            return;
+          }
+          if (preview.rules.length == 1) {
+            await openHikerImportDraft(controller, preview.rules.single);
+            return;
+          }
+        }
+        final result = await controller.importCloudEntries(selected);
+        _showHikerImportResult(result);
+        return;
+      }
+      final preview = await controller.importService.previewText(text);
+      if (preview.rules.length == 1) {
+        final rule = preview.rules.single;
+        if (!context.mounted) return;
+        final accepted = await _confirmHikerSingleImport(context, rule);
+        if (!accepted) return;
+        await openHikerImportDraft(controller, rule);
+        return;
+      }
+      if (preview.error != null) {
+        SmartDialog.showToast(preview.error!);
+        return;
+      }
+      if (preview.rules.length > 1) {
+        if (!context.mounted) return;
+        final selected = await _showHikerImportSelection<HikerRule>(
+          context: context,
+          entries: [
+            for (final rule in preview.rules)
+              _ImportSelectionEntry(
+                value: rule,
+                title: rule.displayTitle,
+                subtitle: _hikerRuleImportSubtitle(rule),
+                existing: controller.store.rule(rule.title) != null,
+              ),
+          ],
+          heading: '检测到 ${preview.rules.length} 个小程序',
+          description: '可选择一个进入编辑，或批量导入',
+        );
+        if (!context.mounted || selected == null) return;
+        if (selected.isEmpty) {
+          SmartDialog.showToast('请至少选择一个小程序');
+          return;
+        }
+        if (selected.length == 1) {
+          await openHikerImportDraft(controller, selected.single);
+          return;
+        }
+        final result = await controller.importRules(selected);
+        _showHikerImportResult(result);
+        return;
+      }
+      final result = await controller.importText(text);
+      _showHikerImportResult(result);
+    case HikerImportSource.file:
+      var filePath = request.filePath.trim();
+      if (filePath.isEmpty) {
+        final picked = await FilePicker.pickFile(type: FileType.any);
+        filePath = picked?.path?.trim() ?? '';
+      }
+      if (filePath.isEmpty) return;
+      final result = await controller.importService.importFile(File(filePath));
+      if (result.success) await controller.load();
+      _showHikerImportResult(result);
+    case HikerImportSource.link:
+      if (!context.mounted) return;
+      final url = await showHikerInputDialog(
+        context,
+        title: '从链接导入',
+        hint: 'https://example.com/rules.json',
+        confirmText: '导入',
+      );
+      if (url == null || url.isEmpty) return;
+      final result = await controller.importUrl(url);
+      _showHikerImportResult(result);
+  }
+}
+
+Future<bool> _confirmHikerSingleImport(
+  BuildContext context,
+  HikerRule rule,
+) {
+  return showHikerConfirmDialog(
+    context,
+    title: '温馨提示',
+    content: '检测到小程序：${rule.displayTitle}\n是否立即导入并编辑？',
+    confirmText: '立即导入',
+  );
+}
+
+Future<void> openHikerImportDraft(
+  HikerController controller,
+  HikerRule rule,
+) async {
+  final result = await Get.toNamed(
+    AppPages.hikerRuleEdit,
+    arguments: {
+      'draft': HikerRuleDraft.fromRule(rule),
+      'resultKind': 'imported',
+    },
+  );
+  if (result is HikerRule) await controller.load();
+}
+
+String _hikerRuleImportSubtitle(HikerRule rule) => [
+  if (rule.author.trim().isNotEmpty) rule.author.trim(),
+  if (rule.version > 0) 'v${rule.version}',
+  if (rule.group.trim().isNotEmpty) rule.group.trim(),
+].join(' · ');
+
+Future<List<T>?> _showHikerImportSelection<T>({
+  required BuildContext context,
+  required List<_ImportSelectionEntry<T>> entries,
+  required String heading,
+  required String description,
+}) {
+  return showHikerDraggableBottomSheet<List<T>>(
+    context: context,
+    builder: (context, scrollController) => _ImportSelectionSheet<T>(
+      entries: entries,
+      heading: heading,
+      description: description,
+      scrollController: scrollController,
+    ),
+  );
+}
+
+void _showHikerImportResult(HikerImportResult result) {
+  if (!result.success) {
+    showHikerToast(result.error ?? '导入失败');
+    return;
+  }
+  final warnings = result.warnings.isEmpty
+      ? ''
+      : '，${result.warnings.length} 条警告';
+  showHikerToast(
+    '已导入 ${result.imported} 个，覆盖 ${result.overwritten} 个'
+    '，跳过 ${result.skipped} 个$warnings',
+  );
+}
 
 class HikerPage extends StatefulWidget {
   const HikerPage({
     super.key,
     this.runtimeFactory,
     this.qjsPluginStateProvider,
+    this.embedded = false,
+    this.sheetScrollController,
+    this.onOpenRule,
+    this.onSaved,
+    this.initialMode = HikerManagerInitialMode.list,
   });
 
   final HikerRuntimeService Function()? runtimeFactory;
   final HikerQjsPluginStateProvider? qjsPluginStateProvider;
+  final bool embedded;
+  final ScrollController? sheetScrollController;
+  final ValueChanged<HikerRule>? onOpenRule;
+  final ValueChanged<HikerRule>? onSaved;
+  final HikerManagerInitialMode initialMode;
 
   @override
   State<HikerPage> createState() => _HikerPageState();
@@ -42,13 +311,20 @@ class HikerPage extends StatefulWidget {
 
 class _HikerPageState extends State<HikerPage>
     with AutomaticKeepAliveClientMixin {
+  static const String _allGroupChipKey = '__all__';
+
   late final HikerController controller;
   bool _storeAvailable = false;
   final searchController = TextEditingController();
+  final ScrollController _groupScrollController = ScrollController();
+  final Map<String, GlobalKey> _groupChipKeys = <String, GlobalKey>{};
   final Set<String> _selectedRules = <String>{};
   bool _selectionMode = false;
   bool _sortingMode = false;
+  bool _groupsMode = false;
+  HikerRule? _actionRule;
   List<HikerRule>? _sortedRules;
+  bool _initialModeApplied = false;
 
   @override
   bool get wantKeepAlive => true;
@@ -62,11 +338,18 @@ class _HikerPageState extends State<HikerPage>
           : Get.put(HikerController(Get.find<HikerRuleStore>()));
       _storeAvailable = true;
     }
+    if (widget.initialMode != HikerManagerInitialMode.list) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _applyInitialMode());
+    }
+    if (_storeAvailable) {
+      _scheduleGroupReveal(controller.selectedGroup.value);
+    }
   }
 
   @override
   void dispose() {
     searchController.dispose();
+    _groupScrollController.dispose();
     super.dispose();
   }
 
@@ -79,168 +362,335 @@ class _HikerPageState extends State<HikerPage>
         body: Center(child: Text('小程序规则库初始化失败，请重启后重试')),
       );
     }
+    final hasSubMode =
+        _selectionMode || _sortingMode || _groupsMode || _actionRule != null;
+    final canUseMainActions = !hasSubMode;
     return HikerInteractionTheme(
-      child: Scaffold(
-        backgroundColor: Colors.transparent,
-        appBar: AppBar(
-          automaticallyImplyLeading: false,
-          leading: _selectionMode || _sortingMode
-              ? IconButton(
-                  tooltip: _selectionMode ? '退出批量管理' : '完成排序',
-                  onPressed: _selectionMode
-                      ? _exitSelectionMode
-                      : _exitSortingMode,
-                  icon: Icon(_selectionMode ? Icons.close : Icons.check),
-                )
-              : null,
-          title: Text(
-            _selectionMode
-                ? '已选 ${_selectedRules.length} 个'
-                : _sortingMode
-                ? '拖动排序'
-                : '小程序',
-          ),
-          actions: [
-            if (_sortingMode) ...[
-              TextButton(
-                onPressed: _exitSortingMode,
-                child: const Text('完成'),
-              ),
-            ] else if (!_selectionMode) ...[
-              IconButton(
-                tooltip: '新增小程序',
-                onPressed: _openEditor,
-                icon: const Icon(Icons.add, size: 23),
-              ),
-              IconButton(
-                tooltip: '从剪贴板导入',
-                onPressed: _importClipboard,
-                icon: const Icon(Icons.content_paste_go, size: 21),
-              ),
-              IconButton(
-                tooltip: '导入文件',
-                onPressed: _importFile,
-                icon: const Icon(Icons.file_open_outlined, size: 21),
-              ),
-              IconButton(
-                tooltip: '更多',
-                onPressed: _showMore,
-                icon: const Icon(Icons.more_vert, size: 21),
-              ),
+      child: PopScope(
+        canPop: !hasSubMode,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && mounted) _exitSubMode();
+        },
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: AppBar(
+            automaticallyImplyLeading: false,
+            leadingWidth: _sortingMode ? 68 : null,
+            leading: _sortingMode
+                ? TextButton(
+                    key: const ValueKey('hiker-sorting-cancel'),
+                    onPressed: _cancelSortingMode,
+                    child: const Text('取消'),
+                  )
+                : hasSubMode
+                ? IconButton(
+                    tooltip: _selectionMode ? '退出批量管理' : '返回',
+                    onPressed: _exitSubMode,
+                    icon: Icon(
+                      _selectionMode ? Icons.close : Icons.arrow_back_rounded,
+                    ),
+                  )
+                : null,
+            title: Text(_currentTitle()),
+            actions: [
+              if (_sortingMode) ...[
+                TextButton(
+                  key: const ValueKey('hiker-sorting-done'),
+                  onPressed: _commitSortingMode,
+                  child: const Text('完成'),
+                ),
+              ] else if (canUseMainActions) ...[
+                if (widget.embedded)
+                  IconButton(
+                    tooltip: '小程序设置',
+                    onPressed: _openMiniProgramSettingsFromPanel,
+                    icon: const Icon(Icons.settings_outlined, size: 20),
+                  ),
+              ],
+              const SizedBox(width: 6),
             ],
-            const SizedBox(width: 6),
-          ],
-        ),
-        body: Obx(() {
-          if (controller.loading.value && controller.rules.isEmpty) {
-            return const Center(
-              child: CircularProgressIndicator(strokeWidth: 2),
-            );
-          }
-          if (controller.error.value.isNotEmpty) {
-            return _ErrorState(
-              message: controller.error.value,
-              onRetry: controller.load,
-            );
-          }
-          if (controller.rules.isEmpty) {
-            return _EmptyState(
-              onClipboard: _importClipboard,
-              onFile: _importFile,
-              onUrl: _importUrl,
-            );
-          }
-          final visible = controller.filteredRules(searchController.text);
-          final displayRules = _sortingMode
-              ? (_sortedRules ?? visible)
-              : visible;
-          return Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                child: AbsorbPointer(
-                  absorbing: _sortingMode,
-                  child: ClearableTextField(
-                    controller: searchController,
-                    onChanged: (_) => setState(() {}),
-                    onSubmitted: (_) => setState(() {}),
-                    decoration: InputDecoration(
-                      hintText: '搜索小程序、作者或分组',
-                      prefixIcon: const Icon(Icons.search, size: 20),
-                      filled: true,
-                      fillColor: colors.surfaceContainerHighest.withValues(
-                        alpha: 0.45,
-                      ),
-                      isDense: true,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12),
-                        borderSide: BorderSide.none,
+          ),
+          body: Obx(() {
+            if (_groupsMode) {
+              return HikerGroupManagerSheet(
+                store: controller.store,
+                scrollController: widget.sheetScrollController,
+                embedded: true,
+                onDone: () => unawaited(_finishGroupsMode()),
+              );
+            }
+            if (_actionRule case final rule?) {
+              return _buildRuleActionView(rule, colors);
+            }
+            if (controller.loading.value && controller.rules.isEmpty) {
+              return const Center(
+                child: CircularProgressIndicator(strokeWidth: 2),
+              );
+            }
+            if (controller.error.value.isNotEmpty) {
+              return _ErrorState(
+                message: controller.error.value,
+                onRetry: controller.load,
+              );
+            }
+            if (controller.rules.isEmpty) {
+              return const _EmptyState();
+            }
+            final visible = controller.filteredRules(searchController.text);
+            final displayRules = _sortingMode
+                ? (_sortedRules ?? visible)
+                : visible;
+            return Column(
+              children: [
+                if (!_selectionMode && !_sortingMode)
+                  _buildManagementTools(colors),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(
+                    12,
+                    _selectionMode || _sortingMode ? 4 : 0,
+                    12,
+                    8,
+                  ),
+                  child: AbsorbPointer(
+                    absorbing: _sortingMode,
+                    child: ClearableTextField(
+                      controller: searchController,
+                      onChanged: (_) => setState(() {}),
+                      onSubmitted: (_) => setState(() {}),
+                      decoration: InputDecoration(
+                        hintText: '搜索小程序、作者或分组',
+                        prefixIcon: const Icon(Icons.search, size: 20),
+                        filled: true,
+                        fillColor: colors.surfaceContainerHighest.withValues(
+                          alpha: 0.45,
+                        ),
+                        isDense: true,
+                        border: const OutlineInputBorder(
+                          borderRadius: Style.mdRadius,
+                          borderSide: BorderSide.none,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              _buildFilters(colors),
-              if (_selectionMode) _buildSelectionBar(colors, visible),
-              Expanded(
-                child: displayRules.isEmpty
-                    ? const Center(child: Text('没有匹配的小程序'))
-                    : _sortingMode
-                    ? ReorderableListView.builder(
-                        padding: EdgeInsets.fromLTRB(
-                          12,
-                          0,
-                          12,
-                          HikerPageInsets.scrollBottom(context),
-                        ),
-                        itemCount: displayRules.length,
-                        buildDefaultDragHandles: false,
-                        onReorderItem: (oldIndex, newIndex) {
-                          _reorderRules(displayRules, oldIndex, newIndex);
-                        },
-                        itemBuilder: (context, index) {
-                          final rule = displayRules[index];
-                          return _RuleTile(
-                            key: ValueKey('hiker-rule-${rule.title}'),
-                            rule: rule,
-                            favorite: controller.store.isFavorite(rule.title),
-                            selected: false,
-                            reorderIndex: index,
-                            onTap: () {},
-                            onLongPress: () => _showRuleActions(rule),
-                          );
-                        },
-                      )
-                    : ListView.separated(
-                        padding: EdgeInsets.fromLTRB(
-                          12,
-                          0,
-                          12,
-                          HikerPageInsets.scrollBottom(context),
-                        ),
-                        itemCount: displayRules.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 6),
-                        itemBuilder: (context, index) {
-                          final rule = displayRules[index];
-                          return _RuleTile(
-                            key: ValueKey('hiker-rule-${rule.title}'),
-                            rule: rule,
-                            favorite: controller.store.isFavorite(rule.title),
-                            selected: _selectedRules.contains(rule.title),
-                            selectionMode: _selectionMode,
-                            onTap: () {
-                              unawaited(_onRuleTap(rule));
-                            },
-                            onLongPress: () => _onRuleLongPress(rule),
-                          );
-                        },
+                _buildFilters(colors),
+                if (_sortingMode && _isAllGroupScope)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                    child: Container(
+                      key: const ValueKey('hiker-all-groups-sort-hint'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
                       ),
-              ),
-            ],
-          );
-        }),
+                      decoration: BoxDecoration(
+                        color: colors.primaryContainer.withValues(alpha: 0.36),
+                        borderRadius: Style.mdRadius,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 16,
+                            color: colors.primary,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '全部分类仅调整各分组内部顺序；分组顺序请到「分组管理」调整',
+                              style: TextStyle(
+                                color: colors.onSurfaceVariant,
+                                fontSize: 11.5,
+                                height: 1.3,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                if (_selectionMode) _buildSelectionBar(colors, visible),
+                Expanded(
+                  child: displayRules.isEmpty
+                      ? const Center(child: Text('没有匹配的小程序'))
+                      : _sortingMode
+                      ? ReorderableListView.builder(
+                          padding: EdgeInsets.fromLTRB(
+                            12,
+                            0,
+                            12,
+                            HikerPageInsets.scrollBottom(context),
+                          ),
+                          itemCount: displayRules.length,
+                          buildDefaultDragHandles: false,
+                          onReorderItem: (oldIndex, newIndex) {
+                            _reorderRules(displayRules, oldIndex, newIndex);
+                          },
+                          itemBuilder: (context, index) {
+                            final rule = displayRules[index];
+                            final showGroupHeader =
+                                _isAllGroupScope &&
+                                (index == 0 ||
+                                    displayRules[index - 1].group !=
+                                        rule.group);
+                            return Column(
+                              key: ValueKey('hiker-rule-${rule.title}'),
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (showGroupHeader)
+                                  _buildSortGroupHeader(rule.group, colors),
+                                _RuleTile(
+                                  rule: rule,
+                                  selected: false,
+                                  reorderIndex: index,
+                                  onTap: () {},
+                                  onLongPress: () {},
+                                ),
+                              ],
+                            );
+                          },
+                        )
+                      : ListView.separated(
+                          controller: widget.sheetScrollController,
+                          primary: widget.sheetScrollController == null,
+                          padding: EdgeInsets.fromLTRB(
+                            12,
+                            0,
+                            12,
+                            _selectionMode
+                                ? 12
+                                : HikerPageInsets.scrollBottom(context),
+                          ),
+                          itemCount: displayRules.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 6),
+                          itemBuilder: (context, index) {
+                            final rule = displayRules[index];
+                            return _RuleTile(
+                              key: ValueKey('hiker-rule-${rule.title}'),
+                              rule: rule,
+                              selected: _selectedRules.contains(rule.title),
+                              selectionMode: _selectionMode,
+                              onTap: () {
+                                unawaited(_onRuleTap(rule));
+                              },
+                              onLongPress: () => _onRuleLongPress(rule),
+                              onMore: _selectionMode
+                                  ? null
+                                  : () => _showRuleActions(rule),
+                            );
+                          },
+                        ),
+                ),
+              ],
+            );
+          }),
+        ),
       ),
     );
+  }
+
+  bool get _isAllGroupScope => controller.selectedGroup.value == null;
+
+  String _currentTitle() {
+    if (_selectionMode) return '已选 ${_selectedRules.length} 个';
+    if (_sortingMode) {
+      return _isAllGroupScope ? '调整组内顺序' : '拖动排序';
+    }
+    if (_groupsMode) return '分组管理';
+    if (_actionRule case final rule?) return rule.displayTitle;
+    return '小程序';
+  }
+
+  void _exitSubMode() {
+    if (_selectionMode) {
+      _exitSelectionMode();
+      return;
+    }
+    if (_sortingMode) {
+      _cancelSortingMode();
+      return;
+    }
+    if (_groupsMode) {
+      unawaited(_finishGroupsMode());
+      return;
+    }
+    if (_actionRule != null) {
+      setState(() => _actionRule = null);
+    }
+  }
+
+  void _openMiniProgramSettingsFromPanel() {
+    if (!widget.embedded) return;
+    Navigator.of(context).pop(const HikerManagerPanelResult.settings());
+  }
+
+  Future<void> _applyInitialMode() async {
+    if (_initialModeApplied || !mounted) return;
+    _initialModeApplied = true;
+    final mode = widget.initialMode;
+    if (mode == HikerManagerInitialMode.groups) {
+      _enterGroupsMode();
+      return;
+    }
+    if (controller.rules.isEmpty) {
+      await controller.load();
+      if (!mounted) return;
+    }
+    if (mode == HikerManagerInitialMode.batch) _enterSelectionMode();
+    if (mode == HikerManagerInitialMode.sort) _enterSortingMode();
+  }
+
+  Widget _buildManagementTools(ColorScheme colors) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: _ManagementToolButton(
+              key: const ValueKey('hiker-manager-tool-groups'),
+              icon: Icons.folder_copy_outlined,
+              label: '分组管理',
+              onTap: _enterGroupsMode,
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: _ManagementToolButton(
+              key: const ValueKey('hiker-manager-tool-batch'),
+              icon: Icons.checklist_rounded,
+              label: '批量管理',
+              onTap: _enterSelectionMode,
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: _ManagementToolButton(
+              key: const ValueKey('hiker-manager-tool-sort'),
+              icon: Icons.reorder_rounded,
+              label: '调整顺序',
+              onTap: _enterSortingMode,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  GlobalKey _groupChipKey(String key) => _groupChipKeys.putIfAbsent(
+    key,
+    () => GlobalKey(debugLabel: 'hiker-group-chip-$key'),
+  );
+
+  void _scheduleGroupReveal(String? group) {
+    final key = group ?? _allGroupChipKey;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final targetContext = _groupChipKey(key).currentContext;
+      if (targetContext == null) return;
+      unawaited(
+        revealHikerHorizontalTarget(targetContext: targetContext),
+      );
+    });
   }
 
   Widget _buildFilters(ColorScheme colors) {
@@ -252,35 +702,44 @@ class _HikerPageState extends State<HikerPage>
           Expanded(
             child: Padding(
               padding: const EdgeInsets.only(left: 12),
-              child: ListView(
+              child: SingleChildScrollView(
                 key: const ValueKey('hiker-group-scroll'),
+                controller: _groupScrollController,
                 scrollDirection: Axis.horizontal,
                 clipBehavior: Clip.hardEdge,
                 padding: EdgeInsets.zero,
-                children: [
-                  _filterChip(
-                    label: '全部',
-                    colors: colors,
-                    selected: controller.selectedGroup.value == null,
-                    onSelected: () => _applyFilter('all'),
-                  ),
-                  for (final group in groups)
-                    _filterChip(
-                      label: group,
-                      colors: colors,
-                      selected: controller.selectedGroup.value == group,
-                      onSelected: () => _applyFilter('group:$group'),
-                      onLongPress: _manageGroups,
+                child: Row(
+                  children: [
+                    KeyedSubtree(
+                      key: _groupChipKey(_allGroupChipKey),
+                      child: _filterChip(
+                        label: '全部',
+                        colors: colors,
+                        selected: controller.selectedGroup.value == null,
+                        onSelected: () => _applyFilter('all'),
+                      ),
                     ),
-                ],
+                    for (final group in groups)
+                      KeyedSubtree(
+                        key: _groupChipKey(group),
+                        child: _filterChip(
+                          label: group,
+                          colors: colors,
+                          selected: controller.selectedGroup.value == group,
+                          onSelected: () => _applyFilter('group:$group'),
+                          onLongPress: _enterGroupsMode,
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
           ),
           Padding(
             padding: const EdgeInsets.only(left: 3, right: 5),
             child: HikerExpandButton(
-              label: '全部分类',
-              onPressed: _showAllFilters,
+              label: '全部分组',
+              onPressed: _showAllGroups,
             ),
           ),
         ],
@@ -306,27 +765,68 @@ class _HikerPageState extends State<HikerPage>
     }
   }
 
-  Future<void> _showAllFilters() async {
-    final groups = controller.store.groups;
-    final value = await showHikerChoiceGridDialog<String>(
+  Future<void> _showAllGroups() async {
+    if (_sortingMode) {
+      SmartDialog.showToast('请先完成当前排序');
+      return;
+    }
+    final choice = await showHikerGroupChoiceDialog(
       context: context,
-      title: '全部小程序分类',
-      entries: [
-        HikerChoiceEntry(
-          value: 'all',
-          label: '全部',
-          selected: controller.selectedGroup.value == null,
-        ),
-        for (final group in groups)
-          HikerChoiceEntry(
-            value: 'group:$group',
-            label: group,
-            selected: controller.selectedGroup.value == group,
-          ),
-      ],
+      groups: controller.store.groups,
+      selectedGroup: controller.selectedGroup.value,
     );
-    if (!mounted || value == null) return;
-    _applyFilter(value);
+    if (!mounted || choice == null) return;
+    _applyFilter(choice.isAll ? 'all' : 'group:${choice.group}');
+    _scheduleGroupReveal(controller.selectedGroup.value);
+  }
+
+  Widget _buildSortGroupHeader(String group, ColorScheme colors) {
+    final label = group.trim().isEmpty ? '未分组' : group.trim();
+    return Padding(
+      key: ValueKey('hiker-sort-group-header-$label'),
+      padding: const EdgeInsets.fromLTRB(4, 6, 4, 7),
+      child: Row(
+        children: [
+          Container(
+            width: 3,
+            height: 14,
+            decoration: BoxDecoration(
+              color: colors.primary,
+              borderRadius: BorderRadius.circular(2),
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.onSurface,
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+            decoration: BoxDecoration(
+              color: colors.primaryContainer.withValues(alpha: 0.46),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '仅组内排序',
+              style: TextStyle(
+                color: colors.primary,
+                fontSize: 10.5,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildSelectionBar(ColorScheme colors, List<HikerRule> visible) {
@@ -338,7 +838,7 @@ class _HikerPageState extends State<HikerPage>
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
         color: colors.primaryContainer.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: Style.mdRadius,
       ),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -364,12 +864,14 @@ class _HikerPageState extends State<HikerPage>
               child: Text(allSelected ? '取消全选' : '全选当前'),
             ),
             TextButton(
+              key: const ValueKey('hiker-batch-top'),
               onPressed: _selectedRules.isEmpty ? null : _moveSelectedToTop,
-              child: const Text('置顶'),
+              child: Text(_isAllGroupScope ? '组内置顶' : '置顶'),
             ),
             TextButton(
+              key: const ValueKey('hiker-batch-bottom'),
               onPressed: _selectedRules.isEmpty ? null : _moveSelectedToBottom,
-              child: const Text('置底'),
+              child: Text(_isAllGroupScope ? '组内置底' : '置底'),
             ),
             TextButton(
               onPressed: _selectedRules.isEmpty ? null : _moveSelectedToGroup,
@@ -428,223 +930,27 @@ class _HikerPageState extends State<HikerPage>
     );
   }
 
-  Future<void> _importClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    final text = data?.text?.trim() ?? '';
-    if (text.isEmpty) {
-      SmartDialog.showToast('剪贴板没有可识别的文本');
-      return;
-    }
-    final entries = HikerCloudPasteService.extractEntries(text);
-    if (entries.length > 1) {
-      if (!mounted) return;
-      final selected = await _showImportSelection<HikerCloudPasteEntry>(
-        entries: [
-          for (final entry in entries)
-            _ImportSelectionEntry(
-              value: entry,
-              title: entry.displayTitle,
-              subtitle: entry.token,
-            ),
-        ],
-        heading: '检测到 ${entries.length} 个导入口令',
-        description: '可选择一个进入编辑，或批量导入',
-      );
-      if (!mounted || selected == null) return;
-      if (selected.isEmpty) {
-        SmartDialog.showToast('请至少选择一个小程序');
-        return;
-      }
-      await _importSelectedCloudEntries(selected);
-      return;
-    }
-    final preview = await controller.importService.previewText(text);
-    if (!mounted) return;
-    if (preview.rules.length == 1) {
-      final rule = preview.rules.single;
-      final accepted = await showHikerConfirmDialog(
-        context,
-        title: '温馨提示',
-        content: '检测到小程序：${rule.displayTitle}\n是否立即导入并编辑？',
-        confirmText: '立即导入',
-      );
-      if (!mounted || !accepted) return;
-      await _openEditorDraft(rule);
-      return;
-    }
-    if (preview.error != null) {
-      SmartDialog.showToast(preview.error!);
-      return;
-    }
-    if (preview.rules.length > 1) {
-      final selected = await _showImportSelection<HikerRule>(
-        entries: [
-          for (final rule in preview.rules)
-            _ImportSelectionEntry(
-              value: rule,
-              title: rule.displayTitle,
-              subtitle: _ruleImportSubtitle(rule),
-              existing: controller.store.rule(rule.title) != null,
-            ),
-        ],
-        heading: '检测到 ${preview.rules.length} 个小程序',
-        description: '可选择一个进入编辑，或批量导入',
-      );
-      if (!mounted || selected == null) return;
-      if (selected.isEmpty) {
-        SmartDialog.showToast('请至少选择一个小程序');
-        return;
-      }
-      await _importSelectedRules(selected);
-      return;
-    }
-    final result = await controller.importText(text);
-    if (!mounted) return;
-    _showResult(result);
-  }
-
-  Future<void> _importSelectedCloudEntries(
-    List<HikerCloudPasteEntry> entries,
-  ) async {
-    if (entries.length == 1) {
-      final preview = await controller.importService.previewText(
-        entries.single.token,
-      );
-      if (!mounted) return;
-      if (preview.error != null) {
-        SmartDialog.showToast(preview.error!);
-        return;
-      }
-      if (preview.rules.length == 1) {
-        await _openEditorDraft(preview.rules.single);
-        return;
-      }
-    }
-    final result = await controller.importCloudEntries(entries);
-    if (!mounted) return;
-    _showResult(result);
-  }
-
-  Future<void> _importSelectedRules(List<HikerRule> rules) async {
-    if (rules.length == 1) {
-      await _openEditorDraft(rules.single);
-      return;
-    }
-    final result = await controller.importRules(rules);
-    if (!mounted) return;
-    _showResult(result);
-  }
-
-  Future<List<T>?> _showImportSelection<T>({
-    required List<_ImportSelectionEntry<T>> entries,
-    required String heading,
-    required String description,
-  }) {
-    return showHikerDraggableBottomSheet<List<T>>(
-      context: context,
-      builder: (context, scrollController) => _ImportSelectionSheet<T>(
-        entries: entries,
-        heading: heading,
-        description: description,
-        scrollController: scrollController,
-      ),
-    );
-  }
-
-  String _ruleImportSubtitle(HikerRule rule) {
-    final details = <String>[
-      if (rule.author.trim().isNotEmpty) rule.author.trim(),
-      if (rule.version > 0) 'v${rule.version}',
-      if (rule.group.trim().isNotEmpty) rule.group.trim(),
-    ];
-    return details.join(' · ');
-  }
-
-  Future<void> _importFile() async {
-    final picked = await FilePicker.pickFile(
-      type: FileType.any,
-    );
-    final path = picked?.path;
-    if (path == null || path.isEmpty) return;
-    final result = await controller.importService.importFile(File(path));
-    if (result.success) await controller.load();
-    _showResult(result);
-  }
-
-  Future<void> _importUrl() async {
-    final url = await showHikerInputDialog(
-      context,
-      title: '从链接导入',
-      hint: 'https://example.com/rules.json',
-      confirmText: '导入',
-    );
-    if (url == null || url.isEmpty) return;
-    final result = await controller.importUrl(url);
-    _showResult(result);
-  }
-
-  Future<void> _showMore() async {
-    final action = await showHikerAdaptiveBottomSheet<String>(
-      context: context,
-      builder: (context) => ListView(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        children: [
-          ListTile(
-            leading: const Icon(Icons.folder_copy_outlined),
-            title: const Text('分组管理'),
-            subtitle: const Text('调整分组顺序、重命名或删除分组'),
-            onTap: () => Navigator.pop(context, 'groups'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.checklist),
-            title: const Text('批量管理当前列表'),
-            subtitle: const Text('置顶、置底、移动分组、清理缓存或删除'),
-            onTap: () => Navigator.pop(context, 'batch'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.reorder),
-            title: const Text('调整当前列表顺序'),
-            subtitle: const Text('建议先选择分组，再拖动调整组内顺序'),
-            onTap: () => Navigator.pop(context, 'sort'),
-          ),
-          const Divider(height: 1),
-          ListTile(
-            leading: const Icon(Icons.link),
-            title: const Text('从链接导入'),
-            onTap: () => Navigator.pop(context, 'url'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.menu_book_outlined),
-            title: const Text('开发者手册'),
-            onTap: () => Navigator.pop(context, 'manual'),
-          ),
-          ListTile(
-            leading: const Icon(Icons.refresh),
-            title: const Text('刷新规则库'),
-            onTap: () => Navigator.pop(context, 'refresh'),
-          ),
-        ],
-      ),
-    );
+  Future<void> _showShareOptions(HikerRule rule) async {
+    final action = await showHikerShareDialog(context: context, rule: rule);
     if (!mounted || action == null) return;
-    if (action == 'groups') {
-      await _manageGroups();
-      return;
+    switch (action) {
+      case 'token':
+        await _copyPlainToken(rule);
+      case 'file1':
+        await _exportTokenFile(rule, HikerShareTokenFile.text);
+      case 'file2':
+        await _exportTokenFile(rule, HikerShareTokenFile.hiker);
+      case 'package1':
+        await _exportPackage(rule);
+      case 'package2':
+        await _exportPackage(rule, extension: 'hkzip');
+      case 'cloud6':
+        await _uploadCloudToken(rule, '云剪贴板6');
+      case 'cloud2':
+        await _uploadCloudToken(rule, '云剪贴板2');
+      case 'cloud5':
+        await _uploadCloudToken(rule, '云剪贴板5');
     }
-    if (action == 'batch') {
-      _enterSelectionMode();
-      return;
-    }
-    if (action == 'sort') {
-      _enterSortingMode();
-      return;
-    }
-    if (action == 'url') await _importUrl();
-    if (action == 'manual') {
-      await Get.toNamed(AppPages.hikerDeveloperManual);
-    }
-    if (action == 'refresh') await controller.load();
   }
 
   Future<void> _copyToken(HikerRule rule) async {
@@ -656,27 +962,75 @@ class _HikerPageState extends State<HikerPage>
     SmartDialog.showToast('分享口令已复制');
   }
 
+  Future<void> _copyPlainToken(HikerRule rule) async {
+    await Clipboard.setData(
+      ClipboardData(
+        text: HikerExportService(controller.store).exportPlainToken(rule),
+      ),
+    );
+    SmartDialog.showToast('明文口令已复制');
+  }
+
+  Future<void> _exportTokenFile(
+    HikerRule rule,
+    HikerShareTokenFile file,
+  ) async {
+    final exporter = HikerExportService(controller.store);
+    final token = exporter.exportToken(rule);
+    final name = exporter.shareTokenFileName(rule, file);
+    await _saveExportFile(
+      name: name,
+      bytes: Uint8List.fromList(utf8.encode(token)),
+      successMessage: '分享文件已导出',
+    );
+  }
+
   Future<void> _copyCloudToken(HikerRule rule) async {
     if (!mounted) return;
-    final provider = await showHikerAdaptiveBottomSheet<String>(
+    final provider = await showDialog<String>(
       context: context,
-      builder: (context) => ListView(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
+      builder: (dialogContext) => SimpleDialog(
+        constraints: Style.dialogMaxWidthConstraints,
+        title: const Text('选择云剪贴板'),
         children: [
           for (final item in HikerCloudPasteService.providers)
-            ListTile(
-              leading: const Icon(Icons.cloud_upload_outlined),
-              title: Text(item.name),
-              subtitle: item.name == HikerCloudPasteService.defaultProviderName
-                  ? const Text('默认，推荐')
-                  : null,
-              onTap: () => Navigator.pop(context, item.name),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(dialogContext, item.name),
+              child: Row(
+                children: [
+                  const Icon(Icons.cloud_upload_outlined, size: 20),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(item.name),
+                        if (item.name ==
+                            HikerCloudPasteService.defaultProviderName)
+                          Text(
+                            '默认，推荐',
+                            style: TextStyle(
+                              color: Theme.of(
+                                dialogContext,
+                              ).colorScheme.onSurfaceVariant,
+                              fontSize: 11,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
         ],
       ),
     );
     if (!mounted || provider == null) return;
+    await _uploadCloudToken(rule, provider);
+  }
+
+  Future<void> _uploadCloudToken(HikerRule rule, String provider) async {
+    if (!mounted) return;
     SmartDialog.showLoading(msg: '正在上传到 $provider');
     var message = '';
     try {
@@ -684,6 +1038,7 @@ class _HikerPageState extends State<HikerPage>
       final cloudToken = await HikerCloudPasteService().sharePaste(
         token,
         provider: provider,
+        title: rule.displayTitle,
       );
       if (cloudToken.startsWith('error:')) {
         message = cloudToken.substring('error:'.length);
@@ -704,9 +1059,24 @@ class _HikerPageState extends State<HikerPage>
     if (message.isNotEmpty && mounted) SmartDialog.showToast(message);
   }
 
-  Future<void> _exportPackage(HikerRule rule) async {
+  Future<void> _exportPackage(
+    HikerRule rule, {
+    String extension = 'zip',
+  }) async {
     final bytes = HikerExportService(controller.store).exportPackage(rule);
-    final name = '${HikerPaths.safeSegment(rule.title)}.hk小程序.zip';
+    final name = '${HikerPaths.safeSegment(rule.title)}.hk小程序.$extension';
+    await _saveExportFile(
+      name: name,
+      bytes: bytes,
+      successMessage: '小程序包已导出',
+    );
+  }
+
+  Future<void> _saveExportFile({
+    required String name,
+    required Uint8List bytes,
+    required String successMessage,
+  }) async {
     final uri = await FilePicker.saveFile(
       fileName: name,
       bytes: PlatformUtils.isDesktop ? Uint8List(0) : bytes,
@@ -715,29 +1085,255 @@ class _HikerPageState extends State<HikerPage>
     if (PlatformUtils.isDesktop) {
       await File(uri.toFilePath()).writeAsBytes(bytes, flush: true);
     }
-    SmartDialog.showToast('小程序包已导出');
-  }
-
-  void _showResult(HikerImportResult result) {
-    if (!result.success) {
-      SmartDialog.showToast(result.error ?? '导入失败');
-      return;
-    }
-    final warnings = result.warnings.isEmpty
-        ? ''
-        : '，${result.warnings.length} 条警告';
-    SmartDialog.showToast(
-      '已导入 ${result.imported} 个，覆盖 ${result.overwritten} 个'
-      '，跳过 ${result.skipped} 个$warnings',
-    );
+    if (mounted) SmartDialog.showToast(successMessage);
   }
 
   Future<void> _showRuleActions(HikerRule rule) async {
-    final favorite = controller.store.isFavorite(rule.title);
-    final action = await showHikerDraggableBottomSheet<String>(
+    if (!mounted) return;
+    setState(() {
+      _actionRule = rule;
+      _groupsMode = false;
+      _selectionMode = false;
+      _sortingMode = false;
+      _sortedRules = null;
+    });
+  }
+
+  Widget _buildRuleActionView(HikerRule rule, ColorScheme colors) {
+    final info = [
+      if (rule.author.trim().isNotEmpty) rule.author.trim(),
+      if (rule.version > 0) 'v${rule.version}',
+      if (rule.group.trim().isNotEmpty) rule.group.trim(),
+    ].join(' · ');
+    final orderScope = rule.group.trim().isEmpty
+        ? '未分组'
+        : _isAllGroupScope
+        ? '所属分组'
+        : '分组';
+    return ListView(
+      key: const ValueKey('hiker-rule-actions-view'),
+      controller: widget.sheetScrollController,
+      primary: widget.sheetScrollController == null,
+      padding: EdgeInsets.fromLTRB(
+        12,
+        4,
+        12,
+        18 + MediaQuery.paddingOf(context).bottom,
+      ),
+      children: [
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerHighest.withValues(alpha: 0.35),
+            borderRadius: Style.mdRadius,
+          ),
+          child: Row(
+            children: [
+              HikerRuleIcon(icon: rule.icon, size: 42),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      rule.displayTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (info.isNotEmpty) ...[
+                      const SizedBox(height: 3),
+                      Text(
+                        info,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colors.onSurfaceVariant,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        _buildRuleActionGroup(
+          '基本操作',
+          [
+            const _RuleActionEntry('edit', Icons.edit_note, '编辑规则'),
+            const _RuleActionEntry(
+              'rename',
+              Icons.drive_file_rename_outline,
+              '重命名',
+            ),
+            const _RuleActionEntry('group', Icons.folder_outlined, '移动到分组'),
+            _RuleActionEntry(
+              'top',
+              Icons.vertical_align_top,
+              '移到$orderScope顶部',
+            ),
+            _RuleActionEntry(
+              'bottom',
+              Icons.vertical_align_bottom,
+              '移到$orderScope底部',
+            ),
+          ],
+          rule,
+          colors,
+        ),
+        _buildRuleActionGroup(
+          '分享与迁移',
+          const [
+            _RuleActionEntry('token', Icons.ios_share, '分享此小程序：复制口令'),
+            _RuleActionEntry('share', Icons.share_outlined, '更多分享方式'),
+          ],
+          rule,
+          colors,
+        ),
+        _buildRuleActionGroup(
+          '信息与维护',
+          const [
+            _RuleActionEntry('info', Icons.info_outline, '规则信息'),
+            _RuleActionEntry(
+              'cache',
+              Icons.cleaning_services_outlined,
+              '清理运行数据缓存',
+            ),
+          ],
+          rule,
+          colors,
+        ),
+        _buildRuleActionGroup(
+          '危险操作',
+          const [
+            _RuleActionEntry(
+              'delete',
+              Icons.delete_outline,
+              '删除规则及依赖文件',
+              destructive: true,
+            ),
+          ],
+          rule,
+          colors,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRuleActionGroup(
+    String title,
+    List<_RuleActionEntry> entries,
+    HikerRule rule,
+    ColorScheme colors,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 4, 5),
+            child: Text(
+              title,
+              style: TextStyle(
+                color: colors.onSurfaceVariant,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          Material(
+            color: colors.surfaceContainerLow,
+            borderRadius: Style.mdRadius,
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (final entry in entries)
+                  ListTile(
+                    dense: true,
+                    leading: Icon(
+                      entry.icon,
+                      size: 20,
+                      color: entry.destructive
+                          ? colors.error
+                          : colors.onSurfaceVariant,
+                    ),
+                    title: Text(
+                      entry.label,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        color: entry.destructive
+                            ? colors.error
+                            : colors.onSurface,
+                      ),
+                    ),
+                    onTap: () =>
+                        unawaited(_handleRuleAction(rule, entry.action)),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleRuleAction(HikerRule rule, String action) async {
+    switch (action) {
+      case 'edit':
+        await _openEditor(rule);
+        if (mounted) setState(() => _actionRule = null);
+      case 'rename':
+        await _renameRule(rule);
+        if (mounted) setState(() => _actionRule = null);
+      case 'group':
+        await _moveRuleToGroup(rule);
+        if (mounted) {
+          setState(() {
+            _actionRule = controller.store.rule(rule.title);
+          });
+        }
+      case 'top':
+        await controller.moveManyToTop([rule.title]);
+        if (mounted) SmartDialog.showToast(_movedRuleEdgeMessage(rule, '顶部'));
+      case 'bottom':
+        await controller.moveManyToBottom([rule.title]);
+        if (mounted) SmartDialog.showToast(_movedRuleEdgeMessage(rule, '底部'));
+      case 'share':
+        await _showShareOptions(rule);
+      case 'token':
+        await _copyToken(rule);
+      case 'package':
+        await _exportPackage(rule);
+      case 'cloud':
+        await _copyCloudToken(rule);
+      case 'info':
+        await _showRuleInfo(rule);
+      case 'cache':
+        await _clearRuleData([rule.title]);
+      case 'delete':
+        await _deleteRule(rule);
+        if (mounted) setState(() => _actionRule = null);
+    }
+  }
+
+  String _movedRuleEdgeMessage(HikerRule rule, String edge) {
+    final group = rule.group.trim();
+    return group.isEmpty ? '已移到未分组$edge' : '已移到「$group」$edge';
+  }
+
+  // ignore: unused_element
+  Future<void> _legacyRuleActions(HikerRule rule) async {
+    final action = await showHikerAdaptiveBottomSheet<String>(
       context: context,
-      builder: (context, scrollController) => ListView(
-        controller: scrollController,
+      builder: (context) => ListView(
+        shrinkWrap: true,
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
@@ -753,16 +1349,6 @@ class _HikerPageState extends State<HikerPage>
             leading: const Icon(Icons.edit_note),
             title: const Text('编辑规则'),
             onTap: () => Navigator.pop(context, 'edit'),
-          ),
-          ListTile(
-            leading: Icon(
-              favorite ? Icons.star : Icons.star_border,
-            ),
-            title: Text(favorite ? '取消收藏' : '收藏'),
-            onTap: () => Navigator.pop(
-              context,
-              favorite ? 'unfavorite' : 'favorite',
-            ),
           ),
           ListTile(
             leading: const Icon(Icons.vertical_align_top),
@@ -827,10 +1413,6 @@ class _HikerPageState extends State<HikerPage>
     switch (action) {
       case 'edit':
         await _openEditor(rule);
-      case 'favorite':
-      case 'unfavorite':
-        await controller.toggleFavorite(rule.title);
-        setState(() {});
       case 'rename':
         await _renameRule(rule);
       case 'group':
@@ -854,7 +1436,31 @@ class _HikerPageState extends State<HikerPage>
     }
   }
 
-  Future<void> _manageGroups() async {
+  void _enterGroupsMode() {
+    setState(() {
+      _groupsMode = true;
+      _actionRule = null;
+      _selectionMode = false;
+      _sortingMode = false;
+      _selectedRules.clear();
+      _sortedRules = null;
+      searchController.clear();
+    });
+  }
+
+  Future<void> _finishGroupsMode() async {
+    await controller.load();
+    if (!mounted) return;
+    final selected = controller.selectedGroup.value;
+    if (selected != null && !controller.store.groups.contains(selected)) {
+      controller.setGroup(null);
+    }
+    setState(() => _groupsMode = false);
+    _scheduleGroupReveal(controller.selectedGroup.value);
+  }
+
+  // ignore: unused_element
+  Future<void> _legacyManageGroups() async {
     final changed = await showHikerGroupManager(context, controller.store);
     if (changed != true || !mounted) return;
     await controller.load();
@@ -876,6 +1482,13 @@ class _HikerPageState extends State<HikerPage>
       stateProvider: widget.qjsPluginStateProvider,
     );
     if (!mounted || !ready) return;
+    await controller.store.markRuleUsed(rule.title);
+    if (!mounted) return;
+    final onOpenRule = widget.onOpenRule;
+    if (onOpenRule != null) {
+      onOpenRule(rule);
+      return;
+    }
     await Get.toNamed(
       AppPages.hikerContent,
       arguments: {
@@ -940,11 +1553,25 @@ class _HikerPageState extends State<HikerPage>
     });
   }
 
-  void _exitSortingMode() {
+  void _cancelSortingMode() {
     setState(() {
       _sortingMode = false;
       _sortedRules = null;
     });
+  }
+
+  Future<void> _commitSortingMode() async {
+    final ordered = _sortedRules;
+    final allGroups = _isAllGroupScope;
+    if (ordered != null) {
+      await controller.reorderVisible(ordered.map((rule) => rule.title));
+    }
+    if (!mounted) return;
+    setState(() {
+      _sortingMode = false;
+      _sortedRules = null;
+    });
+    SmartDialog.showToast(allGroups ? '组内顺序已保存' : '顺序已保存');
   }
 
   void _reorderRules(
@@ -952,25 +1579,45 @@ class _HikerPageState extends State<HikerPage>
     int oldIndex,
     int newIndex,
   ) {
+    if (oldIndex < 0 || oldIndex >= rules.length) return;
+    var targetIndex = newIndex.clamp(0, rules.length - 1);
+    if (_isAllGroupScope) {
+      final sourceGroup = rules[oldIndex].group;
+      var groupStart = oldIndex;
+      var groupEnd = oldIndex;
+      while (groupStart > 0 && rules[groupStart - 1].group == sourceGroup) {
+        groupStart--;
+      }
+      while (groupEnd + 1 < rules.length &&
+          rules[groupEnd + 1].group == sourceGroup) {
+        groupEnd++;
+      }
+      if (targetIndex < groupStart || targetIndex > groupEnd) {
+        targetIndex = targetIndex.clamp(groupStart, groupEnd);
+        SmartDialog.showToast('全部分类下仅调整所属分组内的顺序');
+      }
+    }
+    if (targetIndex == oldIndex) return;
     final next = [...rules];
     final value = next.removeAt(oldIndex);
-    next.insert(newIndex, value);
+    next.insert(targetIndex, value);
     setState(() => _sortedRules = next);
-    unawaited(controller.reorderVisible(next.map((rule) => rule.title)));
   }
 
   Future<void> _moveSelectedToTop() async {
+    final allGroups = _isAllGroupScope;
     await controller.moveManyToTop(_selectedRules);
     if (!mounted) return;
     _exitSelectionMode();
-    SmartDialog.showToast('已移到分组顶部');
+    SmartDialog.showToast(allGroups ? '已移到各自分组顶部' : '已移到分组顶部');
   }
 
   Future<void> _moveSelectedToBottom() async {
+    final allGroups = _isAllGroupScope;
     await controller.moveManyToBottom(_selectedRules);
     if (!mounted) return;
     _exitSelectionMode();
-    SmartDialog.showToast('已移到分组底部');
+    SmartDialog.showToast(allGroups ? '已移到各自分组底部' : '已移到分组底部');
   }
 
   Future<void> _moveSelectedToGroup() async {
@@ -1038,42 +1685,47 @@ class _HikerPageState extends State<HikerPage>
       controller.store.paths.rulePackageFor(rule.title),
     );
     if (!mounted) return;
-    await showHikerAdaptiveBottomSheet<void>(
+    await showDialog<void>(
       context: context,
-      builder: (context) => ListView(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-        children: [
-          Text(
-            rule.displayTitle,
-            style: const TextStyle(
-              fontSize: 20,
-              fontWeight: FontWeight.w600,
-            ),
+      builder: (dialogContext) => AlertDialog(
+        constraints: Style.dialogMaxWidthConstraints,
+        title: Text(rule.displayTitle),
+        content: SizedBox(
+          width: 460,
+          child: ListView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            children: [
+              _RuleInfoRow(label: '名称', value: rule.title),
+              _RuleInfoRow(
+                label: '作者',
+                value: rule.author.isEmpty ? '未填写' : rule.author,
+              ),
+              _RuleInfoRow(
+                label: '分组',
+                value: rule.group.isEmpty ? '未分组' : rule.group,
+              ),
+              _RuleInfoRow(
+                label: '类型',
+                value: rule.type.isEmpty ? '未填写' : rule.type,
+              ),
+              _RuleInfoRow(label: '版本', value: '${rule.version}'),
+              _RuleInfoRow(label: '子页面', value: '${rule.pageList.length}'),
+              _RuleInfoRow(label: '入口', value: rule.url),
+              const Divider(height: 24),
+              _RuleInfoRow(label: '依赖文件', value: _formatBytes(libsSize)),
+              _RuleInfoRow(label: 'data', value: _formatBytes(dataSize)),
+              _RuleInfoRow(label: 'data2', value: _formatBytes(data2Size)),
+              _RuleInfoRow(label: '规则包目录', value: _formatBytes(packageSize)),
+            ],
           ),
-          const SizedBox(height: 12),
-          _RuleInfoRow(label: '名称', value: rule.title),
-          _RuleInfoRow(
-            label: '作者',
-            value: rule.author.isEmpty ? '未填写' : rule.author,
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('关闭'),
           ),
-          _RuleInfoRow(
-            label: '分组',
-            value: rule.group.isEmpty ? '未分组' : rule.group,
-          ),
-          _RuleInfoRow(
-            label: '类型',
-            value: rule.type.isEmpty ? '未填写' : rule.type,
-          ),
-          _RuleInfoRow(label: '版本', value: '${rule.version}'),
-          _RuleInfoRow(label: '子页面', value: '${rule.pageList.length}'),
-          _RuleInfoRow(label: '入口', value: rule.url),
-          const Divider(height: 24),
-          _RuleInfoRow(label: '依赖文件', value: _formatBytes(libsSize)),
-          _RuleInfoRow(label: 'data', value: _formatBytes(dataSize)),
-          _RuleInfoRow(label: 'data2', value: _formatBytes(data2Size)),
-          _RuleInfoRow(label: '规则包目录', value: _formatBytes(packageSize)),
         ],
       ),
     );
@@ -1088,6 +1740,7 @@ class _HikerPageState extends State<HikerPage>
     return await showDialog<bool>(
           context: context,
           builder: (context) => AlertDialog(
+            constraints: Style.dialogMaxWidthConstraints,
             title: Text(title),
             content: Text(content),
             actions: [
@@ -1147,9 +1800,14 @@ class _HikerPageState extends State<HikerPage>
     final saved = result is HikerRule ? result : null;
     if (!mounted || saved == null) return;
     await controller.load();
+    if (widget.onSaved != null) {
+      widget.onSaved!(saved);
+      return;
+    }
     setState(() {});
   }
 
+  // ignore: unused_element
   Future<void> _openEditorDraft(HikerRule rule) async {
     final result = await Get.toNamed(
       AppPages.hikerRuleEdit,
@@ -1158,6 +1816,10 @@ class _HikerPageState extends State<HikerPage>
     final saved = result is HikerRule ? result : null;
     if (!mounted || saved == null) return;
     await controller.load();
+    if (widget.onSaved != null) {
+      widget.onSaved!(saved);
+      return;
+    }
     setState(() {});
   }
 
@@ -1198,6 +1860,7 @@ class _HikerPageState extends State<HikerPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        constraints: Style.dialogMaxWidthConstraints,
         title: const Text('删除小程序'),
         content: Text('确认删除「${rule.displayTitle}」及其依赖文件？'),
         actions: [
@@ -1218,6 +1881,7 @@ class _HikerPageState extends State<HikerPage>
   }
 }
 
+// ignore: unused_element
 class _ImportSelectionEntry<T> {
   const _ImportSelectionEntry({
     required this.value,
@@ -1232,6 +1896,7 @@ class _ImportSelectionEntry<T> {
   final bool existing;
 }
 
+// ignore: unused_element
 class _ImportSelectionSheet<T> extends StatefulWidget {
   const _ImportSelectionSheet({
     required this.entries,
@@ -1260,6 +1925,7 @@ class _ImportSelectionSheetState<T> extends State<_ImportSelectionSheet<T>> {
     final colors = Theme.of(context).colorScheme;
     return Column(
       key: const ValueKey('hiker-import-selection-sheet'),
+      mainAxisSize: MainAxisSize.min,
       children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 12, 8),
@@ -1309,6 +1975,7 @@ class _ImportSelectionSheetState<T> extends State<_ImportSelectionSheet<T>> {
         Flexible(
           child: ListView.builder(
             controller: widget.scrollController,
+            shrinkWrap: true,
             itemCount: widget.entries.length,
             itemBuilder: (context, index) {
               final entry = widget.entries[index];
@@ -1405,25 +2072,87 @@ class _ImportSelectionSheetState<T> extends State<_ImportSelectionSheet<T>> {
   }
 }
 
+class _ManagementToolButton extends StatelessWidget {
+  const _ManagementToolButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Material(
+      color: colors.surfaceContainerHighest.withValues(alpha: 0.38),
+      borderRadius: Style.mdRadius,
+      child: InkWell(
+        borderRadius: Style.mdRadius,
+        onTap: onTap,
+        child: SizedBox(
+          height: 34,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 15, color: colors.primary),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: colors.onSurface,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RuleActionEntry {
+  const _RuleActionEntry(
+    this.action,
+    this.icon,
+    this.label, {
+    this.destructive = false,
+  });
+
+  final String action;
+  final IconData icon;
+  final String label;
+  final bool destructive;
+}
+
 class _RuleTile extends StatelessWidget {
   const _RuleTile({
     super.key,
     required this.rule,
-    required this.favorite,
     required this.selected,
     required this.onTap,
     required this.onLongPress,
     this.selectionMode = false,
     this.reorderIndex,
+    this.onMore,
   });
 
   final HikerRule rule;
-  final bool favorite;
   final bool selected;
   final VoidCallback onTap;
   final VoidCallback onLongPress;
   final bool selectionMode;
   final int? reorderIndex;
+  final VoidCallback? onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -1432,9 +2161,9 @@ class _RuleTile extends StatelessWidget {
       color: selected
           ? colors.primaryContainer.withValues(alpha: 0.65)
           : colors.surfaceContainerHighest.withValues(alpha: 0.3),
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: Style.mdRadius,
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: Style.mdRadius,
         onTap: onTap,
         onLongPress: onLongPress,
         child: Padding(
@@ -1448,7 +2177,7 @@ class _RuleTile extends StatelessWidget {
                 ),
                 const SizedBox(width: 4),
               ],
-              _RuleIcon(icon: rule.icon),
+              HikerRuleIcon(icon: rule.icon),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -1480,17 +2209,28 @@ class _RuleTile extends StatelessWidget {
                   ],
                 ),
               ),
-              if (favorite)
-                const Padding(
-                  padding: EdgeInsets.only(left: 6),
-                  child: Icon(Icons.star, size: 17, color: Colors.amber),
-                ),
               if (reorderIndex != null)
                 ReorderableDragStartListener(
                   index: reorderIndex!,
                   child: const Padding(
                     padding: EdgeInsets.only(left: 10),
                     child: Icon(Icons.drag_handle),
+                  ),
+                ),
+              if (onMore != null && reorderIndex == null)
+                IconButton(
+                  tooltip: '小程序操作',
+                  onPressed: onMore,
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  icon: Icon(
+                    Icons.more_horiz_rounded,
+                    size: 20,
+                    color: colors.onSurfaceVariant,
                   ),
                 ),
             ],
@@ -1535,70 +2275,8 @@ class _RuleInfoRow extends StatelessWidget {
   }
 }
 
-class _RuleIcon extends StatelessWidget {
-  const _RuleIcon({required this.icon});
-
-  final String icon;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    if (icon.startsWith('http')) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(10),
-        child: Image.network(
-          icon,
-          width: 42,
-          height: 42,
-          fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _fallback(colors),
-        ),
-      );
-    }
-    if (icon.startsWith('#')) {
-      final color = _parseColor(icon) ?? colors.primary;
-      return Container(
-        width: 42,
-        height: 42,
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.2),
-          borderRadius: BorderRadius.circular(10),
-        ),
-        child: Icon(Icons.extension, color: color, size: 23),
-      );
-    }
-    return _fallback(colors);
-  }
-
-  Widget _fallback(ColorScheme colors) {
-    return Container(
-      width: 42,
-      height: 42,
-      decoration: BoxDecoration(
-        color: colors.primary.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Icon(Icons.extension, color: colors.primary, size: 23),
-    );
-  }
-
-  static Color? _parseColor(String value) {
-    final hex = value.replaceFirst('#', '');
-    if (hex.length != 8) return null;
-    return Color(int.tryParse(hex, radix: 16) ?? 0);
-  }
-}
-
 class _EmptyState extends StatelessWidget {
-  const _EmptyState({
-    required this.onClipboard,
-    required this.onFile,
-    required this.onUrl,
-  });
-
-  final VoidCallback onClipboard;
-  final VoidCallback onFile;
-  final VoidCallback onUrl;
+  const _EmptyState();
 
   @override
   Widget build(BuildContext context) {
@@ -1621,23 +2299,9 @@ class _EmptyState extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              '支持剪贴板口令、规则文件、链接和 .hk小程序.zip',
+              '请从工作台顶部导入或新增小程序',
               textAlign: TextAlign.center,
               style: TextStyle(color: colors.onSurfaceVariant),
-            ),
-            const SizedBox(height: 20),
-            FilledButton.icon(
-              onPressed: onClipboard,
-              icon: const Icon(Icons.content_paste_go),
-              label: const Text('从剪贴板导入'),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: [
-                TextButton(onPressed: onFile, child: const Text('选择文件')),
-                TextButton(onPressed: onUrl, child: const Text('输入链接')),
-              ],
             ),
           ],
         ),

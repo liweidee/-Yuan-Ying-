@@ -11,9 +11,24 @@ class HikerManualService {
 
   static const categories = <({String id, String name, String asset})>[
     (
+      id: 'compatibility',
+      name: '兼容说明',
+      asset: 'assets/hiker/manual/help_compat.json',
+    ),
+    (
       id: 'skills',
       name: '使用技巧',
       asset: 'assets/hiker/manual/help_skill.json',
+    ),
+    (
+      id: 'themes',
+      name: '主题指南',
+      asset: 'assets/hiker/manual/help_theme.json',
+    ),
+    (
+      id: 'icons',
+      name: '图标与图片',
+      asset: 'assets/hiker/manual/help_icon.json',
     ),
     (
       id: 'rules',

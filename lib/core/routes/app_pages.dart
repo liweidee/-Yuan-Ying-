@@ -106,8 +106,16 @@ import 'package:yuanying/modules/subtitle_site/views/subtitle_site_page.dart';
 import 'package:yuanying/modules/novel/views/novel_tts_voice_page.dart';
 import 'package:yuanying/modules/privacy/views/privacy_security_page.dart';
 import 'package:yuanying/modules/hiker/views/hiker_content_page.dart';
+import 'package:yuanying/modules/hiker/views/hiker_content_records_page.dart';
 import 'package:yuanying/modules/hiker/views/hiker_developer_manual_page.dart';
+import 'package:yuanying/modules/hiker/views/hiker_miniapp_settings_page.dart';
 import 'package:yuanying/modules/hiker/views/hiker_rule_edit_page.dart';
+import 'package:yuanying/modules/hiker/views/hiker_search_results_page.dart';
+import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
+import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_home_search_sheet.dart';
 
 class AppPages {
   static const String initial = '/';
@@ -129,8 +137,11 @@ class AppPages {
   static const String webdav = '/webdav';
   static const String webview = '/webview';
   static const String hikerContent = '/hikerContent';
+  static const String hikerContentRecords = '/hikerContentRecords';
   static const String hikerDeveloperManual = '/hikerDeveloperManual';
   static const String hikerRuleEdit = '/hikerRuleEdit';
+  static const String hikerSearchResults = '/hikerSearchResults';
+  static const String hikerMiniSettings = '/hikerMiniSettings';
   static const String browserSetting = '/browser_setting';
   static const String disclaimer = '/disclaimer';
   static const String about = '/about';
@@ -250,10 +261,50 @@ class AppPages {
     GetPage(name: webview, page: () => const WebviewPage()),
     GetPage(name: hikerContent, page: () => const HikerContentPage()),
     GetPage(
+      name: hikerContentRecords,
+      page: () {
+        final arguments = Get.arguments;
+        final map = arguments is Map
+            ? arguments.map((key, value) => MapEntry(key.toString(), value))
+            : const <String, dynamic>{};
+        final mode =
+            map['mode']?.toString() == HikerContentRecordsMode.history.name
+            ? HikerContentRecordsMode.history
+            : HikerContentRecordsMode.collection;
+        return HikerContentRecordsPage(
+          mode: mode,
+          ruleTitle: map['rule']?.toString(),
+          group: map['group']?.toString(),
+        );
+      },
+    ),
+    GetPage(
       name: hikerDeveloperManual,
       page: () => const HikerDeveloperManualPage(),
     ),
     GetPage(name: hikerRuleEdit, page: () => const HikerRuleEditPage()),
+    GetPage(
+      name: hikerMiniSettings,
+      page: () => const HikerMiniProgramSettingsPage(),
+    ),
+    GetPage(
+      name: hikerSearchResults,
+      page: () {
+        final arguments = Get.arguments as Map<String, dynamic>;
+        return HikerSearchResultsPage(
+          keyword: arguments['keyword']?.toString() ?? '',
+          mode: arguments['mode'] == HikerHomeSearchMode.aggregate
+              ? HikerHomeSearchMode.aggregate
+              : HikerHomeSearchMode.single,
+          rules:
+              (arguments['rules'] as List<HikerRule>?) ?? const <HikerRule>[],
+          ruleStore: Get.find<HikerRuleStore>(),
+          activityStore: Get.find<HikerContentActivityStore>(),
+          runtimeFactory:
+              arguments['runtimeFactory'] as HikerRuntimeService Function()?,
+        );
+      },
+    ),
     GetPage(name: browserSetting, page: () => const BrowserSettingsPage()),
     GetPage(
       name: disclaimer,

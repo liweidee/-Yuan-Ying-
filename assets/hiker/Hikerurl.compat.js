@@ -48,9 +48,10 @@
     };
     globalThis.__hikerPrepareModuleSource = function(source) {
         let value = String(source == null ? "" : source);
-        return globalThis.__hikerNeedsLegacyDeclarationSource(value)
-            ? globalThis.__hikerLegacyDeclarationSource(value)
-            : value;
+        // Hikerurl executes CommonJS modules in new Function scope. Apply only
+        // Rhino/ES syntax compatibility here; never publish their top-level
+        // declarations into the global scope.
+        return __hikerCallHost("prepareEvalSource", [value]);
     };
 
     function HikerUrl(param1, param2, param3, param4) {
@@ -178,6 +179,13 @@
         }
 
         function getScript(module) { //处理子页面和js:
+            if (/hikerPop\.js(?:[?#]|$)/i.test(module.modulePath || "")) {
+                const compatibilitySource = __hikerCallHost(
+                    "hikerPopCompatSource",
+                    []
+                );
+                if (compatibilitySource) return compatibilitySource;
+            }
             let code = "";
             if (module.code !== void 0) return module.code;
             if (module.id.startsWith("hiker://page/")) {
@@ -470,12 +478,6 @@
 
     function goPreRule() {
         let includeMark = ["@include start", "@include end"]
-        if (
-            !globalThis.__hikerRealRequireReady ||
-            globalThis.__hikerPreRuleDone
-        ) {
-            return;
-        }
         if (!(typeof MY_RULE !== "undefined" && MY_RULE && MY_RULE.preRule)) {
             return;
         }
@@ -503,7 +505,6 @@
                     }
                 }
             }
-            globalThis.__hikerPreRuleDone = true;
         } catch (e) {
             throw Error("引入预处理插件失败\nat " + String(e));
         }
@@ -610,7 +611,7 @@
             configurable: true
         });
     }
-    globalThis.__hikerGoPreRule = goPreRule;
+    goPreRule();
     if (typeof $.initHiker === "function") {
         $.initHiker();
     }

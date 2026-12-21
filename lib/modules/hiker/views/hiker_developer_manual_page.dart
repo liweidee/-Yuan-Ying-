@@ -5,6 +5,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/models/hiker_manual.dart';
 import 'package:yuanying/modules/hiker/services/hiker_manual_service.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
@@ -87,7 +88,7 @@ class _HikerDeveloperManualPageState extends State<HikerDeveloperManualPage> {
             padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
             color: colors.surfaceContainerLowest,
             child: Text(
-              '海阔视界 8.83 · ${catalog.categories.length} 个分类 · '
+              '海阔视界 · ${catalog.categories.length} 个分类 · '
               '${catalog.sectionCount} 个章节 · ${catalog.recordCount} 条内容',
               style: TextStyle(
                 color: colors.onSurfaceVariant,
@@ -143,8 +144,8 @@ class _HikerDeveloperManualPageState extends State<HikerDeveloperManualPage> {
                     ),
               filled: true,
               isDense: true,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(14),
+              border: const OutlineInputBorder(
+                borderRadius: Style.mdRadius,
                 borderSide: BorderSide.none,
               ),
             ),

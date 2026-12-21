@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
 
-/// 让底部弹窗默认使用内容高度，内容足够时统一为屏幕的 60%。
+/// 让底部弹窗默认使用内容高度，内容足够时统一为屏幕的 65%。
 ///
 /// 内容超过最大高度时由内部滚动区域消费，不会为了凑高度制造空白。
 class AdaptiveBottomSheetSize extends StatefulWidget {

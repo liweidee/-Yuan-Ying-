@@ -33,7 +33,9 @@ class HikerHostStateStore {
   }
 
   List<String> listMyVarKeys(String ruleTitle) {
-    return HikerRuntimeVariables.keysWithPrefix('$ruleTitle@');
+    return HikerRuntimeVariables.keysWithPrefix(
+      'hiker.var.my.$ruleTitle@',
+    );
   }
 
   bool hasGlobal(String key) => _globalMap.containsKey(key);

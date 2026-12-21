@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_controller.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_rule_edit_controller.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule_draft.dart';
+import 'package:yuanying/modules/hiker/services/hiker_created_rule_prompt_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/views/hiker_code_editor_page.dart';
@@ -18,8 +20,6 @@ import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_rule_edit_fields.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_runtime_plugin_guide.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_rule_template_sheet.dart';
-
-const double _kSectionRadius = 8;
 
 class HikerRuleEditPage extends StatefulWidget {
   const HikerRuleEditPage({
@@ -50,6 +50,7 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
   late final String _tag;
   late final HikerRuleEditController controller;
   late final HikerRule? _initialRule;
+  bool _isImportedDraft = false;
 
   bool _allowPop = false;
   bool _jumpBusy = false;
@@ -149,6 +150,8 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
           Map value => value['draft'] as HikerRuleDraft?,
           _ => null,
         };
+    _isImportedDraft =
+        arguments is Map && arguments['resultKind'] == 'imported';
     _tag = 'hiker_rule_edit_${identityHashCode(this)}';
     controller = Get.put(
       HikerRuleEditController(
@@ -475,7 +478,7 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 3,
-                mainAxisExtent: 48,
+                mainAxisExtent: 40,
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10,
               ),
@@ -536,7 +539,7 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
-                mainAxisExtent: 46,
+                mainAxisExtent: 40,
                 crossAxisSpacing: 10,
                 mainAxisSpacing: 10,
               ),
@@ -630,7 +633,7 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 2,
-                  mainAxisExtent: 48,
+                  mainAxisExtent: 40,
                   crossAxisSpacing: 10,
                   mainAxisSpacing: 10,
                 ),
@@ -679,6 +682,7 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
     final value = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
+        constraints: Style.dialogMaxWidthConstraints,
         title: const Text('选择图标颜色'),
         contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
         content: SizedBox(
@@ -972,9 +976,10 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
     final existing = store.rule(title);
     final ownTitle = controller.originalRule?.title;
     final overwritesOther = existing != null && ownTitle != title;
+    final createsRule = controller.isNew && existing == null;
     try {
       if (existing == null) {
-        await _finishSave(await controller.save());
+        await _finishSave(await controller.save(), created: createsRule);
         return;
       }
       final choice = await _showUpdateDialog(
@@ -987,23 +992,29 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
               existing,
               incrementVersion: choice.incrementVersion,
               preserveGroupAndIcon: choice.preserveGroupAndIcon,
+              preserveTitleColor: choice.preserveTitleColor,
             )
           : await controller.save(
               incrementVersion: choice.incrementVersion,
               preserveGroupAndIcon: choice.preserveGroupAndIcon,
+              preserveTitleColor: choice.preserveTitleColor,
             );
-      await _finishSave(saved);
+      await _finishSave(saved, created: false);
     } on Object catch (error) {
       SmartDialog.showToast('保存失败：$error');
     }
   }
 
-  Future<void> _finishSave(HikerRule saved) async {
+  Future<void> _finishSave(HikerRule saved, {required bool created}) async {
     if (Get.isRegistered<HikerController>()) {
       final hiker = Get.find<HikerController>();
       await hiker.load();
       hiker.followGroupOf(saved);
     }
+    (Get.isRegistered<HikerCreatedRulePromptStore>()
+            ? Get.find<HikerCreatedRulePromptStore>()
+            : Get.put(HikerCreatedRulePromptStore(), permanent: true))
+        .reportSaved(saved, created: created, imported: _isImportedDraft);
     if (!mounted) return;
     SmartDialog.showToast('小程序已保存');
     _allowPop = true;
@@ -1014,11 +1025,12 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
     HikerRule existing, {
     required bool overwritesOther,
   }) {
-    var preserve = false;
     final current = controller.draft;
+    var preserve = true;
     final canPreserve =
-        !overwritesOther &&
-        (current.group != existing.group || current.icon != existing.icon);
+        current.group != existing.group ||
+        current.icon != existing.icon ||
+        current.text('titleColor') != existing.titleColor;
     return showDialog<_HikerUpdateChoice>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -1028,6 +1040,7 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
                     '${existing.version}，更新后无法恢复。'
               : '';
           return AlertDialog(
+            constraints: Style.dialogMaxWidthConstraints,
             title: const Text('温馨提示'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1043,7 +1056,7 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: preserve,
-                    title: const Text('保留原小程序分组和图标'),
+                    title: const Text('保留原小程序分组、图标和字体颜色'),
                     onChanged: (value) {
                       setDialogState(() => preserve = value ?? false);
                     },
@@ -1062,6 +1075,7 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
                   _HikerUpdateChoice(
                     incrementVersion: true,
                     preserveGroupAndIcon: preserve,
+                    preserveTitleColor: preserve,
                   ),
                 ),
                 child: const Text('版本+1更新'),
@@ -1072,6 +1086,7 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
                   _HikerUpdateChoice(
                     incrementVersion: false,
                     preserveGroupAndIcon: preserve,
+                    preserveTitleColor: preserve,
                   ),
                 ),
                 child: const Text('仅更新'),
@@ -1093,6 +1108,7 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
     final leave = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        constraints: Style.dialogMaxWidthConstraints,
         title: const Text('未保存的内容'),
         content: const Text('当前规则还没有保存，确定退出编辑吗？'),
         actions: [
@@ -1126,10 +1142,12 @@ class _HikerUpdateChoice {
   const _HikerUpdateChoice({
     required this.incrementVersion,
     required this.preserveGroupAndIcon,
+    required this.preserveTitleColor,
   });
 
   final bool incrementVersion;
   final bool preserveGroupAndIcon;
+  final bool preserveTitleColor;
 }
 
 class _HikerChoiceTile extends StatelessWidget {
@@ -1152,9 +1170,9 @@ class _HikerChoiceTile extends StatelessWidget {
     );
     return Material(
       color: selected ? colors.primaryContainer.withValues(alpha: 0.72) : fill,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: Style.mdRadius,
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: Style.mdRadius,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -1199,13 +1217,13 @@ class _EditSection extends StatelessWidget {
       key: ValueKey('hiker-rule-section-$title'),
       decoration: BoxDecoration(
         color: colors.surface,
-        borderRadius: BorderRadius.circular(_kSectionRadius),
+        borderRadius: Style.mdRadius,
         border: Border.all(
           color: colors.outlineVariant.withValues(alpha: 0.45),
         ),
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(_kSectionRadius),
+        borderRadius: Style.mdRadius,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

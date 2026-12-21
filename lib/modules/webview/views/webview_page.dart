@@ -500,39 +500,51 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.refresh),
-              title: const Text('刷新页面'),
-              onTap: () => Navigator.pop(context, 'refresh'),
+      builder: (context) {
+        final colors = Theme.of(context).colorScheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.only(top: 2, bottom: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                WebViewCompactActionTile(
+                  key: const ValueKey('webview-immersive-refresh'),
+                  icon: Icons.refresh_rounded,
+                  label: '刷新页面',
+                  onTap: () => Navigator.pop(context, 'refresh'),
+                ),
+                WebViewCompactActionTile(
+                  key: const ValueKey('webview-immersive-copy'),
+                  icon: Icons.copy_rounded,
+                  label: '复制页面链接',
+                  onTap: () => Navigator.pop(context, 'copy'),
+                ),
+                WebViewCompactActionTile(
+                  key: const ValueKey('webview-immersive-browser'),
+                  icon: Icons.open_in_browser_rounded,
+                  label: '浏览器打开',
+                  onTap: () => Navigator.pop(context, 'browser'),
+                ),
+                WebViewCompactActionTile(
+                  key: const ValueKey('webview-immersive-fullscreen'),
+                  icon: Icons.fullscreen_exit_rounded,
+                  label: '退出全屏',
+                  color: colors.primary,
+                  onTap: () => Navigator.pop(context, 'fullscreen'),
+                ),
+                WebViewCompactActionTile(
+                  key: const ValueKey('webview-immersive-exit'),
+                  icon: Icons.exit_to_app_rounded,
+                  label: '退出页面',
+                  color: colors.error,
+                  onTap: () => Navigator.pop(context, 'exit'),
+                ),
+              ],
             ),
-            ListTile(
-              leading: const Icon(Icons.copy_outlined),
-              title: const Text('复制页面链接'),
-              onTap: () => Navigator.pop(context, 'copy'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.open_in_browser),
-              title: const Text('浏览器打开'),
-              onTap: () => Navigator.pop(context, 'browser'),
-            ),
-            const Divider(height: 1),
-            ListTile(
-              leading: const Icon(Icons.fullscreen_exit_rounded),
-              title: const Text('退出全屏'),
-              onTap: () => Navigator.pop(context, 'fullscreen'),
-            ),
-            ListTile(
-              leading: const Icon(Icons.exit_to_app),
-              title: const Text('退出页面'),
-              onTap: () => Navigator.pop(context, 'exit'),
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
     if (!mounted || action == null) return;
     switch (action) {
@@ -646,30 +658,43 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
                     }
                   },
                   itemBuilder: (context) => [
-                    const PopupMenuItem(value: 'refresh', child: Text('刷新')),
-                    const PopupMenuItem(value: 'copy', child: Text('复制链接')),
-                    const PopupMenuItem(
-                      value: 'openInBrowser',
-                      child: Text('浏览器打开'),
+                    buildWebViewPopupAction(
+                      context: context,
+                      value: 'refresh',
+                      icon: Icons.refresh_rounded,
+                      label: '刷新',
                     ),
-                    const PopupMenuItem(
+                    buildWebViewPopupAction(
+                      context: context,
+                      value: 'copy',
+                      icon: Icons.copy_rounded,
+                      label: '复制链接',
+                    ),
+                    buildWebViewPopupAction(
+                      context: context,
+                      value: 'openInBrowser',
+                      icon: Icons.open_in_browser_rounded,
+                      label: '浏览器打开',
+                    ),
+                    buildWebViewPopupAction(
+                      context: context,
                       value: 'clearCache',
-                      child: Text('清除缓存'),
+                      icon: Icons.delete_sweep_outlined,
+                      label: '清除缓存',
                     ),
                     if (isWindows)
-                      const PopupMenuItem(
+                      buildWebViewPopupAction(
+                        context: context,
                         value: 'fullscreen',
-                        child: Text('全屏'),
+                        icon: Icons.fullscreen_rounded,
+                        label: '全屏',
                       ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem(
+                    buildWebViewPopupAction(
+                      context: context,
                       value: 'goBack',
-                      child: Text(
-                        '返回',
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
+                      icon: Icons.arrow_back_rounded,
+                      label: '返回',
+                      destructive: true,
                     ),
                   ],
                 ),
@@ -918,6 +943,101 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
         },
       },
       child: Focus(autofocus: true, child: scaffold),
+    );
+  }
+}
+
+@visibleForTesting
+PopupMenuItem<String> buildWebViewPopupAction({
+  required BuildContext context,
+  required String value,
+  required IconData icon,
+  required String label,
+  bool destructive = false,
+}) {
+  final colors = Theme.of(context).colorScheme;
+  return PopupMenuItem<String>(
+    value: value,
+    height: 40,
+    padding: const EdgeInsets.symmetric(horizontal: 12),
+    child: WebViewActionContent(
+      icon: icon,
+      label: label,
+      color: destructive ? colors.error : colors.onSurface,
+    ),
+  );
+}
+
+class WebViewActionContent extends StatelessWidget {
+  const WebViewActionContent({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 18, color: color),
+        const SizedBox(width: 10),
+        Flexible(
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: color,
+              fontSize: 14,
+              fontWeight: FontWeight.w500,
+              height: 1.2,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class WebViewCompactActionTile extends StatelessWidget {
+  const WebViewCompactActionTile({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.color,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveColor = color ?? Theme.of(context).colorScheme.onSurface;
+    return InkWell(
+      onTap: onTap,
+      child: SizedBox(
+        height: 44,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: WebViewActionContent(
+              icon: icon,
+              label: label,
+              color: effectiveColor,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

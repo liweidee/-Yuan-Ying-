@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:yuanying/common/widgets/clearable_text_field.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_interaction_theme.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_styled_text.dart';
 
@@ -51,6 +52,7 @@ Future<bool> showHikerConfirmDialog(
         context: context,
         builder: (context) => HikerInteractionTheme(
           child: AlertDialog(
+            constraints: Style.dialogMaxWidthConstraints,
             title: HikerStyledText(
               title.isEmpty ? '提示' : title,
               allowCssStyles: true,
@@ -108,6 +110,7 @@ class _HikerInputDialogState extends State<_HikerInputDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      constraints: Style.dialogMaxWidthConstraints,
       title: HikerStyledText(
         widget.title,
         allowCssStyles: true,
@@ -161,6 +164,7 @@ class _HikerSelectDialogState extends State<_HikerSelectDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      constraints: Style.dialogMaxWidthConstraints,
       title: HikerStyledText(
         widget.title,
         allowCssStyles: true,

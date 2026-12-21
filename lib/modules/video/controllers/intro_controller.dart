@@ -1,7 +1,6 @@
 import 'package:get/get.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
-import 'package:yuanying/core/constants/app_constants.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/utils/storage.dart';
 
@@ -17,8 +16,11 @@ class IntroController extends GetxController {
   final RxString sourceName = ''.obs;
   bool _supportsFavorite = true;
   bool _supportsHistory = true;
+  Future<bool> Function()? _externalFavoriteToggler;
+  bool _externalFavoriteInitial = false;
   bool get supportsFavorite => _supportsFavorite;
   bool get supportsHistory => _supportsHistory;
+  bool get usesExternalFavorite => _externalFavoriteToggler != null;
 
   // 路由传入的原始 vodId（完整 URL）
   String? originalVodId;
@@ -50,10 +52,18 @@ class IntroController extends GetxController {
   void setPlaybackCapabilities({
     bool supportsFavorite = true,
     bool supportsHistory = true,
+    Future<bool> Function()? favoriteToggler,
+    bool externalFavoriteInitial = false,
   }) {
-    _supportsFavorite = supportsFavorite;
+    _externalFavoriteToggler = favoriteToggler;
+    _externalFavoriteInitial = externalFavoriteInitial;
+    _supportsFavorite = supportsFavorite || favoriteToggler != null;
     _supportsHistory = supportsHistory;
-    if (!supportsFavorite) isFavorite.value = false;
+    if (favoriteToggler != null) {
+      isFavorite.value = externalFavoriteInitial;
+    } else if (!_supportsFavorite) {
+      isFavorite.value = false;
+    }
   }
 
   void setVideoDetail(VideoDetail detail) {
@@ -70,6 +80,10 @@ class IntroController extends GetxController {
   }
 
   void _loadFavoriteStatus() {
+    if (_externalFavoriteToggler != null) {
+      isFavorite.value = _externalFavoriteInitial;
+      return;
+    }
     if (!_supportsFavorite) {
       isFavorite.value = false;
       return;
@@ -96,10 +110,18 @@ class IntroController extends GetxController {
   }
 
   // ===== 收藏时存储 api_url =====
-  void toggleFavorite() {
+  Future<void> toggleFavorite() async {
     final detail = videoDetail.value;
 
     if (detail == null) return;
+    final externalToggler = _externalFavoriteToggler;
+    if (externalToggler != null) {
+      final next = await externalToggler();
+      _externalFavoriteInitial = next;
+      isFavorite.value = next;
+      SmartDialog.showToast(next ? '已收藏' : '已取消收藏');
+      return;
+    }
     if (!_supportsFavorite) {
       SmartDialog.showToast('小程序暂不支持收藏');
       return;

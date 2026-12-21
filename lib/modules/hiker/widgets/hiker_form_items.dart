@@ -127,6 +127,7 @@ class _ButtonGroupState extends State<_ButtonGroup> {
         child: HikerStyledText(
           item.title,
           maxLines: 1,
+          allowCssStyles: !widget.scroll,
           textAlign: item.extra.textAlign.toLowerCase() == 'left'
               ? TextAlign.left
               : TextAlign.center,
@@ -156,6 +157,7 @@ class _ButtonGroupState extends State<_ButtonGroup> {
             builder: (context) => HikerStyledText(
               item.title,
               maxLines: 1,
+              allowCssStyles: !widget.scroll,
               textAlign: TextAlign.center,
               style: TextStyle(
                 color: item.extra.textColor == 0

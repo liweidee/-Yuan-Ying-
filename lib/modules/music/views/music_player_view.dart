@@ -1,5 +1,6 @@
 // lib/modules/music/views/music_player_view.dart
 import 'package:flutter/material.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
@@ -464,6 +465,28 @@ class MusicPlayerView extends StatelessWidget {
       if (controller.isLxChannel) {
         return const SizedBox.shrink();
       }
+      if (controller.hasExternalFavorite) {
+        final isFav = controller.externalFavorite.value;
+        return IconButton(
+          iconSize: 22,
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+          color: isFav
+              ? colorScheme.primary
+              : colorScheme.outline.withValues(alpha: 0.6),
+          tooltip: isFav ? '取消收藏' : '收藏',
+          icon: Icon(
+            isFav ? Icons.favorite : Icons.favorite_border,
+            size: 20,
+          ),
+          onPressed: () async {
+            final next = await controller.toggleExternalFavorite();
+            if (next != null) {
+              SmartDialog.showToast(next ? '已收藏' : '已取消收藏');
+            }
+          },
+        );
+      }
       if (!controller.supportsFavorite) {
         return IconButton(
           iconSize: 22,
@@ -472,7 +495,7 @@ class MusicPlayerView extends StatelessWidget {
           color: colorScheme.outline.withValues(alpha: 0.6),
           tooltip: '小程序暂不支持收藏',
           icon: const Icon(Icons.favorite_border, size: 20),
-          onPressed: () => ToastUtils.show('小程序暂不支持收藏'),
+          onPressed: () => SmartDialog.showToast('小程序暂不支持收藏'),
         );
       }
 

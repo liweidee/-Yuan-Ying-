@@ -34,7 +34,7 @@
         "使用规则解析获取网页内容，parseDomForArray（缩写：pdfa），和parseDomForHtml功能类似，parseDomForHtml是获取一个块的内容，而parseDomForArray是获取列表，返回一个数组对象，示例：parseDomForArray('<body><a href='/'><a href='/'></body>', 'body&&li')，那么返回['<a href='/'>', '<a href='/'>']",
         "获取当前网络请求地址，示例：.js:setError(MY_URL)，将会打印出当前网络请求地址，即MY_URL是一个变量，在执行JS前会注入进去，旧版使用getUrl()方法获取，但是可能不是特别准确",
         "显示内容到界面上或者输出错误信息，示例：.js:setError('test')（缩写：error）",
-        "写入文件（后面会废弃，请用后面的saveFile和readFile，当前接口不支持写files目录）writeFile(String filePath, String content)，filePath可以为hiker://files/a.txt或者文件绝对路径，hiker://files/a.txt等效为软件根路径下的Documents文件夹下的a.txt，注意只有hiker://files/rules目录下的文件才会被备份和恢复备份，所以重要文件可放到rules目录，不重要的文件没必要放此目录。如果是私密内容请用setItem",
+        "写入文件（建议配合 saveFile/readFile 使用）writeFile(String filePath, String content)，filePath 推荐使用 hiker://files/... 或 hiker://files/rules/... 逻辑路径，不要硬编码平台绝对目录；只有 rules 目录会随规则包备份，重要共享文件放 rules，不重要的缓存放 cache/temp。私密内容优先用规则私有 Item。源影中 hiker://files 映射到应用数据目录，不保证是 Android Documents",
         "存储和读取全局变量，示例：putVar('name', '张三');setError(getVar('name'))，获取不到就返回默认值：getVar(\"key\",\"default\")，该变量和插件里面的全局变量是一致的，重启软件后失效，如需长期有效，见文件存取，注意该系列方法仅能读写字符串",
         "存储和读取全局对象，示例：globalMap0.putVar('a', {a: 1}); globalMap0.getVar('a', {}); globalMap0.clearVar('a'); globalMap0.hasVar('a'); globalMap0.putMyVar('a', {a: 1})使用putMyVar、getMyVar可以和其它小程序隔离，该系列方法可读写字符串、数值、对象、数组等任意类型",
         "存储和读取规则内全局变量，示例：putMyVar('name', '张三');setError(getMyVar('name', 'defaultValue'))，用法同上，不同点仅同一个规则能读写，清除变量：clearMyVar('name')，列出所有key：listMyVarKeys()",
@@ -50,7 +50,7 @@
         "POST示例：post('http://www.a.cn', {body:{a:'xx', b: 1}})，软件会自动将body转成a=xx&b=1",
         "JSON示例：fetch('http://www.a.cn', {body:{a:'xx', b: 1}})，软件会自动加application/json的Content-Type",
         "编码问题：fetch('http://www.a.cn', {headers:{'content-type':'application/json; charset=GBK'},body:{\"a\":\"b\"},method:'POST'})那么解析返回内容时时会使用GBK来解码，content-type里面没有设置charset默认使用UTF-8",
-        "如何获取返回的header：fetch('http://www.a.cn', {headers:{},body:'a=1&b=2',method:'POST',withHeaders:true})，那么返回的内容为'{body:'字符串内容',headers:{'Set-Cookie':['a=b','b=c']}}'，即返回的是个json字符串，注意是字符串，header里面每个key对应一个array",
+        "如何获取返回的header：fetch('http://www.a.cn', {headers:{},body:'a=1&b=2',method:'POST',withHeaders:true}) 返回 JSON 字符串。海阔部分版本把同名 header 合并为数组；源影把多值合并为逗号分隔字符串。兼容写法：let h=JSON.parse(r).headers; let cookies=String(h['set-cookie']||h['Set-Cookie']||'')",
         "如何获取返回的状态码：fetch('http://www.a.cn', {withStatusCode:true})，那么返回的内容为'{body:'字符串内容',headers:{},statusCode:200}'",
         "支持链接为hiker://files/a.txt的形式",
         "如何禁止重定向：fetch('http://www.a.cn', {redirect:false})",
@@ -300,7 +300,7 @@
     {
       "date": "获取应用的版本号",
       "records": [
-        "var v = getAppVersion();返回整型如1800"
+        "var v = getAppVersion(); 源影的 Hiker 兼容环境返回 883；海阔旧文档中的 1800 仅代表旧版本"
       ]
     },
     {

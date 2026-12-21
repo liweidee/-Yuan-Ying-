@@ -1,30 +1,131 @@
 part of 'hiker_list_renderer.dart';
 
+/// 判断图片项是否是规则提交的“加载中占位”，只负责视觉替换。
+///
+/// 返回值不会修改 [HikerItem]：规则仍可在后续脚本中用
+/// `deleteItem(id)`、`addItemAfter` 等原地更新同一个占位项。
+bool hikerIsRuleLoadingPlaceholder(HikerItem item, String type) {
+  if (type != 'pic_1_full' && type != 'pic_1_center') return false;
+  final classTokens = item.extra.cls
+      .toLowerCase()
+      .split(RegExp(r'\s+'))
+      .where((token) => token.isNotEmpty);
+  if (classTokens.contains('loading_gif')) return true;
+
+  final id = item.extra.id.trim().toLowerCase();
+  if (id == 'zy_load_gif' ||
+      id == 'zy_cate_gif' ||
+      id.endsWith('_load_gif') ||
+      id.endsWith('_loading_gif')) {
+    return true;
+  }
+
+  // 该资源是多个海阔规则模板共用的透明 Loading1.gif。只认完整已知资源，
+  // 不按“.gif”后缀泛化，避免误伤规则里真实的动图内容。
+  final uri = Uri.tryParse(item.pic.trim());
+  final path = uri?.path.toLowerCase() ?? '';
+  return path.endsWith('/weisyr/img/loading1.gif');
+}
+
+/// 列表是否只包含空白锚点与规则加载占位。
+///
+/// 典型场景是详情页的首帧：`blank_block + pic_1_full(Loading.gif)`。
+/// 此时没有其它内容需要保留位置，可以把圆圈居中到整个内容视口；带导航
+/// 按钮、筛选栏或卡片的首页/分类页不满足该条件，继续使用原图片槽位置。
+bool hikerHasOnlyRuleLoadingPlaceholders(Iterable<HikerItem> items) {
+  var hasLoadingPlaceholder = false;
+  for (final item in items) {
+    final type = HikerColTypeRegistry.normalize(item);
+    if (type == 'blank_block' ||
+        type == 'big_blank_block' ||
+        type == 'big_big_blank_block' ||
+        type == 'line_blank') {
+      continue;
+    }
+    if (!hikerIsRuleLoadingPlaceholder(item, type)) return false;
+    hasLoadingPlaceholder = true;
+  }
+  return hasLoadingPlaceholder;
+}
+
+/// 规则加载占位的原生视觉：保留原 col_type 的方形占位区域，只把内部的
+/// 远程 GIF 替换为项目通用的 Material 旋转圆圈，整个区域透明无底色。
+class HikerRuleLoadingIndicator extends StatelessWidget {
+  const HikerRuleLoadingIndicator({super.key, this.fillAvailableArea = false});
+
+  /// 详情首帧没有其它内容时铺满当前 body 视口，由 [Center] 精确居中。
+  /// 默认仍保持原图片项的方形占位槽，不改变首页/分类页的加载位置。
+  final bool fillAvailableArea;
+
+  @override
+  Widget build(BuildContext context) {
+    const spinner = Center(
+      child: CircularProgressIndicator(
+        key: ValueKey('hiker-rule-loading-indicator'),
+        strokeWidth: 2,
+      ),
+    );
+    if (fillAvailableArea) {
+      return const SizedBox.expand(
+        key: ValueKey('hiker-rule-loading-slot'),
+        child: spinner,
+      );
+    }
+    return const AspectRatio(
+      key: ValueKey('hiker-rule-loading-slot'),
+      aspectRatio: 1,
+      child: spinner,
+    );
+  }
+}
+
 class _PictureItem extends StatelessWidget {
   const _PictureItem({
     required this.item,
     required this.type,
     required this.onTap,
+    this.centerRuleLoadingInViewport = false,
   });
 
   final HikerItem item;
   final String type;
   final VoidCallback onTap;
+  final bool centerRuleLoadingInViewport;
 
   @override
   Widget build(BuildContext context) {
     if (type == 'pic_1_center') {
+      if (hikerIsRuleLoadingPlaceholder(item, type)) {
+        if (centerRuleLoadingInViewport) return const SizedBox.shrink();
+        return _TapSurface(
+          onTap: onTap,
+          child: const HikerRuleLoadingIndicator(),
+        );
+      }
+      final transparentLoading = item.extra.cls
+          .split(RegExp(r'\s+'))
+          .contains('loading_gif');
       return _TapSurface(
         onTap: onTap,
         child: Center(
           child: _HikerImage(
             url: item.pic,
             fit: BoxFit.contain,
+            placeholder: transparentLoading
+                ? _HikerImagePlaceholder.transparent
+                : _HikerImagePlaceholder.tile,
           ),
         ),
       );
     }
     if (type == 'pic_1_full') {
+      if (hikerIsRuleLoadingPlaceholder(item, type)) {
+        if (centerRuleLoadingInViewport) return const SizedBox.shrink();
+        return _TapSurface(
+          onTap: onTap,
+          child: const HikerRuleLoadingIndicator(),
+        );
+      }
       return _TapSurface(
         onTap: onTap,
         child: _HikerImage(url: item.pic),
@@ -330,7 +431,10 @@ class _CardPictureItem extends StatelessWidget {
         ),
       );
     }
-    final blur = int.tryParse(item.desc.trim())?.clamp(0, 25) ?? 15;
+    final usesBlurCard = type == 'card_pic_2' || type == 'card_pic_1';
+    final blur = usesBlurCard
+        ? int.tryParse(item.desc.trim())?.clamp(0, 25) ?? 15
+        : 0;
     final card = ClipRRect(
       borderRadius: BorderRadius.circular(15),
       child: Stack(
@@ -346,6 +450,11 @@ class _CardPictureItem extends StatelessWidget {
             )
           else
             _HikerImage(url: item.pic),
+          if (blur > 0)
+            const ColoredBox(
+              key: ValueKey('hiker-card-pic-2-tint'),
+              color: Color(0x80808080),
+            ),
           if (item.title.isNotEmpty)
             Align(
               alignment: center ? Alignment.center : Alignment.topLeft,
@@ -353,7 +462,6 @@ class _CardPictureItem extends StatelessWidget {
                 padding: const EdgeInsets.all(12),
                 child: HikerStyledText(
                   item.title,
-                  maxLines: 2,
                   textAlign: center ? TextAlign.center : TextAlign.start,
                   style: const TextStyle(
                     color: Colors.white,
@@ -369,9 +477,11 @@ class _CardPictureItem extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         if (type == 'card_pic_1') {
+          // 883 CardPic2Holder: height = two-column card width
+          // (screenWidth - 45dp) / 2；扣除栅格两侧 15dp 后等效为下方公式。
           final oneColumnHeight = constraints.hasBoundedHeight
               ? constraints.maxHeight
-              : ((constraints.maxWidth - 45) / 3).clamp(
+              : ((constraints.maxWidth - 15) / 2).clamp(
                   70.0,
                   constraints.maxWidth,
                 );

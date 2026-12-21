@@ -41,7 +41,7 @@ void main() {
       );
       expect(
         HikerHostNetworkCodec.timeout({'timeout': 0}),
-        const Duration(seconds: 30),
+      const Duration(seconds: 10),
       );
     });
 

@@ -5,9 +5,21 @@
       "date": "hiker://home",
       "records": [
         "展开显示全部小程序",
-        "hiker://home@V电影，跳转小程序名称为V电影的小程序",
-        "hiker://home@V电影这种形式，仅支持小程序里面用，网页里面不支持跳转，hiker://home两者都支持",
-        "hiker://home@规则名支持补偿，如hiker://home@规则1||规则2||http://haikuoshijie.cn，那么会先找规则1，找不到找规则2，还找不到则进入网页"
+        "跳转其它小程序规则：hiker://home@规则名，例如 hiker://home@V电影，源影会切换到对应小程序的顶部 Tab",
+        "备用顺序：hiker://home@规则A||规则B||https://example.com，依次查找规则，找到第一个存在的规则即打开；全部规则都不存在时打开最后的网页地址",
+        "该地址可写在条目 url、按钮 url 或规则返回的列表项中；仅支持在小程序内跳转，网页内不支持",
+        "在内容页点击 hiker://home@规则名 时，源影会回到小程序工作台并定位目标规则 Tab"
+      ]
+    },
+    {
+      "date": "hiker://app@模块名",
+      "records": [
+        "从源影小程序跳转到应用其它主模块，不额外叠加页面；返回小程序时会保留当前工作台状态",
+        "支持模块名：home（影视首页）、live（直播）、web（Web）、browser（浏览）、localFile（本地文件）、download（下载）、lab（实验室）、setting（应用设置）、hiker（小程序）",
+        "示例：hiker://app@home 打开影视首页，hiker://app@live 打开直播，hiker://app@browser 打开内置浏览器，hiker://app@localFile 打开本地文件",
+        "默认主题底部四个快捷入口依次使用：影视首页 hiker://app@home、直播 hiker://app@live、浏览 hiker://app@browser、本地文件 hiker://app@localFile",
+        "兼容协议：hiker://localMedia 和 hiker://explore 仍指向本地文件；hiker://hksetting 打开小程序设置，hiker://setting 打开应用设置",
+        "如果目标模块未在底部导航启用，源影会明确提示到导航设置中开启，不会跳转到无关页面"
       ]
     },
     {

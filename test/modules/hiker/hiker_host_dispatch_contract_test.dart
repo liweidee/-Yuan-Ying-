@@ -91,6 +91,44 @@ void main() {
     );
     expect(invalidToken['error'], contains('Hiker host token rejected'));
   });
+
+  test('getResCode 预取合并规则入口头并保留目标头优先级', () async {
+    final temp = await Directory.systemTemp.createTemp('hiker_prefetch_');
+    Hive.init(temp.path);
+    final store = await HikerRuleStore.open(root: temp);
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    String? receivedUserAgent;
+    String? receivedReferer;
+    server.listen((request) async {
+      receivedUserAgent = request.headers.value('user-agent');
+      receivedReferer = request.headers.value('referer');
+      request.response.write('<script>_ROUTER_DATA={}</script>');
+      await request.response.close();
+    });
+    final bridge = await HikerHostBridge.open(store, '预取头契约', dio: Dio());
+    addTearDown(() async {
+      await bridge.close();
+      await server.close(force: true);
+      await Hive.close();
+      if (temp.existsSync()) await temp.delete(recursive: true);
+    });
+
+    final origin = 'http://${server.address.host}:${server.port}';
+    final result = await bridge.prefetch(
+      '$origin/detail',
+      defaultHeaders: const <String, String>{
+        'referer': 'https://rule.example/',
+        'User-Agent': 'Googlebot',
+      },
+    );
+
+    expect(result.statusCode, 200);
+    expect(result.body, contains('_ROUTER_DATA'));
+    expect(result.needsHtmlFallback, isFalse);
+    expect(receivedUserAgent, 'Googlebot');
+    expect(receivedReferer, 'https://rule.example/');
+    expect(result.headers['User-Agent'], 'Googlebot');
+  });
 }
 
 Future<Map<String, dynamic>> _call(

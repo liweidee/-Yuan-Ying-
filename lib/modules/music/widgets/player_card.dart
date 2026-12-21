@@ -76,6 +76,8 @@ class PlayerCardState extends State<PlayerCard>
         playbackSite: directSite,
         supportsFavorite: playlist.supportsFavorite,
         supportsHistory: playlist.supportsHistory,
+        favoriteToggler: playlist.favoriteToggler,
+        favoriteInitial: playlist.favoriteInitial,
         showLoadingWhileResolving: true,
         urlFetcher: playlist.resolveEpisode,
       )
@@ -90,6 +92,10 @@ class PlayerCardState extends State<PlayerCard>
 
   void _loadFavoriteStatus() {
     final controller = Get.find<MusicPlayerController>();
+    if (controller.hasExternalFavorite) {
+      _isLike.value = controller.externalFavorite.value;
+      return;
+    }
     if (!controller.supportsFavorite) {
       _isLike.value = false;
       return;
@@ -132,8 +138,15 @@ class PlayerCardState extends State<PlayerCard>
 
   void _toggleLike() async {
     final controller = Get.find<MusicPlayerController>();
+    if (controller.hasExternalFavorite) {
+      final next = await controller.toggleExternalFavorite();
+      if (!mounted || next == null) return;
+      _isLike.value = next;
+      SmartDialog.showToast(next ? '已收藏' : '已取消收藏');
+      return;
+    }
     if (!controller.supportsFavorite) {
-      ToastUtils.show('小程序暂不支持收藏');
+      SmartDialog.showToast('小程序暂不支持收藏');
       return;
     }
     final trackId = controller.currentTrackId;
@@ -876,7 +889,9 @@ class PlayerCardState extends State<PlayerCard>
     // 3. 收藏
     final vodId = controller.currentTrackId;
     bool isFav = false;
-    if (vodId != null && vodId.isNotEmpty) {
+    if (controller.hasExternalFavorite) {
+      isFav = controller.externalFavorite.value;
+    } else if (vodId != null && vodId.isNotEmpty) {
       if (controller.isLxChannel) {
         isFav = _isLike.value;
       } else {

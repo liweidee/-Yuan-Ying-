@@ -7,7 +7,7 @@ import 'package:yuanying/modules/setting/views/setting_page.dart';
 import 'package:yuanying/modules/emby/views/lab_page.dart';
 import 'package:yuanying/modules/download/views/cache_manager_page.dart';
 import 'package:yuanying/modules/browser/views/browser_page.dart';
-import 'package:yuanying/modules/hiker/views/hiker_page.dart';
+import 'package:yuanying/modules/hiker/views/hiker_workspace_page.dart';
 import 'package:yuanying/modules/web_tab/views/web_tab_page.dart';
 
 /// 导航栏类型枚举
@@ -65,7 +65,7 @@ enum NavigationBarType implements EnumWithLabel {
     '小程序',
     Icon(Icons.extension_outlined, size: 24),
     Icon(Icons.extension, size: 24),
-    HikerPage(),
+    HikerWorkspacePage(),
   ),
   ;
 

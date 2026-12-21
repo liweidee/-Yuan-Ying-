@@ -53,6 +53,8 @@ class _MangaReaderPageState extends State<MangaReaderPage>
   bool _loading = true;
   String? _error;
   int _currentChapterIdx = 0;
+  Future<bool> Function()? _externalFavoriteToggler;
+  bool _isFavorite = false;
 
   double _scale = 1.0;
   Timer? _autoScrollTimer;
@@ -97,6 +99,11 @@ class _MangaReaderPageState extends State<MangaReaderPage>
     _directChapterLoader = chapterLoader is MangaDirectChapterLoader
         ? chapterLoader
         : null;
+    final rawFavoriteToggler = args?['directFavoriteToggler'];
+    _externalFavoriteToggler = rawFavoriteToggler is Future<bool> Function()
+        ? rawFavoriteToggler
+        : null;
+    _isFavorite = args?['directFavoriteInitial'] == true;
     final episodesData = args?['episodes'] as List?;
     if (_directMode) {
       _episodes = directChaptersData == null || directChaptersData.isEmpty
@@ -517,6 +524,15 @@ class _MangaReaderPageState extends State<MangaReaderPage>
     });
   }
 
+  Future<void> _toggleFavorite() async {
+    final toggler = _externalFavoriteToggler;
+    if (toggler == null) return;
+    final next = await toggler();
+    if (!mounted) return;
+    setState(() => _isFavorite = next);
+    SmartDialog.showToast(next ? '已收藏' : '已取消收藏');
+  }
+
   void _showSettings() {
     showModalBottomSheet<void>(
       context: context,
@@ -862,9 +878,34 @@ class _MangaReaderPageState extends State<MangaReaderPage>
                       color: Colors.grey[850],
                       onSelected: (value) {
                         if (value == 'settings') _showSettings();
+                        if (value == 'favorite') {
+                          unawaited(_toggleFavorite());
+                        }
                       },
-                      itemBuilder: (context) => const [
-                        PopupMenuItem<String>(
+                      itemBuilder: (context) => [
+                        if (_externalFavoriteToggler != null)
+                          PopupMenuItem<String>(
+                            value: 'favorite',
+                            child: Row(
+                              children: [
+                                Icon(
+                                  _isFavorite
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                  size: 20,
+                                  color: Colors.white70,
+                                ),
+                                const SizedBox(width: 10),
+                                Text(
+                                  _isFavorite ? '取消收藏' : '收藏',
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        const PopupMenuItem<String>(
                           value: 'settings',
                           child: Row(
                             children: [

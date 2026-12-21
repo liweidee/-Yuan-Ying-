@@ -9,6 +9,7 @@ class HikerHostNetworkService {
     required this.fileService,
     required this.stateStore,
     required this.onResponseBody,
+    this.activityStore,
   });
 
   final Dio dio;
@@ -17,6 +18,7 @@ class HikerHostNetworkService {
   final HikerHostFileService fileService;
   final HikerHostStateStore stateStore;
   final void Function(String body) onResponseBody;
+  final HikerContentActivityStore? activityStore;
 
   static final Dio _tlsCompatibilityDio = Dio()
     ..httpClientAdapter = IOHttpClientAdapter(
@@ -43,6 +45,26 @@ class HikerHostNetworkService {
     }
     if (migrated.split('#').first == 'hiker://bookmark') {
       return '{}';
+    }
+    if (migrated.startsWith('hiker://collection')) {
+      final uri = Uri.tryParse(migrated);
+      return jsonEncode(
+        activityStore?.hikerCollectionJson(
+              ruleTitle: uri?.queryParameters['rule']?.trim(),
+              group: uri?.queryParameters['group']?.trim(),
+            ) ??
+            const <Map<String, dynamic>>[],
+      );
+    }
+    if (migrated.startsWith('hiker://history')) {
+      final uri = Uri.tryParse(migrated);
+      return jsonEncode(
+        activityStore?.hikerHistoryJson(
+              ruleTitle: uri?.queryParameters['rule']?.trim(),
+              group: uri?.queryParameters['group']?.trim(),
+            ) ??
+            const <Map<String, dynamic>>[],
+      );
     }
     final spec = HikerUrlCodec.parseRequest(migrated);
     final url = HikerUrlCodec.requestUrlWithoutFragment(spec.url);
@@ -86,7 +108,9 @@ class HikerHostNetworkService {
       }
     }
     if (!headers.keys.any((key) => key.toLowerCase() == 'user-agent')) {
-      headers['User-Agent'] = HikerScriptBuilder.mobileUa;
+      headers['User-Agent'] = method.toLowerCase().contains('pc')
+          ? HikerScriptBuilder.pcUa
+          : HikerScriptBuilder.mobileUa;
     }
     final cookie = stateStore.cookieHeader(uri.host);
     if (cookie.isNotEmpty &&
@@ -116,29 +140,44 @@ class HikerHostNetworkService {
       receiveTimeout: timeout,
     );
     Response<List<int>> response;
-    try {
-      response = await dio.request<List<int>>(
-        url,
-        data: body,
-        options: requestOptions,
-      );
-    } on DioException catch (error) {
-      if (!HikerHostNetworkCodec.isTlsHandshakeFailure(error)) rethrow;
+    var retryCount = 0;
+    while (true) {
       try {
-        response = await HttpClientFactory.http11Dio.request<List<int>>(
-          url,
-          data: body,
-          options: requestOptions,
-        );
-      } on DioException catch (retryError) {
-        if (!HikerHostNetworkCodec.isTlsHandshakeFailure(retryError)) {
+        try {
+          response = await dio.request<List<int>>(
+            url,
+            data: body,
+            options: requestOptions,
+          );
+        } on DioException catch (error) {
+          if (!HikerHostNetworkCodec.isTlsHandshakeFailure(error)) rethrow;
+          try {
+            response = await HttpClientFactory.http11Dio.request<List<int>>(
+              url,
+              data: body,
+              options: requestOptions,
+            );
+          } on DioException catch (retryError) {
+            if (!HikerHostNetworkCodec.isTlsHandshakeFailure(retryError)) {
+              rethrow;
+            }
+            response = await _tlsCompatibilityDio.request<List<int>>(
+              url,
+              data: body,
+              options: requestOptions,
+            );
+          }
+        }
+        break;
+      } on DioException catch (error) {
+        final idempotent = requestMethod == 'GET' || requestMethod == 'HEAD';
+        if (!idempotent ||
+            retryCount >= 1 ||
+            !HikerHostNetworkCodec.isRetryableConnectionClose(error)) {
           rethrow;
         }
-        response = await _tlsCompatibilityDio.request<List<int>>(
-          url,
-          data: body,
-          options: requestOptions,
-        );
+        retryCount++;
+        await Future<void>.delayed(Duration(milliseconds: 80 * retryCount));
       }
     }
     final bytes = response.data ?? const <int>[];

@@ -247,6 +247,146 @@ class _NativeMovieDetailHeader extends StatelessWidget {
   }
 }
 
+class _NativeFullCoverDetailHeader extends StatelessWidget {
+  const _NativeFullCoverDetailHeader({required this.view});
+
+  final HikerNativeView view;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final surface = colors.surface;
+    final title = view.itemString('title');
+    final cover = view.itemString(
+      'cover',
+      view.itemString('coverUrl'),
+    );
+    final rawMeta = view.item['metaItems'];
+    final metaItems = rawMeta is List
+        ? rawMeta
+              .map((value) => value.toString().trim())
+              .where((value) => value.isNotEmpty)
+              .toList(growable: false)
+        : view
+              .itemString('meta')
+              .split(RegExp(r'\s*[·|]\s*'))
+              .map((value) => value.trim())
+              .where((value) => value.isNotEmpty)
+              .toList(growable: false);
+    final viewportHeight = MediaQuery.sizeOf(context).height;
+    final height = view
+        .number('height', viewportHeight * 0.39)
+        .clamp(240.0, 420.0)
+        .toDouble();
+    final fadeColors = [
+      surface.withValues(alpha: 0),
+      surface.withValues(alpha: 0),
+      surface.withValues(alpha: 0.10),
+      surface.withValues(alpha: 0.54),
+      surface.withValues(alpha: 0.94),
+      surface,
+    ];
+    return ClipRect(
+      key: const ValueKey('hiker-full-cover-detail-header'),
+      child: ColoredBox(
+        color: surface,
+        child: SizedBox(
+          height: height,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (cover.isNotEmpty) ...[
+                Opacity(
+                  opacity: 0.20,
+                  child: ImageFiltered(
+                    imageFilter: ui.ImageFilter.blur(sigmaX: 2, sigmaY: 2),
+                    child: _HikerImage(
+                      key: const ValueKey('hiker-full-cover-detail-ambient'),
+                      url: cover,
+                      fit: BoxFit.cover,
+                      alignment: const Alignment(0, -0.2),
+                      showErrorIcon: false,
+                    ),
+                  ),
+                ),
+                _HikerImage(
+                  key: const ValueKey('hiker-full-cover-detail-image'),
+                  url: cover,
+                  fit: BoxFit.cover,
+                  alignment: const Alignment(0, -0.2),
+                  showErrorIcon: false,
+                ),
+              ],
+              DecoratedBox(
+                key: const ValueKey('hiker-full-cover-detail-gradient'),
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: fadeColors,
+                    stops: const [0, 0.28, 0.52, 0.72, 0.9, 1],
+                  ),
+                ),
+              ),
+              Align(
+                alignment: Alignment.bottomLeft,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(15, 0, 15, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (title.isNotEmpty)
+                        HikerStyledText(
+                          title,
+                          key: const ValueKey(
+                            'hiker-full-cover-detail-title',
+                          ),
+                          maxLines: 2,
+                          style: TextStyle(
+                            color: colors.onSurface.withValues(alpha: 0.82),
+                            fontSize: 21,
+                            fontWeight: FontWeight.w600,
+                            height: 1.3,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      if (metaItems.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Wrap(
+                          key: const ValueKey(
+                            'hiker-full-cover-detail-meta',
+                          ),
+                          spacing: 12,
+                          runSpacing: 4,
+                          children: [
+                            for (final item in metaItems)
+                              HikerStyledText(
+                                item,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  color: colors.onSurfaceVariant.withValues(
+                                    alpha: 0.82,
+                                  ),
+                                  fontSize: 13,
+                                  height: 1.3,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _NativeExpandableIntro extends StatefulWidget {
   const _NativeExpandableIntro({required this.view});
 

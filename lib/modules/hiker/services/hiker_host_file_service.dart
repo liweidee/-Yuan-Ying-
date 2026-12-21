@@ -13,17 +13,21 @@ class HikerHostFileService {
     final content = base64Mode
         ? base64Encode(bytes)
         : utf8.decode(bytes, allowMalformed: true);
-    return base64Mode
+    final repaired = base64Mode
         ? content
+        : HikerLegacyFileRepair.sanitizeText(file.path, content);
+    return base64Mode
+        ? repaired
         : (file.path.toLowerCase().endsWith('.js')
-              ? HikerEsmAdapter.transform(content)
-              : content);
+              ? HikerEsmAdapter.transform(repaired)
+              : repaired);
   }
 
   Future<void> writeText(String rawPath, String content) async {
     final file = File(pathResolver.resolve(rawPath));
+    final repaired = HikerLegacyFileRepair.sanitizeText(file.path, content);
     await file.parent.create(recursive: true);
-    await file.writeAsString(content, flush: true);
+    await file.writeAsString(repaired, flush: true);
   }
 
   Future<void> writeBinary(String rawPath, List<int> bytes) async {

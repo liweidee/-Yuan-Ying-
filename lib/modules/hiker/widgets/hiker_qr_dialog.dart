@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/services/hiker_qr_service.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_action_dialog.dart';
 
@@ -27,6 +28,7 @@ Future<void> showHikerQrDialog(
   await showDialog<void>(
     context: context,
     builder: (context) => AlertDialog(
+      constraints: Style.dialogMaxWidthConstraints,
       title: const Text('二维码'),
       content: Column(
         mainAxisSize: MainAxisSize.min,

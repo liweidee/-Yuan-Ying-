@@ -49,7 +49,11 @@ class _IconItem extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 48),
                       child: Center(
                         child: HikerStyledText(
-                          item.title.isEmpty ? '搜索' : item.title,
+                          item.raw['hideSearchPlaceholder'] == true
+                              ? ''
+                              : item.title.isEmpty
+                              ? '搜索'
+                              : item.title,
                           maxLines: 1,
                           textAlign: TextAlign.center,
                           style: const TextStyle(
@@ -272,7 +276,8 @@ class _IconItem extends StatelessWidget {
     }
     return _TapSurface(
       onTap: onTap,
-      filled: type == 'icon_4_card',
+      // 883 的 icon_4_card 只给图标本身加圆角，不给整格铺卡片底色。
+      filled: false,
       child: Padding(
         padding: EdgeInsets.zero,
         child: Column(

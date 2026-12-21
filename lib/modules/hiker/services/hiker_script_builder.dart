@@ -7,12 +7,39 @@ import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 
 class HikerScriptProgram {
   const HikerScriptProgram({
+    required this.allFunctionsPrelude,
+    required this.beforeRulePrelude,
+    required this.rulePrelude,
+    required this.latePrelude,
+    required this.body,
     required this.script,
     required this.userLine,
     required this.usesResponseBody,
     required this.resolvedUrl,
   });
 
+  /// The declarations which Hiker 883 evaluates as the tail of `allFunctions`,
+  /// before `MY_RULE` is created and before Hikerurl/plugin.js are evaluated.
+  final String allFunctionsPrelude;
+
+  /// Variables which Hiker's caller emits before `getMyRule()`, such as
+  /// `CALLBACK_KEY` in search/preHome/eval paths.
+  final String beforeRulePrelude;
+
+  /// `MY_RULE`, optional `_displayName` and `MY_TICKET`. In Hiker 883 this is
+  /// immediately followed by `eval(getJsPlugin())` and
+  /// `eval(getJsLazyPlugin())`.
+  final String rulePrelude;
+
+  /// Remaining generated variables (params/type/url/injected values). Hiker
+  /// emits these only after Hikerurl and plugin.js have finished initializing.
+  final String latePrelude;
+
+  /// Transformed user rule body.
+  final String body;
+
+  /// Diagnostic concatenation used by builder tests. The runtime executes the
+  /// phases above separately around Hikerurl and plugin.js.
   final String script;
   final int userLine;
   final bool usesResponseBody;
@@ -65,72 +92,188 @@ abstract final class HikerScriptBuilder {
         context.type == HikerExecutionType.string ||
         context.type == HikerExecutionType.preEngine;
     final body = isJavaScript
-        ? HikerEsmAdapter.transformEvalCalls(
-            HikerEsmAdapter.transform(_stripJsPrefix(combinedBody)),
-          )
+        ? HikerEsmAdapter.transformEvalRule(_stripJsPrefix(combinedBody))
         : _selectorScript(context.type, combinedBody);
     final usesResponseBody = isJavaScript
         ? RegExp(
             r'\b(?:getResCode|getCode)\s*\(',
           ).hasMatch(combinedBody)
         : combinedBody.isNotEmpty;
-    final prelude = <String>[
+    // In JSEngine.java `allFunctions` ends with these three declarations and
+    // is evaluated before the generated per-rule script.
+    final allFunctionsPrelude = <String>[
       'globalThis.window = globalThis;',
       'globalThis.global = globalThis;',
       'globalThis.windows = globalThis;',
+      'var MY_UA = ${_json({'mobileUa': mobileUa, 'pcUa': pcUa})};',
+      'var MOBILE_UA = MY_UA.mobileUa;',
+      'var PC_UA = MY_UA.pcUa;',
+      'globalThis.MY_UA = MY_UA;',
+      'globalThis.MOBILE_UA = MOBILE_UA;',
+      'globalThis.PC_UA = PC_UA;',
+    ];
+
+    // getMyRule() emits MY_RULE/_displayName/MY_TICKET immediately before
+    // eval(getJsPlugin()) and eval(getJsLazyPlugin()).
+    final rulePrelude = <String>[
       'let my_rule = ${_json(jsonEncode(runtimeRule))};',
       'const MY_RULE = JSON.parse(my_rule); my_rule = null;',
+      if (context.rule.displayName.isNotEmpty)
+        'const _displayName = ${_json(context.rule.displayName)};',
       'const MY_TICKET = ${_json(ticket)};',
-      'var MY_TYPE = ${_json(context.typeName)};',
-      'var CALLBACK_KEY = ${_json(context.callbackKey)};',
+      'globalThis.MY_RULE = MY_RULE;',
+      'globalThis.MY_TICKET = MY_TICKET;',
+      if (context.rule.displayName.isNotEmpty)
+        'globalThis._displayName = _displayName;',
+    ];
+
+    // JSEngine.java puts a small number of variables before getMyRule() for
+    // search/string/preHome/preEngine/eval. Preserve those exact leading
+    // positions so modules imported by goPreRule() observe the same globals.
+    final inputLine = 'var input = ${_json(context.input)};';
+    final typeLine = 'var MY_TYPE = ${_json(context.typeName)};';
+    final callbackLine = 'var CALLBACK_KEY = ${_json(context.callbackKey)};';
+    final beforeRulePrelude = <String>[
+      if (context.type == HikerExecutionType.eval) inputLine,
+      if (context.type == HikerExecutionType.search ||
+          context.type == HikerExecutionType.string ||
+          context.type == HikerExecutionType.preHome ||
+          context.type == HikerExecutionType.preEngine)
+        callbackLine,
+      if (context.type == HikerExecutionType.string ||
+          context.type == HikerExecutionType.preHome ||
+          context.type == HikerExecutionType.preEngine ||
+          context.type == HikerExecutionType.eval)
+        typeLine,
+      if (context.type == HikerExecutionType.eval) callbackLine,
+      if (context.type == HikerExecutionType.eval) 'globalThis.input = input;',
+      if (context.type == HikerExecutionType.string ||
+          context.type == HikerExecutionType.preHome ||
+          context.type == HikerExecutionType.preEngine ||
+          context.type == HikerExecutionType.eval)
+        'globalThis.MY_TYPE = MY_TYPE;',
+      if (context.type == HikerExecutionType.search ||
+          context.type == HikerExecutionType.string ||
+          context.type == HikerExecutionType.preHome ||
+          context.type == HikerExecutionType.preEngine ||
+          context.type == HikerExecutionType.eval)
+        'globalThis.CALLBACK_KEY = CALLBACK_KEY;',
+    ];
+
+    final injectionLines = <String>[
       'var MY_PAGE = ${context.pageNumber};',
+      if (context.keyword.isNotEmpty)
+        'var MY_KEYWORD = ${_json(context.keyword)};',
+      if (context.classUrl.isNotEmpty) ...<String>[
+        'var MY_CLASS_NAME = ${_json(context.className)};',
+        'var MY_CLASS_URL = ${_json(context.classUrl)};',
+      ],
+      if (context.areaUrl.isNotEmpty) ...<String>[
+        'var MY_AREA_NAME = ${_json(context.areaName)};',
+        'var MY_AREA_URL = ${_json(context.areaUrl)};',
+      ],
+      if (context.yearUrl.isNotEmpty) ...<String>[
+        'var MY_YEAR_NAME = ${_json(context.yearName)};',
+        'var MY_YEAR_URL = ${_json(context.yearUrl)};',
+      ],
+      if (context.sortUrl.isNotEmpty) ...<String>[
+        'var MY_SORT_NAME = ${_json(context.sortName)};',
+        'var MY_SORT_URL = ${_json(context.sortUrl)};',
+      ],
+      'globalThis.MY_PAGE = MY_PAGE;',
+      if (context.keyword.isNotEmpty) 'globalThis.MY_KEYWORD = MY_KEYWORD;',
+      if (context.classUrl.isNotEmpty) ...<String>[
+        'globalThis.MY_CLASS_NAME = MY_CLASS_NAME;',
+        'globalThis.MY_CLASS_URL = MY_CLASS_URL;',
+      ],
+      if (context.areaUrl.isNotEmpty) ...<String>[
+        'globalThis.MY_AREA_NAME = MY_AREA_NAME;',
+        'globalThis.MY_AREA_URL = MY_AREA_URL;',
+      ],
+      if (context.yearUrl.isNotEmpty) ...<String>[
+        'globalThis.MY_YEAR_NAME = MY_YEAR_NAME;',
+        'globalThis.MY_YEAR_URL = MY_YEAR_URL;',
+      ],
+      if (context.sortUrl.isNotEmpty) ...<String>[
+        'globalThis.MY_SORT_NAME = MY_SORT_NAME;',
+        'globalThis.MY_SORT_URL = MY_SORT_URL;',
+      ],
+    ];
+    final paramsLines = <String>[
       'var MY_PARAMS = ${_json(params)};',
+      'globalThis.MY_PARAMS = MY_PARAMS;',
+    ];
+    final urlLines = <String>[
       'var MY_URL = ${_json(url)};',
       'var MY_HOME = ${_json(homeOf(url))};',
-      'var MY_KEYWORD = ${_json(context.keyword)};',
-      'var MY_CLASS_NAME = ${_json(context.className)};',
-      'var MY_CLASS_URL = ${_json(context.classUrl)};',
-      'var MY_AREA_NAME = ${_json(context.areaName)};',
-      'var MY_AREA_URL = ${_json(context.areaUrl)};',
-      'var MY_YEAR_NAME = ${_json(context.yearName)};',
-      'var MY_YEAR_URL = ${_json(context.yearUrl)};',
-      'var MY_SORT_NAME = ${_json(context.sortName)};',
-      'var MY_SORT_URL = ${_json(context.sortUrl)};',
-      'var MY_UA = ${_json({'mobileUa': mobileUa, 'pcUa': pcUa})};',
-      'var MOBILE_UA = ${_json(mobileUa)};',
-      'var PC_UA = ${_json(pcUa)};',
+      'globalThis.MY_URL = MY_URL;',
+      'globalThis.MY_HOME = MY_HOME;',
+    ];
+    final compatibilityLines = <String>[
       'var MY_DIR = ${_json(directory)};',
-      'const MY_NAME = ${_json('海阔视界')};',
       'var MY_INDEX = ${_json(index)};',
       'var FROM_HISTORY = ${context.fromHistory};',
-      'var input = ${_json(context.input)};',
-      'var _displayName = ${_json(context.rule.displayName)};',
+      if (context.type != HikerExecutionType.eval)
+        'var input = ${_json(context.input)};',
       if (context.type == HikerExecutionType.eval)
         'var __HIKER_CURRENT_ITEMS = ${_json(context.currentItems)};',
       if (context.type == HikerExecutionType.eval)
         '__hikerOutput.result = {data: __HIKER_CURRENT_ITEMS};',
-      'globalThis.MY_RULE = MY_RULE;',
-      'globalThis.MY_TICKET = MY_TICKET;',
-      'globalThis.MY_TYPE = MY_TYPE;',
-      'globalThis.CALLBACK_KEY = CALLBACK_KEY;',
-      'globalThis.MY_PAGE = MY_PAGE;',
-      'globalThis.MY_PARAMS = MY_PARAMS;',
-      'globalThis.MY_URL = MY_URL;',
-      'globalThis.MY_HOME = MY_HOME;',
-      'globalThis.MY_UA = MY_UA;',
-      'globalThis.MOBILE_UA = MOBILE_UA;',
-      'globalThis.PC_UA = PC_UA;',
       'globalThis.MY_DIR = MY_DIR;',
-      'globalThis.MY_NAME = MY_NAME;',
       'globalThis.MY_INDEX = MY_INDEX;',
       'globalThis.FROM_HISTORY = FROM_HISTORY;',
-      'globalThis.input = input;',
-      'const MY_PRE_LINE = ${0};',
+      if (context.type != HikerExecutionType.eval) 'globalThis.input = input;',
     ];
-    final userLine = prelude.length + 1;
-    prelude[prelude.length - 1] = 'const MY_PRE_LINE = ${prelude.length};';
+
+    final typeAndCallbackEmittedBefore = switch (context.type) {
+      HikerExecutionType.string ||
+      HikerExecutionType.preHome ||
+      HikerExecutionType.preEngine ||
+      HikerExecutionType.eval => true,
+      _ => false,
+    };
+    final callbackEmittedBefore =
+        typeAndCallbackEmittedBefore ||
+        context.type == HikerExecutionType.search;
+
+    // Everything below is concatenated after getJsPlugin()/getJsLazyPlugin()
+    // by Hiker 883. In particular, modules imported by goPreRule() must not
+    // observe these variables during initialization.
+    final latePrelude = <String>[
+      ...injectionLines,
+      ...paramsLines,
+      if (!typeAndCallbackEmittedBefore &&
+          context.type != HikerExecutionType.search)
+        typeLine,
+      if (!callbackEmittedBefore) callbackLine,
+      ...urlLines,
+      // generateCallBackKey + getMyType + getMyUrl order in parseSearchRes().
+      if (context.type == HikerExecutionType.search) typeLine,
+      if (!typeAndCallbackEmittedBefore) 'globalThis.MY_TYPE = MY_TYPE;',
+      if (!callbackEmittedBefore) 'globalThis.CALLBACK_KEY = CALLBACK_KEY;',
+      ...compatibilityLines,
+    ];
+    final allFunctionsText = allFunctionsPrelude.join('\n');
+    final beforeRuleText = beforeRulePrelude.join('\n');
+    final ruleText = rulePrelude.join('\n');
+    final lateText = latePrelude.join('\n');
+    final scriptLines = <String>[
+      ...allFunctionsPrelude,
+      ...beforeRulePrelude,
+      ...rulePrelude,
+      ...latePrelude,
+    ];
+    final userLine = scriptLines.length + 1;
+    scriptLines
+      ..add('const MY_PRE_LINE = ${scriptLines.length};')
+      ..add(body);
     return HikerScriptProgram(
-      script: '${prelude.join('\n')}\n$body',
+      allFunctionsPrelude: allFunctionsText,
+      beforeRulePrelude: beforeRuleText,
+      rulePrelude: ruleText,
+      latePrelude: lateText,
+      body: body,
+      script: scriptLines.join('\n'),
       userLine: userLine,
       usesResponseBody: usesResponseBody,
       resolvedUrl: url,

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io' show Directory, File;
 import 'dart:ui' as ui;
 
 import 'package:enough_convert/enough_convert.dart';
@@ -11,19 +12,24 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
-import 'package:yuanying/common/widgets/image_viewer/header_network_image.dart';
+import 'package:get/get.dart';
+import 'package:path/path.dart' as path;
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/action/widgets/simple_html_text.dart';
 import 'package:yuanying/modules/hiker/models/hiker_image_spec.dart';
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
 import 'package:yuanying/modules/hiker/services/hiker_builtin_image_catalog.dart';
+import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_web_dom_parser_js.dart';
 import 'package:yuanying/modules/hiker/services/hiker_web_bridge_host.dart';
 import 'package:yuanying/modules/hiker/services/hiker_web_resource_registry.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_variables.dart';
 import 'package:yuanying/modules/hiker/services/hiker_text_sanitizer.dart';
+import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_col_type.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_expand_button.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_network_image.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_staggered_layout.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_style_tokens.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_styled_text.dart';
@@ -176,7 +182,9 @@ class HikerListRenderer extends StatelessWidget {
     this.onInputChange,
     required this.onLoadMore,
     required this.onLongAction,
+    this.onEditRule,
     required this.onOpenUrl,
+    this.onOpenWebsiteHome,
     required this.onWebPlayback,
     required this.onWebRule,
     this.onWebUrlInterceptor,
@@ -187,6 +195,7 @@ class HikerListRenderer extends StatelessWidget {
     this.imageUserAgent = '',
     this.revision = 0,
     this.forceSyncRevision = 0,
+    this.centerRuleLoadingInViewport = false,
   });
 
   final List<HikerItem> items;
@@ -195,7 +204,9 @@ class HikerListRenderer extends StatelessWidget {
   final void Function(HikerItem item, String value)? onInputChange;
   final VoidCallback onLoadMore;
   final void Function(HikerItem item, Map<String, dynamic> action) onLongAction;
+  final VoidCallback? onEditRule;
   final Future<void> Function(String url) onOpenUrl;
+  final Future<void> Function(HikerItem item)? onOpenWebsiteHome;
   final Future<void> Function(String payload) onWebPlayback;
   final Future<void> Function(String payload) onWebRule;
   final Future<String?> Function(HikerItem item, String url)?
@@ -207,6 +218,7 @@ class HikerListRenderer extends StatelessWidget {
   final String imageUserAgent;
   final int revision;
   final int forceSyncRevision;
+  final bool centerRuleLoadingInViewport;
 
   @override
   Widget build(BuildContext context) {
@@ -234,7 +246,9 @@ class HikerListRenderer extends StatelessWidget {
               onInputChange: onInputChange,
               onLoadMore: onLoadMore,
               onLongAction: onLongAction,
+              onEditRule: onEditRule,
               onOpenUrl: onOpenUrl,
+              onOpenWebsiteHome: onOpenWebsiteHome,
               onWebPlayback: onWebPlayback,
               onWebRule: onWebRule,
               onWebUrlInterceptor: onWebUrlInterceptor,
@@ -243,6 +257,7 @@ class HikerListRenderer extends StatelessWidget {
               pageViewportHeight: pageViewportHeight,
               revision: revision,
               forceSyncRevision: forceSyncRevision,
+              centerRuleLoadingInViewport: centerRuleLoadingInViewport,
             );
           }
 
@@ -313,6 +328,47 @@ class HikerListRenderer extends StatelessWidget {
           for (var index = 0; index < items.length; index++) {
             final item = items[index];
             final type = HikerColTypeRegistry.normalize(item);
+            final fillsRow =
+                item.raw['_hikerFillRow'] == true &&
+                (type == 'icon_5' || type == 'icon_5_no_crop');
+            if (fillsRow) {
+              final groupStart = index;
+              final group = <HikerItem>[item];
+              while (index + 1 < items.length) {
+                final next = items[index + 1];
+                final nextType = HikerColTypeRegistry.normalize(next);
+                if (next.raw['_hikerFillRow'] != true ||
+                    (nextType != 'icon_5' && nextType != 'icon_5_no_crop')) {
+                  break;
+                }
+                group.add(items[++index]);
+              }
+              children.add(
+                HikerStaggeredEntry(
+                  span: 60,
+                  horizontalInset: 0,
+                  edgeInset: edgeInsetFor(item, type),
+                  child: Row(
+                    key: const ValueKey('hiker-full-row-icon-group'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var offset = 0; offset < group.length; offset++)
+                        Expanded(
+                          child: withVerticalSpacing(
+                            present(
+                              group[offset],
+                              HikerColTypeRegistry.normalize(group[offset]),
+                              index: groupStart + offset,
+                            ),
+                            HikerColTypeRegistry.normalize(group[offset]),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+              continue;
+            }
             if (type == 'x5_webview_single' && x5Count++ > 0) {
               continue;
             }

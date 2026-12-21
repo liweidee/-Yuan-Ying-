@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "date": "文档口径与源影差异",
+      "records": [
+        "““””本手册主体来自海阔视界在线文档与 883 版本行为，用于查阅规则写法；涉及 Android 原生能力、绝对路径或应用行为时，以“兼容说明”为准",
+        "源影同时使用 QJS 与 flutter_js。规则应使用两套内核都支持的标准 JavaScript，不要依赖 Rhino、Android Java、JavaAdapter 或特定内核的隐式变量",
+        "遇到规则报错时先看页面错误栈中的模块名和行号；共享模块文件损坏时可在小程序设置中清理对应缓存"
+      ]
+    },
+    {
+      "date": "已完整支持的常用能力",
+      "records": [
+        "解析与请求：fetch、request、post、postRequest、fetchCookie、fetchPC、postPC、buildUrl、timeout、withHeaders、withStatusCode、onlyHeaders、重定向控制",
+        "并发请求：batchFetch/bf、batchExecute/be、syncExecute",
+        "DOM：parseDom/pd、parseDomForHtml/pdfh、parseDomForArray/pdfa、xpath/xpathArray 及常见 HTML 解析写法",
+        "编码与加解密：base64、hexToBytes、writeHexFile、MD5、AES、RSA、解码字符集、getCryptoJS、CryptoJS 兼容层",
+        "结果与页面：setResult、setPreResult、setHomeResult、setSearchResult、setPageTitle、setPageParams、setPagePicUrl、updateItem、addItemBefore、addItemAfter、deleteItem",
+        "存储：getVar/putVar、getMyVar/putMyVar、getItem/setItem、公共 Item、storage0、文件读写及规则依赖目录",
+        "模块：require、requirejs、$.require、require.eval、$.exports、fetchCache、requireCache、deleteCache",
+        "路由：hiker://page、hiker://home@规则名、hiker://hksetting、hiker://setting、lazyRule、@rule、x5Rule、webRule",
+        "云剪贴板当前可用的三个分享通道、二维码、页面分享、WebDAV 与常见播放地址识别"
+      ]
+    },
+    {
+      "date": "fetchPC 与 postPC 的正确行为",
+      "records": [
+        "fetchPC 与 fetch 使用同一套参数，但未显式传 User-Agent 时使用电脑端 UA；postPC 同理",
+        "注意：Hiker 的 pcUa 实际为 Chrome 126 desktop UA；不要把 fetchPC 写成普通 fetch 的别名，否则依赖电脑 UA 的站点可能返回 400 或空数据",
+        "fetch 默认使用移动端 UA；headers 中显式指定 User-Agent 时优先使用规则给出的值"
+      ]
+    },
+    {
+      "date": "部分支持或行为与海阔不同",
+      "records": [
+        "fetch 的返回头在本项目中按字符串映射返回；海阔文档中部分版本的 set-cookie 是数组。兼容写法是 String(headers['set-cookie'] || '') 后再 split",
+        "inputStream 只适合读取小型二进制内容；本项目的跨平台桥接以字符串或 Base64 回传，不提供 Android InputStream 对象，规则应优先使用 buffer:true 或 toHex:true",
+        "startProxyServer 支持直连/HLS 转发；传入自定义 JS 执行器时会降级并记录警告，不能依赖完整海阔代理脚本语义",
+        "addListener 的 onRefresh、onClose 已支持；依赖 Android 页面对象或原生 View 生命周期的监听不保证生效",
+        "hiker://files 的根目录位于各平台应用数据目录，不再是固定的 Android Documents 路径。不要硬编码绝对路径，使用 hiker://files/... 或 getPath",
+        "getAppVersion 在源影的 Hiker 兼容环境中返回 883；旧文档中的 1800 只代表旧版海阔"
+      ]
+    },
+    {
+      "date": "当前不支持或需要降级的 Android 专属能力",
+      "records": [
+        "不支持 loadJavaClass、findJavaClass、initChaquopy、直接 new Android View、JavaAdapter 和 Android XPopup 原生界面",
+        "第三方规则若在顶层直接写 com.lxj.xpopup.XPopup 或 android.widget.*，会因不存在 Android View 运行时失败；应改用项目提供的结果项、select、input、confirm 或 hiker://page 页面",
+        "远程 hikerPop.js 不再直接执行 Android 原稿，而是替换为跨平台兼容层；常用 select、input 与主题切换可工作，但 IconExtraMenu 的原生自定义外观不渲染",
+        "registerDNS、ipping、findReachableIP 暂不提供系统级自定义 DNS 探测；规则应直接使用正常网络请求或后端解析",
+        "openAppIntent、publishRule、订阅/仓库写入、依赖 Android 原生播放器的 refreshVideoSource 等接口未完整移植，调用可能返回空值并写入运行警告",
+        "Android 专属通知、悬浮窗、系统下载器、原生分享 Intent 和桌面小组件不属于小程序 JavaScript 兼容范围"
+      ]
+    },
+    {
+      "date": "主题与规则文件兼容",
+      "records": [
+        "支持海阔 my_home_theme 主题口令、单项元素口令、NewPlanConfigFile.js 和普通主题 JSON；导入后会转换为源影主题模型",
+        "共享目录中部分规则会互相读写文件。源影会自动修复 dm盒子 遗留的 DuanNian/MyParse.json 尾部裸 x1，以及歌词适配缺少主题数据文件的残缺清单",
+        "主题脚本依赖全局变量时必须在同一个执行环境中运行；每个主题的 pattern=2 前置模块和后续模块共享上下文，不能拆成独立引擎分别执行",
+        "遇到“当前主题有动态模块暂不兼容”时，应检查模块是否调用了不支持的 Android 类、原生弹窗、Chaquopy 或未声明的全局变量"
+      ]
+    }
+  ]
+}

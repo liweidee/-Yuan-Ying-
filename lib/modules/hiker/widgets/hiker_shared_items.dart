@@ -159,10 +159,11 @@ class HikerImageContext extends InheritedWidget {
   }
 }
 
-enum _HikerImagePlaceholder { tile, hikerLoadFailed }
+enum _HikerImagePlaceholder { tile, hikerLoadFailed, transparent }
 
 class _HikerImage extends StatelessWidget {
   const _HikerImage({
+    super.key,
     required this.url,
     this.width,
     this.height,
@@ -241,19 +242,15 @@ class _HikerImage extends StatelessWidget {
         final resolved = spec.url.startsWith('//')
             ? 'https:${spec.url}'
             : spec.url;
-        final provider = HeaderNetworkImage(resolved, headers: spec.headers);
-        image = Image(
-          image: provider,
+        image = HikerNetworkImage(
+          url: resolved,
+          headers: spec.headers,
           width: width,
           height: height,
           fit: fit,
           alignment: alignment,
-          frameBuilder: _withLoadingPlaceholder,
-          errorBuilder: (_, error, _) {
-            final host = Uri.tryParse(resolved)?.host ?? 'invalid';
-            debugPrint('[Hiker][image] $host 加载失败: $error');
-            return _imageError(context);
-          },
+          loadingBuilder: (_) => _placeholderLabel(),
+          errorBuilder: _imageError,
         );
       }
       image = _withImagePlaceholder(context, image);
@@ -268,6 +265,7 @@ class _HikerImage extends StatelessWidget {
   }
 
   Widget _withImagePlaceholder(BuildContext context, Widget child) {
+    if (placeholder == _HikerImagePlaceholder.transparent) return child;
     final background = placeholder == _HikerImagePlaceholder.hikerLoadFailed
         ? SvgPicture.asset(
             'assets/hiker/icon_load_failed.svg',

@@ -97,6 +97,8 @@ class HikerCloudPasteService {
   Future<String> sharePaste(
     String content, {
     String provider = defaultProviderName,
+    String? title,
+    String label = '小程序',
   }) async {
     if (content.trim().isEmpty) return 'error:分享内容不能为空';
     final selected = providers
@@ -104,17 +106,31 @@ class HikerCloudPasteService {
         .firstOrNull;
     if (selected == null) return 'error:找不到对应的云剪贴板';
     try {
+      final String token;
       switch (selected.kind) {
         case HikerCloudPasteKind.netCut:
-          return await _shareNetCut(content);
+          token = await _shareNetCut(content);
         case HikerCloudPasteKind.bailan:
-          return await _shareBailan(content);
+          token = await _shareBailan(content);
         case HikerCloudPasteKind.cmd:
-          return await _shareCmd(content);
+          token = await _shareCmd(content);
       }
+      if (token.startsWith('error:')) return token;
+      return formatSharedToken(token, title: title, label: label);
     } catch (error) {
       return 'error:$error';
     }
+  }
+
+  static String formatSharedToken(
+    String token, {
+    String? title,
+    String label = '小程序',
+  }) {
+    final normalizedTitle = title?.trim() ?? '';
+    if (normalizedTitle.isEmpty) return token;
+    return '$token\n\n${label.trim().isEmpty ? '小程序' : label.trim()}：'
+        '$normalizedTitle';
   }
 
   Future<String> parsePaste(String value) async {

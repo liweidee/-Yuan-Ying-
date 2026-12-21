@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:yuanying/modules/hiker/services/hiker_host_bridge.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_script_builder.dart';
 
 void main() {
   test('网络服务保持请求头、Cookie、响应封装和二进制契约', () async {
@@ -32,11 +33,17 @@ void main() {
     );
     final requests = <HttpRequest>[];
     final requestBodies = <String>[];
+    var flakyAttempts = 0;
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     server.listen((request) async {
       requests.add(request);
       requestBodies.add(await utf8.decoder.bind(request).join());
-      if (request.uri.path == '/binary') {
+      if (request.uri.path == '/flaky' && flakyAttempts < 1) {
+        flakyAttempts++;
+        final socket = await request.response.detachSocket();
+        socket.destroy();
+        return;
+      } else if (request.uri.path == '/binary') {
         request.response
           ..headers.contentType = ContentType.binary
           ..add(const [1, 2, 255]);
@@ -78,8 +85,32 @@ void main() {
     expect(requests.first.headers.value('cookie'), contains('session=abc'));
     expect(responseBodies, ['hello']);
 
+    await service.handle('fetchPC', ['$origin/pc']);
+    expect(
+      requests.last.headers.value('user-agent'),
+      HikerScriptBuilder.pcUa,
+    );
+    await service.handle('postPC', [
+      '$origin/post',
+      {
+        'body': {'a': '1'},
+      },
+    ]);
+    expect(
+      requests.last.headers.value('user-agent'),
+      HikerScriptBuilder.pcUa,
+    );
+
     await service.handle('fetch', ['$origin/text']);
     expect(requests.last.headers.value('cookie'), contains('server=1'));
+
+    await service.handle('fetch', [
+      '$origin/text',
+      {
+        'headers': {'User-Agent': 'Googlebot'},
+      },
+    ]);
+    expect(requests.last.headers.value('user-agent'), 'Googlebot');
 
     final binary = await service.handle('fetch', [
       '$origin/binary',
@@ -91,6 +122,14 @@ void main() {
       {'toHex': true},
     ]);
     expect(hex, '0102ff');
+
+    final recovered = await service.handle('fetch', ['$origin/flaky']);
+    expect(recovered, 'hello');
+    expect(flakyAttempts, 1);
+    expect(
+      requests.where((request) => request.uri.path == '/flaky'),
+      hasLength(2),
+    );
 
     await fileService.writeText(
       'hiker://files/data/network.txt',

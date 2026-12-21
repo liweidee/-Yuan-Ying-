@@ -6,6 +6,7 @@ class HikerItemExtra {
   final Map<String, dynamic> raw;
 
   String get id => _string(raw['id']);
+  String get cls => _string(raw['cls']);
   bool get newWindow => raw['newWindow'] == true;
   String get windowId => _string(raw['windowId']);
   String get rules => _string(raw['rules']);

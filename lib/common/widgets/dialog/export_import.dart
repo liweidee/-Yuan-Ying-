@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
-
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -81,6 +79,7 @@ Future<void> importFromClipBoard<T>(
           builder: (context) {
             final colorScheme = ColorScheme.of(context);
             return AlertDialog(
+              constraints: Style.dialogMaxWidthConstraints,
               title: Text('是否导入如下$title？'),
               content: SingleChildScrollView(
                 child: Text(
@@ -209,6 +208,7 @@ Future<void> showImportExportDialog<T>(
   return showDialog(
     context: context,
     builder: (context) => SimpleDialog(
+      constraints: Style.dialogMaxWidthConstraints,
       clipBehavior: Clip.hardEdge,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),

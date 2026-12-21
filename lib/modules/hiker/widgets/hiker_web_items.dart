@@ -63,9 +63,12 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
 ''';
 
   bool _loaded = false;
+  bool _blankDocumentInjected = false;
   bool _sniffOpened = false;
   String _error = '';
+  String _preparedSource = '';
   String _pageUrl = '';
+  String _resolvedUrl = '';
   String _userAgent = '';
   late InAppWebViewInitialData? _initialDocument;
   late InAppWebViewSettings _initialSettings;
@@ -94,15 +97,13 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
   @override
   void didUpdateWidget(covariant _HikerEmbeddedWebView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.item.url == widget.item.url &&
-        oldWidget.item.raw == widget.item.raw) {
-      return;
-    }
+    if (jsonEncode(widget.item.raw) == _preparedSource) return;
     _resourceRegistry.clear();
     _pageUrl = widget.item.url;
     _userAgent = widget.item.extra.ua;
     _sniffOpened = false;
     _loaded = false;
+    _blankDocumentInjected = false;
     _error = '';
     _prepareInitialWebView();
     _resourceRegistry.record(
@@ -113,6 +114,8 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
   }
 
   void _prepareInitialWebView() {
+    _preparedSource = jsonEncode(widget.item.raw);
+    _resolvedUrl = hikerResolveEmbeddedWebViewUrl(widget.item.url);
     _initialDocument = _initialData(widget.item.url);
     _bridgeSource = _bridgeScript();
     final injectedScript = widget.item.extra.js.trim();
@@ -165,7 +168,7 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
     );
     _initialRequest = _initialDocument == null
         ? URLRequest(
-            url: WebUri(widget.item.url),
+            url: WebUri(_resolvedUrl),
             headers: _initialHeaders(),
           )
         : null;
@@ -173,8 +176,28 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
 
   @override
   void dispose() {
+    _webViewController = null;
     _resourceRegistry.clear();
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_shouldSuspendWebView(context)) {
+      _webViewController = null;
+      _loaded = false;
+      // 页面切到后台时 Windows 平台视图会被销毁；重新激活后必须允许新的
+      // WebView 再次执行空白文档注入，不能沿用旧控制器已经注入的状态。
+      _blankDocumentInjected = false;
+    }
+  }
+
+  bool _shouldSuspendWebView(BuildContext context) {
+    return hikerShouldSuspendEmbeddedWebView(
+      isActive: TickerMode.valuesOf(context).enabled,
+      isWindows: defaultTargetPlatform == TargetPlatform.windows,
+    );
   }
 
   @override
@@ -182,7 +205,7 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
     if (_isEmptyEmbeddedWebViewUrl(widget.item.url)) {
       return const SizedBox.shrink();
     }
-    if (!hikerEmbeddedWebViewUrlSupported(widget.item.url)) {
+    if (_resolvedUrl.isEmpty) {
       return Padding(
         padding: const EdgeInsets.all(12),
         child: HikerStyledText(
@@ -195,15 +218,23 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
     final windowsContentBlocking =
         defaultTargetPlatform == TargetPlatform.windows;
     final colors = Theme.of(context).colorScheme;
+    final webViewHeight = hikerEmbeddedWebViewHeight(
+      widget.item,
+      MediaQuery.sizeOf(context),
+      pageViewportHeight: widget.pageViewportHeight,
+    );
+    if (_shouldSuspendWebView(context)) {
+      return SizedBox(
+        key: hikerEmbeddedWebViewKey(widget.item),
+        height: webViewHeight,
+        child: ColoredBox(color: colors.surface),
+      );
+    }
     return KeyedSubtree(
       key: hikerEmbeddedWebViewKey(widget.item),
       child: SizedBox(
         key: const ValueKey('hiker-webview-fullscreen'),
-        height: hikerEmbeddedWebViewHeight(
-          widget.item,
-          MediaQuery.sizeOf(context),
-          pageViewportHeight: widget.pageViewportHeight,
-        ),
+        height: webViewHeight,
         child: Stack(
           children: [
             Positioned.fill(
@@ -216,9 +247,8 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
                   final controller = _webViewController;
                   if (controller == null) return;
                   unawaited(
-                    controller.evaluateJavascript(
-                      source:
-                          'window.scrollBy(0, ${event.scrollDelta.dy.toStringAsFixed(2)});',
+                    _evaluateJavascriptSafely(
+                      'window.scrollBy(0, ${event.scrollDelta.dy.toStringAsFixed(2)});',
                     ),
                   );
                 },
@@ -314,11 +344,18 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
                     }
                   },
                   onWebViewCreated: (controller) {
+                    if (_shouldSuspendWebView(context)) return;
                     _webViewController = controller;
                     controller.addJavaScriptHandler(
                       handlerName: _handlerName,
                       callback: _handleBridge,
                     );
+                    if (defaultTargetPlatform == TargetPlatform.windows &&
+                        _isAboutBlankItem) {
+                      WidgetsBinding.instance.addPostFrameCallback((_) async {
+                        await _loadWindowsBlankDocument(controller);
+                      });
+                    }
                   },
                   onLoadStart: (_, url) {
                     final target = url?.toString() ?? '';
@@ -339,21 +376,27 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
                       );
                   },
                   onLoadStop: (controller, _) async {
-                    final current =
-                        (await controller.getUrl())?.toString() ?? '';
-                    if (current.isNotEmpty) _pageUrl = current;
-                    await controller.evaluateJavascript(
-                      source: _bridgeSource,
-                    );
-                    if (hikerReinjectsWebViewScriptOnLoad(widget.item)) {
-                      await controller.evaluateJavascript(
-                        source: widget.item.extra.js,
-                      );
+                    if (!_isCurrentWebView(controller)) return;
+                    try {
+                      final current =
+                          (await controller.getUrl())?.toString() ?? '';
+                      if (!_isCurrentWebView(controller)) return;
+                      if (current.isNotEmpty) _pageUrl = current;
+                      if (!_blankDocumentInjected) {
+                        await _evaluateJavascriptSafely(_bridgeSource);
+                      }
+                      if (!_blankDocumentInjected &&
+                          hikerReinjectsWebViewScriptOnLoad(widget.item)) {
+                        await _evaluateJavascriptSafely(widget.item.extra.js);
+                      }
+                      await _collectPageResources(controller);
+                      await _syncRegistryToBridge();
+                      await _maybeOpenSniffedPlayback(controller);
+                    } catch (_) {
+                      // Windows 平台视图在 PageView 切页时可能先销毁原生对象，
+                      // 晚到的加载回调不应反向污染控制台。
                     }
-                    await _collectPageResources(controller);
-                    await _syncRegistryToBridge();
-                    await _maybeOpenSniffedPlayback(controller);
-                    if (!mounted) return;
+                    if (!mounted || !_isCurrentWebView(controller)) return;
                     setState(() {
                       _loaded = true;
                     });
@@ -472,6 +515,80 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
     );
   }
 
+  bool _isCurrentWebView(InAppWebViewController controller) {
+    return mounted &&
+        identical(_webViewController, controller) &&
+        !_shouldSuspendWebView(context);
+  }
+
+  Future<dynamic> _evaluateJavascriptSafely(String source) async {
+    final controller = _webViewController;
+    if (controller == null || !_isCurrentWebView(controller)) return null;
+    try {
+      return await controller.evaluateJavascript(source: source);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool get _isAboutBlankItem =>
+      widget.item.url.trim().toLowerCase().startsWith('about:blank');
+
+  /// Windows WebView2 通过 initialData/loadData 打开空白规则页时不会触发
+  /// onLoadStop，依赖该回调的 x5 规则（如北觅的 3D 轮播）会一直空白。
+  /// 这里在平台视图创建后显式加载空 HTML，等文档就绪再主动执行桥和规则
+  /// 的 extra.js；其它平台仍走原生 onLoadStop。
+  Future<void> _loadWindowsBlankDocument(
+    InAppWebViewController controller,
+  ) async {
+    final document = _initialDocument;
+    if (document == null ||
+        _blankDocumentInjected ||
+        !_isCurrentWebView(controller)) {
+      return;
+    }
+    _blankDocumentInjected = true;
+    try {
+      await controller.loadData(
+        data: document.data,
+        mimeType: document.mimeType,
+        encoding: document.encoding,
+        baseUrl: WebUri('about:blank'),
+      );
+      // 等 WebView2 完成导航并建立 JS 执行上下文；通常几十毫秒内完成，
+      // 固定上限避免异常页面让任务永久挂起。
+      for (var attempt = 0; attempt < 10; attempt++) {
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+        if (!_isCurrentWebView(controller)) {
+          _blankDocumentInjected = false;
+          return;
+        }
+        try {
+          final ready = await controller.evaluateJavascript(
+            source: 'document.readyState',
+          );
+          if (ready == 'interactive' || ready == 'complete') break;
+        } catch (_) {
+          // 首次导航尚未提交时执行上下文可能暂不可用，继续短轮询。
+        }
+      }
+      await controller.evaluateJavascript(source: _bridgeSource);
+      if (hikerReinjectsWebViewScriptOnLoad(widget.item)) {
+        await controller.evaluateJavascript(source: widget.item.extra.js);
+      }
+      if (!mounted || !_isCurrentWebView(controller)) {
+        _blankDocumentInjected = false;
+        return;
+      }
+      setState(() {
+        _loaded = true;
+      });
+    } catch (error) {
+      _blankDocumentInjected = false;
+      debugPrint('[Hiker] 内嵌空白页脚本注入失败：$error');
+    }
+  }
+
   Map<String, String> _initialHeaders() {
     final headers = _headers(widget.item.raw['headers'])
       ..addAll(widget.item.extra.headers);
@@ -505,6 +622,7 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
   Future<void> _collectPageResources(
     InAppWebViewController controller,
   ) async {
+    if (!_isCurrentWebView(controller)) return;
     try {
       final raw = await controller.evaluateJavascript(
         source:
@@ -552,13 +670,12 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
     final record = _resourceRegistry.find(url);
     if (record == null) return;
     final controller = _webViewController;
-    if (controller == null) return;
+    if (controller == null || !_isCurrentWebView(controller)) return;
     final payload = jsonEncode(record.toJson());
     try {
-      await controller.evaluateJavascript(
-        source:
-            'window.__hikerRegisterResource && '
-            'window.__hikerRegisterResource($payload)',
+      await _evaluateJavascriptSafely(
+        'window.__hikerRegisterResource && '
+        'window.__hikerRegisterResource($payload)',
       );
     } catch (_) {
       // The document may be navigating while a resource event arrives.
@@ -567,13 +684,16 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
 
   Future<void> _syncPageUrlToBridge() async {
     final controller = _webViewController;
-    if (controller == null || _pageUrl.isEmpty) return;
+    if (controller == null ||
+        !_isCurrentWebView(controller) ||
+        _pageUrl.isEmpty) {
+      return;
+    }
     final pageUrl = jsonEncode(_pageUrl);
     try {
-      await controller.evaluateJavascript(
-        source:
-            'window.__hikerSetPageUrl && '
-            'window.__hikerSetPageUrl($pageUrl)',
+      await _evaluateJavascriptSafely(
+        'window.__hikerSetPageUrl && '
+        'window.__hikerSetPageUrl($pageUrl)',
       );
     } catch (_) {
       // The document may be navigating while the URL changes.
@@ -1440,6 +1560,19 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
   }
 
   static InAppWebViewInitialData? _initialData(String value) {
+    if (defaultTargetPlatform == TargetPlatform.windows &&
+        value.trim().toLowerCase().startsWith('about:blank')) {
+      // Windows WebView2 对 initialUrlRequest=about:blank 不触发加载回调，
+      // 依赖 onLoadStop 注入的 x5 规则会永远停在透明空页。用真正的空
+      // HTML 文档启动，保留规则随后通过 extra.js 写入整页 DOM 的行为。
+      return InAppWebViewInitialData(
+        data:
+            '<!DOCTYPE html><html><head><meta charset="utf-8"></head>'
+            '<body></body></html>',
+        mimeType: 'text/html',
+        encoding: 'utf-8',
+      );
+    }
     if (!value.startsWith('data:')) return null;
     final comma = value.indexOf(',');
     if (comma < 0) return null;
@@ -1465,10 +1598,84 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
 }
 
 @visibleForTesting
+String hikerResolveEmbeddedWebViewUrl(String value, {Directory? root}) {
+  final uri = Uri.tryParse(value.trim());
+  if (uri == null) return '';
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme == 'about' &&
+      value.trim().toLowerCase().startsWith('about:blank')) {
+    // #autoCache# 等是海阔页面标志，不是 WebView2 可用的 about:blank
+    // 页面片段；保留纯 about:blank，由初始空 HTML 承载规则脚本。
+    return 'about:blank';
+  }
+  if (const {'http', 'https', 'data', 'about'}.contains(scheme)) {
+    return value.trim();
+  }
+  var relative = '';
+  if (scheme == 'file') {
+    relative = _androidEmbeddedWebViewRelative(uri.path) ?? '';
+    if (relative.isEmpty) return value.trim();
+  } else if (scheme.isEmpty) {
+    relative = _androidEmbeddedWebViewRelative(uri.path) ?? '';
+    if (relative.isEmpty) return '';
+  } else if (scheme == 'hiker' && uri.host == 'files') {
+    relative = value.substring('hiker://files/'.length);
+  } else {
+    return '';
+  }
+  final rootPath =
+      root?.path ??
+      (Get.isRegistered<HikerRuleStore>()
+          ? Get.find<HikerRuleStore>().paths.root.path
+          : '');
+  if (rootPath.isEmpty) return '';
+  try {
+    relative = Uri.decodeFull(relative);
+  } on ArgumentError {
+    // Keep the original path for malformed legacy rules.
+  }
+  relative = relative.replaceAll('\\', '/').replaceFirst(RegExp(r'^/+'), '');
+  final candidate = path.normalize(path.join(rootPath, relative));
+  if (!path.isWithin(rootPath, candidate)) return '';
+  if (!File(candidate).existsSync()) return '';
+  final query = uri.hasQuery ? '?${uri.query}' : '';
+  final fragment = uri.hasFragment ? '#${uri.fragment}' : '';
+  return '${Uri.file(candidate)}$query$fragment';
+}
+
+String? _androidEmbeddedWebViewRelative(String value) {
+  const prefixes = ['/storage/emulated/0/', '/sdcard/'];
+  for (final prefix in prefixes) {
+    if (value.startsWith('file://')) {
+      final index = value.indexOf(prefix);
+      if (index >= 0) return value.substring(index + prefix.length);
+    } else if (value.startsWith(prefix)) {
+      return value.substring(prefix.length);
+    }
+  }
+  return null;
+}
+
+@visibleForTesting
 bool hikerEmbeddedWebViewUrlSupported(String value) {
   final uri = Uri.tryParse(value);
   return uri != null &&
-      const {'http', 'https', 'data', 'about'}.contains(uri.scheme);
+      (const {
+            'http',
+            'https',
+            'data',
+            'about',
+            'file',
+          }.contains(uri.scheme.toLowerCase()) ||
+          (uri.scheme.toLowerCase() == 'hiker' && uri.host == 'files'));
+}
+
+@visibleForTesting
+bool hikerShouldSuspendEmbeddedWebView({
+  required bool isActive,
+  required bool isWindows,
+}) {
+  return isWindows && !isActive;
 }
 
 @visibleForTesting

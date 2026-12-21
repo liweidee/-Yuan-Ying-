@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_action_dialog.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
@@ -22,10 +23,14 @@ class HikerGroupManagerSheet extends StatefulWidget {
     super.key,
     required this.store,
     required this.scrollController,
+    this.embedded = false,
+    this.onDone,
   });
 
   final HikerRuleStore store;
-  final ScrollController scrollController;
+  final ScrollController? scrollController;
+  final bool embedded;
+  final VoidCallback? onDone;
 
   @override
   State<HikerGroupManagerSheet> createState() => _HikerGroupManagerSheetState();
@@ -41,27 +46,28 @@ class _HikerGroupManagerSheetState extends State<HikerGroupManagerSheet> {
     final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 10, 6),
-          child: Row(
-            children: [
-              const Expanded(
-                child: Text(
-                  '分组管理',
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
+        if (!widget.embedded)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 0, 10, 6),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    '分组管理',
+                    style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
-              ),
-              IconButton(
-                tooltip: '完成',
-                onPressed: _complete,
-                icon: const Icon(Icons.check),
-              ),
-            ],
+                IconButton(
+                  tooltip: '完成',
+                  onPressed: _complete,
+                  icon: const Icon(Icons.check),
+                ),
+              ],
+            ),
           ),
-        ),
         Padding(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
           child: Align(
@@ -176,6 +182,7 @@ class _HikerGroupManagerSheetState extends State<HikerGroupManagerSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        constraints: Style.dialogMaxWidthConstraints,
         title: const Text('删除分组'),
         content: Text('删除「$group」后，组内小程序会移到未分组，不会删除小程序。'),
         actions: [
@@ -213,6 +220,11 @@ class _HikerGroupManagerSheetState extends State<HikerGroupManagerSheet> {
   Future<void> _complete() async {
     final pending = _pendingOrderWrite;
     if (pending != null) await pending;
+    final onDone = widget.onDone;
+    if (onDone != null) {
+      onDone();
+      return;
+    }
     if (mounted) Navigator.pop(context, changed);
   }
 }

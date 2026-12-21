@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/models/hiker_page_rule.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
 
@@ -139,8 +140,8 @@ class _HikerPageManagerSheetState extends State<HikerPageManagerSheet> {
                       tileColor: colors.surfaceContainerHighest.withValues(
                         alpha: .35,
                       ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: Style.mdRadius,
                       ),
                       leading: const Icon(Icons.description_outlined),
                       title: Text(
@@ -176,9 +177,9 @@ class _HikerPageManagerSheetState extends State<HikerPageManagerSheet> {
     final colors = Theme.of(context).colorScheme;
     return Material(
       color: colors.surfaceContainerHighest.withValues(alpha: 0.4),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: Style.mdRadius,
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: Style.mdRadius,
         onTap: () => _addPreset(
           title,
           path,
@@ -209,9 +210,9 @@ class _HikerPageManagerSheetState extends State<HikerPageManagerSheet> {
     final colors = Theme.of(context).colorScheme;
     return Material(
       color: colors.primaryContainer.withValues(alpha: 0.55),
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: Style.mdRadius,
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: Style.mdRadius,
         onTap: () => _addPreset('', '', blank: true),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
@@ -323,6 +324,7 @@ class _HikerPageRuleEditDialogState extends State<HikerPageRuleEditDialog> {
   @override
   Widget build(BuildContext context) {
     return AlertDialog(
+      constraints: Style.dialogMaxWidthConstraints,
       title: const Text('编辑子页面'),
       content: SizedBox(
         width: 620,

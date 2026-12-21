@@ -171,6 +171,26 @@ abstract final class BackupRegistry {
       displayName: '海阔小程序收藏',
     ),
     BackupEntry(
+      boxName: HikerStorageKeys.contentHistoryBox,
+      category: BackupCategory.media,
+      displayName: '海阔小程序内容历史',
+    ),
+    BackupEntry(
+      boxName: HikerStorageKeys.contentCollectionBox,
+      category: BackupCategory.media,
+      displayName: '海阔小程序内容收藏',
+    ),
+    BackupEntry(
+      boxName: HikerStorageKeys.workspaceBox,
+      category: BackupCategory.settings,
+      displayName: '海阔小程序工作台',
+    ),
+    BackupEntry(
+      boxName: HikerStorageKeys.homeThemesBox,
+      category: BackupCategory.settings,
+      displayName: '海阔小程序首页主题',
+    ),
+    BackupEntry(
       boxName: HikerStorageKeys.ticketsBox,
       category: BackupCategory.settings,
       displayName: '海阔小程序票据',

@@ -13,6 +13,34 @@ abstract final class HttpClientFactory {
   static late final Dio http11Dio;
   static bool _initialized = false;
 
+  /// 为小程序图片创建遵循应用系统代理与 TLS 配置的独立客户端。
+  ///
+  /// 图片不经过 Dio 业务拦截器，但必须与规则请求使用同一网络出口；否则在
+  /// 系统代理环境下规则接口正常，图片却会绕过代理并整批失败。
+  static HttpClient createImageHttpClient({
+    Duration connectionTimeout = const Duration(seconds: 10),
+    Duration idleTimeout = const Duration(seconds: 15),
+  }) {
+    final client = HttpClient()
+      ..connectionTimeout = connectionTimeout
+      ..idleTimeout = idleTimeout
+      ..autoUncompress = true;
+    try {
+      if (SettingPref.enableSystemProxy) {
+        final host = SettingPref.systemProxyHost.trim();
+        final port = int.tryParse(SettingPref.systemProxyPort.trim());
+        if (host.isNotEmpty && port != null) {
+          client.findProxy = (_) => 'PROXY $host:$port';
+        }
+      }
+      client.badCertificateCallback = (_, _, _) =>
+          SettingPref.badCertificateCallback;
+    } catch (_) {
+      // 测试或设置尚未初始化时保持 Dart 默认网络行为。
+    }
+    return client;
+  }
+
   static void init() {
     if (_initialized) return;
     final baseOptions = BaseOptions(

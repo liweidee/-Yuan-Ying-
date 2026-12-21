@@ -5,6 +5,7 @@ import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule_draft.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule_template.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
 
 class HikerRuleEditController extends GetxController {
   HikerRuleEditController(
@@ -166,6 +167,7 @@ class HikerRuleEditController extends GetxController {
   Future<HikerRule> save({
     bool incrementVersion = false,
     bool preserveGroupAndIcon = false,
+    bool preserveTitleColor = false,
   }) async {
     final result = validate();
     if (!result.valid) throw ArgumentError(result.firstMessage);
@@ -177,7 +179,18 @@ class HikerRuleEditController extends GetxController {
       final saved = await store.saveDraft(
         value,
         preserveGroupAndIcon: preserveGroupAndIcon,
+        preserveTitleColor: preserveTitleColor,
       );
+      final oldTitle = value.originalTitle;
+      if (oldTitle != null &&
+          oldTitle.isNotEmpty &&
+          oldTitle != saved.title &&
+          Get.isRegistered<HikerContentActivityStore>()) {
+        await Get.find<HikerContentActivityStore>().renameRule(
+          oldTitle,
+          saved.title,
+        );
+      }
       _originalRule = saved;
       notSaved.value = false;
       _draft.value = HikerRuleDraft.fromRule(saved);
@@ -196,6 +209,7 @@ class HikerRuleEditController extends GetxController {
     HikerRule existing, {
     bool incrementVersion = false,
     bool preserveGroupAndIcon = false,
+    bool preserveTitleColor = false,
   }) {
     final current = _draft.value;
     _draft.value = HikerRuleDraft(
@@ -208,6 +222,7 @@ class HikerRuleEditController extends GetxController {
     return save(
       incrementVersion: incrementVersion,
       preserveGroupAndIcon: preserveGroupAndIcon,
+      preserveTitleColor: preserveTitleColor,
     );
   }
 

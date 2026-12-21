@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
 
 Future<String?> showHikerCodeEditor(
@@ -415,6 +416,7 @@ class _HikerCodeEditorDialogState extends State<HikerCodeEditorDialog> {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        constraints: Style.dialogMaxWidthConstraints,
         title: const Text('查找并替换'),
         content: Column(
           mainAxisSize: MainAxisSize.min,

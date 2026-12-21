@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -6,25 +7,30 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_content_controller.dart';
+import 'package:yuanying/modules/hiker/models/hiker_content_record.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_context.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_result.dart';
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
+import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_builtin_image_catalog.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_network_image.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_style_tokens.dart';
 
 void main() {
   late Directory temp;
   late HikerRuleStore store;
+  late HikerContentActivityStore activityStore;
 
   setUpAll(() async {
     temp = await Directory.systemTemp.createTemp('hiker_runtime_compat_');
     Hive.init(temp.path);
     store = await HikerRuleStore.open(root: temp);
+    activityStore = await HikerContentActivityStore.open();
   });
 
   tearDownAll(() async {
@@ -59,6 +65,33 @@ void main() {
     expect(runtime.lastContext?.url, contains(r'$page{fypage}'));
   });
 
+  test('hiker://page 页面继承点击项 extra 作为 MY_PARAMS', () async {
+    final rule = HikerRule(
+      raw: <String, dynamic>{
+        'title': 'dm盒子文档探针',
+        'url': 'hiker://empty',
+        'find_rule': 'js:setResult([])',
+        'pages': jsonEncode(<Map<String, String>>[
+          <String, String>{
+            'name': '文档展示',
+            'path': 'doc',
+            'rule': 'js:setResult([])',
+          },
+        ]),
+      },
+    );
+    final runtime = _CaptureRuntime(store);
+    final controller = HikerContentController(rule, store, runtime: runtime);
+
+    await controller.openUrl(
+      'hiker://page/doc#immersiveTheme#',
+      itemParams: const <String, dynamic>{'docType': 'help'},
+    );
+
+    expect(runtime.lastContext?.page?.path, 'doc');
+    expect(runtime.lastContext?.params['docType'], 'help');
+  });
+
   test('复制页面链接保留完整的海阔页面标识', () {
     const rule = HikerRule(
       raw: {
@@ -75,6 +108,239 @@ void main() {
       ..pageFlags.value = HikerUrlFlags.parse(source);
 
     expect(controller.copyablePageUrl, source);
+  });
+
+  test('详情标题显示前去掉海阔 HTML 标签，原始页面标识仍可复制', () {
+    const rule = HikerRule(
+      raw: {
+        'title': '河豚小程序',
+        'url': 'https://example.com/home',
+        'find_rule': 'js:setResult([])',
+      },
+    );
+    final controller = HikerContentController(rule, store);
+    controller.title.value = '“”<small>灵魂巡逻队\n未知</small>';
+
+    expect(controller.displayTitle, '灵魂巡逻队 未知');
+    expect(controller.title.value, contains('<small>'));
+  });
+
+  test('导航清理成对井号标识，但收藏中的完整地址保持不变', () {
+    const source = 'https://example.com/detail/7#关键字#?from=search#noCache#';
+    final flags = HikerUrlFlags.parse(source);
+    final record = HikerContentRecord(
+      ruleTitle: '标识测试',
+      kind: HikerContentRecordKind.webView,
+      url: source,
+      title: '测试',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    );
+
+    expect(flags.cleanUrl, 'https://example.com/detail/7?from=search');
+    expect(flags.tags, containsAll(<String>['#关键字#', '#noCache#']));
+    expect(record.url, source);
+  });
+
+  test('网站首页按海阔规则从地址提取网站根域', () {
+    expect(
+      HikerUrlCodec.websiteHomeUrl(
+        'https://www.sypfjy.com/voddetail/148846.html?from=list',
+      ),
+      'https://www.sypfjy.com',
+    );
+    expect(
+      HikerUrlCodec.websiteHomeUrl(
+        'hiker://empty##https://example.com/list/fypage',
+      ),
+      'https://example.com',
+    );
+    expect(
+      HikerUrlCodec.websiteHomeUrl(
+        'webRule://https://sub.example.com:8443/detail@js:let x=1',
+      ),
+      'https://sub.example.com:8443',
+    );
+    expect(HikerUrlCodec.websiteHomeUrl('hiker://empty##fypage'), isNull);
+  });
+
+  test('@lazyRule 原地修改线路和剧集后保持当前详情页', () async {
+    await activityStore.clearHistory();
+    await activityStore.clearCollections();
+    const rule = HikerRule(
+      raw: {
+        'title': 'JYS式线路切换',
+        'url': 'hiker://empty##fypage',
+        'find_rule': 'js:setResult([])',
+        'detail_find_rule': r'js:$.require("erji")',
+      },
+    );
+    final runtime = _LazyMutationRuntime(store);
+    final controller = HikerContentController(
+      rule,
+      store,
+      runtime: runtime,
+      activityStore: activityStore,
+    );
+
+    await controller.openUrl(
+      'hiker://empty148846#immersiveTheme##gameTheme##autoCache#'
+      '@rule=js:\$.require("erji")',
+      itemTitle: '隐瞒之事',
+    );
+    expect(await controller.toggleCurrentCollection(), isTrue);
+    final detailRecord = controller.currentContentRecord!;
+    final historyBefore = activityStore.history.toList();
+    final line = controller.items.firstWhere(
+      (item) => item.extra.id == 'lineA',
+    );
+    await controller.openItem(line);
+
+    expect(runtime.lazyContext?.currentItems, hasLength(4));
+    expect(
+      controller.items.map((item) => item.title),
+      ['倒序', '““线路A””', '1', ''],
+    );
+    expect(controller.items.any((item) => item.extra.id == 'old'), isFalse);
+    expect(controller.currentUrl, 'hiker://empty148846');
+    expect(controller.lastActionTarget.value, isEmpty);
+    expect(controller.lastActionError.value, isEmpty);
+    expect(controller.history, isEmpty);
+    expect(controller.pageFlags.value?.gameTheme, isTrue);
+    expect(controller.isCurrentContentCollected.value, isTrue);
+    expect(controller.currentContentRecord?.url, detailRecord.url);
+    expect(controller.currentContentRecord?.title, '隐瞒之事');
+    expect(activityStore.collections.single.url, detailRecord.url);
+    expect(
+      activityStore.history.map((record) => record.identity),
+      historyBefore.map((record) => record.identity),
+    );
+  });
+
+  test('沉浸式详情记录保存完整标识，旧收藏可恢复并迁移到同一记录', () async {
+    await activityStore.clearHistory();
+    await activityStore.clearCollections();
+    final snapshot = <String, dynamic>{
+      'title': '沉浸式收藏恢复测试',
+      'url': 'hiker://empty##fypage',
+      'find_rule': 'js:setResult([])',
+      'detail_find_rule': '',
+      'pages': jsonEncode([
+        {
+          'path': 'hs',
+          'rule':
+              'setResult([{url:"hiker://empty"+id+'
+              '\'#immersiveTheme##gameTheme##autoCache#@rule=js:\$.require("erji")\'}])',
+        },
+      ]),
+    };
+    final rule = HikerRule(raw: snapshot);
+    final controller = HikerContentController(
+      rule,
+      store,
+      runtime: _CaptureRuntime(store),
+      activityStore: activityStore,
+    );
+    const oldUrl = 'hiker://empty148846@rule=js:\$.require("erji")';
+    const restoredUrl =
+        'hiker://empty148846#immersiveTheme##gameTheme##autoCache#'
+        '@rule=js:\$.require("erji")';
+    final legacy = HikerContentRecord(
+      ruleTitle: rule.title,
+      ruleGroup: rule.group,
+      ruleBaseUrl: rule.url,
+      ruleSnapshot: snapshot,
+      kind: HikerContentRecordKind.detailList,
+      url: oldUrl,
+      title: '隐瞒之事',
+      picUrl: 'https://img.example/cover.jpg',
+      group: rule.group,
+      params: const {'vid': '148846'},
+      createdAt: DateTime(2026, 1, 1),
+      updatedAt: DateTime(2026, 1, 2),
+    );
+    expect(legacy.restorableUrl, restoredUrl);
+    await activityStore.saveCollection(legacy);
+    await activityStore.recordHistory(legacy);
+
+    await controller.openContentRecord(legacy);
+
+    expect(controller.error.value, isEmpty);
+    expect(controller.pageFlags.value?.immersiveTheme, isTrue);
+    expect(controller.pageFlags.value?.gameTheme, isTrue);
+    expect(controller.currentContentRecord?.url, restoredUrl);
+    expect(controller.hasCurrentContent.value, isTrue);
+    expect(controller.isCurrentContentCollected.value, isTrue);
+    expect(activityStore.collections.single.url, restoredUrl);
+    expect(activityStore.history.single.url, restoredUrl);
+    expect(controller.currentUrl, 'hiker://empty148846');
+  });
+
+  test('旧动态详情记录可从规则脚本参数中恢复封面地址', () {
+    final record = HikerContentRecord(
+      ruleTitle: '4K河豚',
+      kind: HikerContentRecordKind.detailList,
+      url:
+          'hiker://empty#page=fypageautoCache#@rule=js:erji("vod/detail?id=7","21","名称","http://img.test.com/cover.webp")',
+      title: '名称',
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    );
+
+    expect(record.displayCoverUrl, 'http://img.test.com/cover.webp');
+  });
+
+  test('详情访问记录内容历史、遵守 noHistory 并支持内容收藏', () async {
+    await activityStore.clearHistory();
+    await activityStore.clearCollections();
+    const rule = HikerRule(
+      raw: {
+        'title': '记录测试',
+        'url': 'https://example.com/home',
+        'find_rule': 'js:setResult([])',
+        'detail_find_rule': 'js:setResult([])',
+      },
+    );
+    final controller = HikerContentController(
+      rule,
+      store,
+      runtime: _CaptureRuntime(store),
+      activityStore: activityStore,
+    );
+
+    await controller.openUrl(
+      'https://example.com/detail/1',
+      itemTitle: '第一条详情',
+      itemParams: const {'id': 1},
+    );
+    await controller.openUrl(
+      'https://example.com/detail/1',
+      itemTitle: '第一条详情',
+      itemParams: const {'id': 1},
+    );
+    expect(activityStore.history, hasLength(1));
+    expect(activityStore.history.single.ruleTitle, '记录测试');
+    expect(activityStore.history.single.title, '第一条详情');
+
+    await controller.openUrl(
+      'https://example.com/detail/2#noHistory#',
+      itemTitle: '不记录',
+    );
+    expect(activityStore.history, hasLength(1));
+
+    await controller.openUrl(
+      'hiker://empty@rule=js:setResult([])',
+      itemTitle: '内联规则详情',
+    );
+    final inlineRecord = activityStore.history.firstWhere(
+      (item) => item.title == '内联规则详情',
+    );
+    expect(inlineRecord.url, contains('@rule='));
+
+    expect(await controller.toggleCurrentCollection(), isTrue);
+    expect(activityStore.collections, hasLength(1));
+    expect(await controller.toggleCurrentCollection(), isFalse);
+    expect(activityStore.collections, isEmpty);
   });
 
   testWidgets('图片加载前始终显示海阔式占位背景', (tester) async {
@@ -211,6 +477,9 @@ void main() {
   });
 
   testWidgets('图标失败后保持尺寸并切换海阔彩色占位', (tester) async {
+    HikerImageRequestCache.resetDiskCacheForTesting();
+    HikerImageRequestCache.loaderOverride = (_, _) async => null;
+    addTearDown(HikerImageRequestCache.resetDiskCacheForTesting);
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
@@ -285,8 +554,8 @@ void main() {
         rasterCount++;
       }
     }
-    expect(svgAssets, hasLength(125));
-    expect(rasterCount, 53);
+    expect(svgAssets, hasLength(126));
+    expect(rasterCount, 52);
 
     await tester.pumpWidget(
       MaterialApp(
@@ -316,6 +585,95 @@ class _CaptureRuntime extends HikerRuntimeService {
     return const HikerExecutionResult(
       rawResult: {'data': []},
       items: [],
+    );
+  }
+}
+
+class _LazyMutationRuntime extends HikerRuntimeService {
+  _LazyMutationRuntime(super.store);
+
+  HikerExecutionContext? lazyContext;
+
+  @override
+  Future<HikerExecutionResult> execute(HikerExecutionContext context) async {
+    if (context.type == HikerExecutionType.eval) {
+      lazyContext = context;
+      final updated = [
+        for (final raw in context.currentItems)
+          <String, dynamic>{
+            ...raw,
+            'extra': <String, dynamic>{
+              ...?(raw['extra'] is Map
+                  ? (raw['extra'] as Map).map(
+                      (key, value) => MapEntry(key.toString(), value),
+                    )
+                  : null),
+            },
+          },
+      ];
+      for (final item in updated) {
+        final id = (item['extra'] as Map)['id'];
+        if (id == 'sort') item['title'] = '倒序';
+        if (id == 'lineA') item['title'] = '““线路A””';
+      }
+      updated.removeWhere(
+        (item) => ((item['extra'] as Map)['cls']?.toString() ?? '') == 'jz_选集',
+      );
+      final footer = updated.indexWhere(
+        (item) => (item['extra'] as Map)['id'] == 'footer',
+      );
+      updated.insert(
+        footer,
+        {
+          'title': '1',
+          'url': 'hiker://empty#ep1',
+          'col_type': 'text_4',
+          'extra': {'id': 'ep1', 'cls': 'jz_选集'},
+        },
+      );
+      return HikerExecutionResult(
+        items: HikerItem.parseMany(updated),
+        itemsMutated: true,
+        // 与 883/真实运行时一致：eval 的返回表达式是 hiker://empty，
+        // rawResult 只是被修改后的当前列表快照，并不代表要播放该快照。
+        rawResult: {'data': updated},
+        resultSet: false,
+      );
+    }
+    return const HikerExecutionResult(
+      items: [
+        HikerItem(
+          raw: {
+            'title': '正序',
+            'url': '#noLoading#@lazyRule=.js:switchLine()',
+            'col_type': 'flex_button',
+            'extra': {'id': 'sort'},
+          },
+        ),
+        HikerItem(
+          raw: {
+            'title': '线路A',
+            'url': '#noLoading#@lazyRule=.js:switchLine()',
+            'col_type': 'flex_button',
+            'extra': {'id': 'lineA'},
+          },
+        ),
+        HikerItem(
+          raw: {
+            'title': '旧剧集',
+            'url': 'https://cdn.example/old@lazyRule=.js:play(0)',
+            'col_type': 'text_4',
+            'extra': {'id': 'old', 'cls': 'jz_选集'},
+          },
+        ),
+        HikerItem(
+          raw: {
+            'title': '',
+            'col_type': 'big_blank_block',
+            'extra': {'id': 'footer'},
+          },
+        ),
+      ],
     );
   }
 }

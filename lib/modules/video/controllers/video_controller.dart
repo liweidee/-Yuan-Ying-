@@ -1147,9 +1147,15 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     _directEpisodeResolver = directResolver is DirectVideoEpisodeResolver
         ? directResolver
         : null;
+    final rawFavoriteToggler = args['directFavoriteToggler'];
+    final favoriteToggler = rawFavoriteToggler is Future<bool> Function()
+        ? rawFavoriteToggler
+        : null;
     introController.setPlaybackCapabilities(
       supportsFavorite: args['directSupportsFavorite'] != false,
       supportsHistory: args['directSupportsHistory'] != false,
+      favoriteToggler: favoriteToggler,
+      externalFavoriteInitial: args['directFavoriteInitial'] == true,
     );
 
     // 只处理直链/解析模式

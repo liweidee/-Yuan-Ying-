@@ -6,17 +6,19 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_js/javascriptcore/jscore_runtime.dart';
+import 'package:flutter_js/flutter_js.dart';
 import 'package:qjs_ultra/qjs_ultra.dart';
 import 'package:yuanying/core/constants/hiker_storage_keys.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_context.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_result.dart';
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
+import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_host_bridge.dart';
 import 'package:yuanying/modules/hiker/services/hiker_proxy_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_script_builder.dart';
 import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
+import 'package:yuanying/modules/hiker/services/hiker_webview_runner.dart';
 import 'package:yuanying/t4/services/qjs_hiker_runtime_js.dart';
 import 'package:yuanying/utils/qjs_platform_helper.dart';
 
@@ -31,11 +33,28 @@ bool hikerUsesFlutterJsBackend({
   return isIOS || isMacOS;
 }
 
+typedef HikerProgressiveResultHandler =
+    FutureOr<Object?> Function(Object? value, HikerExecutionContext context);
+typedef HikerPageLoadingHandler =
+    FutureOr<Object?> Function(
+      String method,
+      List<dynamic> args,
+      HikerExecutionContext context,
+    );
+
 class HikerRuntimeService {
   HikerRuntimeService(
     this.store, {
     this.libraryPathOverride,
     this.selectFileOverride,
+    this.activityStore,
+    this.runtimeEngineOverride,
+    this.uiActionHandler,
+    this.progressiveResultHandler,
+    this.resultSnapshotHandler,
+    this.pageLoadingHandler,
+    this.loadingOwner,
+    this.isUiVisible,
   }) {
     final grants = store.settingsBox.get(
       HikerStorageKeys.externalFileGrantsKey,
@@ -55,12 +74,21 @@ class HikerRuntimeService {
   final String? libraryPathOverride;
   final Future<String?> Function(String fileType, int pattern)?
   selectFileOverride;
+  final HikerContentActivityStore? activityStore;
+  final String? runtimeEngineOverride;
+  final HikerHostUiAction? uiActionHandler;
+  HikerProgressiveResultHandler? progressiveResultHandler;
+  HikerProgressiveResultHandler? resultSnapshotHandler;
+  HikerPageLoadingHandler? pageLoadingHandler;
+  final String? loadingOwner;
+  final bool Function()? isUiVisible;
 
   final Set<String> _approvedExternalPaths = <String>{};
   String? _hikerUrlSource;
   String? _pluginSource;
   String? _javaShimSource;
   String? _cryptoJsSource;
+  String? _hikerPopSource;
   final Map<String, Map<String, List<_HikerListener>>> _listeners = {};
   final Map<String, _HikerTask> _tasks = {};
 
@@ -101,12 +129,15 @@ class HikerRuntimeService {
   Future<HikerExecutionResult> execute(
     HikerExecutionContext context,
   ) async {
-    final useFlutterJs = hikerUsesFlutterJsBackend(
-      isWindows: Platform.isWindows,
-      isAndroid: Platform.isAndroid,
-      isIOS: Platform.isIOS,
-      isMacOS: Platform.isMacOS,
-    );
+    final nullableOverride = runtimeEngineOverride?.trim().toLowerCase();
+    final useFlutterJs = nullableOverride != null && nullableOverride.isNotEmpty
+        ? nullableOverride == 'flutter_js'
+        : hikerUsesFlutterJsBackend(
+            isWindows: Platform.isWindows,
+            isAndroid: Platform.isAndroid,
+            isIOS: Platform.isIOS,
+            isMacOS: Platform.isMacOS,
+          );
     if (!Platform.isWindows &&
         !Platform.isAndroid &&
         !Platform.isIOS &&
@@ -152,23 +183,70 @@ class HikerRuntimeService {
           : (id) => _unregisterTask(callbackKey, id),
       onStartProxyServer: (source) => _startProxyServer(context, source),
       onSelectFile: selectFileOverride,
+      onUiAction: (method, args) async {
+        if (method == 'hikerPagePreResult') {
+          final handler = progressiveResultHandler;
+          if (handler == null) return null;
+          return handler(args.isEmpty ? null : args.first, context);
+        }
+        if (method == 'hikerPageResultSnapshot') {
+          final handler = resultSnapshotHandler;
+          if (handler == null) return null;
+          return handler(args.isEmpty ? null : args.first, context);
+        }
+        if (method == 'showLoading' || method == 'hideLoading') {
+          final handler = pageLoadingHandler;
+          return handler == null ? null : handler(method, args, context);
+        }
+        final handler = uiActionHandler;
+        return handler == null ? null : handler(method, args);
+      },
+      loadingOwner: loadingOwner,
+      isUiVisible: isUiVisible,
+      activityStore: activityStore,
       approvedExternalPaths: _approvedExternalPaths,
       hikerUrlSource: sources.$1,
       lazyPluginSource: sources.$2,
       cryptoJsSource: sources.$4,
+      hikerPopSource: sources.$5,
     );
     final hostPort = bridge.port;
     final hostToken = bridge.token;
     try {
-      if (program.usesResponseBody) {
+      // 海阔在执行搜索解析脚本前总会请求 search_url，再运行脚本；不能仅
+      // 根据脚本正文是否直接出现 getResCode 来决定是否预取，因为公共模块
+      // 或动态 eval 也可能读取 getResCode()。
+      if (program.usesResponseBody ||
+          context.type == HikerExecutionType.search) {
         final prefetchUrl = _prefetchUrl(program.resolvedUrl);
         if (prefetchUrl != null) {
-          await bridge.prefetch(
+          final ruleHeaders = HikerUrlCodec.parseRequest(
+            context.rule.url,
+          ).headers;
+          final prefetched = await bridge.prefetch(
             prefetchUrl,
-            userAgent: HikerUrlCodec.hasHeader(prefetchUrl, 'User-Agent')
-                ? null
-                : HikerScriptBuilder.mobileUa,
+            defaultHeaders: ruleHeaders,
+            userAgent: _prefetchUserAgent(context.rule.ua),
           );
+          if (prefetched.needsHtmlFallback) {
+            try {
+              final html = await HikerWebViewRunner.fetchCode(
+                prefetchUrl,
+                headers: prefetched.headers,
+                userAgent: _headerValue(
+                  prefetched.headers,
+                  'user-agent',
+                ),
+                timeout: const Duration(seconds: 20),
+              );
+              if (html.trim().isNotEmpty) {
+                bridge.replacePrefetchedResponse(html);
+              }
+            } catch (_) {
+              // Some embedded/test hosts have no WebView platform. The
+              // original HTTP response remains available in that case.
+            }
+          }
         }
       }
       final result = await _runHikerIsolate({
@@ -176,8 +254,11 @@ class HikerRuntimeService {
         'engine': useFlutterJs ? 'flutter_js' : 'qjs_ultra',
         'hostPort': hostPort,
         'hostToken': hostToken,
-        'program': program.script,
-        'userLine': program.userLine,
+        'allFunctionsPrelude': program.allFunctionsPrelude,
+        'beforeRulePrelude': program.beforeRulePrelude,
+        'rulePrelude': program.rulePrelude,
+        'latePrelude': program.latePrelude,
+        'userScript': program.body,
         'hikerUrl': sources.$1,
         'plugin': sources.$2,
         'javaShim': sources.$3,
@@ -217,7 +298,9 @@ class HikerRuntimeService {
               ].join('\n'),
         warnings: allWarnings,
         resultSet: output['resultSet'] == true,
+        itemsMutated: output['itemsMutated'] == true,
         refreshRequested: output['refreshRequested'] == true,
+        refreshFromSelector: output['refreshFromSelector'] == true,
       );
     } catch (error) {
       return HikerExecutionResult(
@@ -305,7 +388,7 @@ class HikerRuntimeService {
     );
   }
 
-  Future<(String, String, String, String)> _loadSources() async {
+  Future<(String, String, String, String, String)> _loadSources() async {
     _hikerUrlSource ??= await rootBundle.loadString(
       'assets/hiker/Hikerurl.compat.js',
     );
@@ -323,11 +406,15 @@ class HikerRuntimeService {
     _cryptoJsSource ??= await rootBundle.loadString(
       'assets/hiker/cryptojs.compat.js',
     );
+    _hikerPopSource ??= await rootBundle.loadString(
+      'assets/hiker/hiker_pop.compat.js',
+    );
     return (
       _hikerUrlSource!,
       _pluginSource!,
       _javaShimSource!,
       _cryptoJsSource!,
+      _hikerPopSource!,
     );
   }
 }
@@ -407,7 +494,7 @@ Future<String> _runScriptWorker(Map<String, dynamic> payload) async {
           ),
           libPath: payload['libraryPath'] as String,
         );
-  final flutterEngine = useFlutterJs ? JavascriptCoreRuntime() : null;
+  final flutterEngine = useFlutterJs ? getJavascriptRuntime(xhr: false) : null;
   final hostPort = payload['hostPort'] as int;
   final hostToken = payload['hostToken'] as String;
   final warnings = <String>[];
@@ -432,7 +519,6 @@ Future<String> _runScriptWorker(Map<String, dynamic> payload) async {
       if (response.containsKey('error')) {
         final message = response['error'].toString();
         warnings.add('$method: $message');
-        debugPrint('[Hiker][host:$method] $message');
         throw StateError(message);
       }
       return response['result'];
@@ -467,34 +553,53 @@ Future<String> _runScriptWorker(Map<String, dynamic> payload) async {
       }
     }
 
-    final programLines = (payload['program'] as String).split('\n');
-    final userLine = payload['userLine'] as int;
-    final prelude = programLines.take(userLine - 1).join('\n');
-    final userScript = programLines.skip(userLine - 1).join('\n');
+    final allFunctionsPrelude = payload['allFunctionsPrelude'] as String? ?? '';
+    final beforeRulePrelude = payload['beforeRulePrelude'] as String? ?? '';
+    final rulePrelude = payload['rulePrelude'] as String? ?? '';
+    final latePrelude = payload['latePrelude'] as String? ?? '';
+    final userScript = payload['userScript'] as String? ?? '';
     final hikerUrl = payload['hikerUrl'] as String;
     final plugin = payload['plugin'] as String;
     final javaShim = payload['javaShim'] as String;
-    final injectedLineCount =
+    // Hiker 883 counts the main generated script lines before the rule body.
+    // Our compatibility prelude is embedded in the same engine script, so
+    // count every line which precedes the user body in the final script.
+    final preBodyLineCount =
+        _lineCount(allFunctionsPrelude) +
+        _lineCount(beforeRulePrelude) +
+        _lineCount(rulePrelude) +
         _lineCount(hikerUrl) +
         _lineCount(plugin) +
-        _lineCount(javaShim) +
-        _lineCount(qjsHikerHtmlParserJs);
-    final adjustedPrelude = prelude.replaceFirst(
-      RegExp(r'const MY_PRE_LINE = \d+;'),
-      'const MY_PRE_LINE = ${userLine - 1 + injectedLineCount};',
-    );
+        _lineCount(latePrelude);
     final script =
         '''
 var __hikerOutput = {
   result: null,
   resultSet: false,
+  itemsMutated: false,
   preData: null,
   pageTitle: '',
   pagePic: '',
   actionUrl: '',
   refreshRequested: false,
+  refreshFromSelector: false,
   error: null,
   reverseItems: false
+};
+// 只有用户确认 hikerPop / showSelectOptions 后执行的回调才会进入这里。
+// 回调里调用 refreshPage 才表示“切换爬虫源”这类需要规则临时 loading 的刷新。
+globalThis.__hikerSelectorCallbackDepth = 0;
+globalThis.__hikerRunSelectorCallback = function(callback) {
+  globalThis.__hikerSelectorCallbackDepth =
+    (globalThis.__hikerSelectorCallbackDepth || 0) + 1;
+  try {
+    return callback();
+  } finally {
+    globalThis.__hikerSelectorCallbackDepth = Math.max(
+      0,
+      (globalThis.__hikerSelectorCallbackDepth || 1) - 1
+    );
+  }
 };
 function __hikerCallHost(name, args) {
   return __hikerHostBridge(name, args || []);
@@ -508,12 +613,26 @@ function setResult(value) {
   __hikerOutput.result = next;
   __hikerOutput.resultSet = true;
   __hikerOutput.preData = null;
+  // 海阔在 JS 线程调用 setResult 时立即把这一帧交给列表；脚本随后仍可
+  // 继续同步请求，并用 deleteItem/addItemAfter 更新同一结果。源影是单次
+  // isolate 执行，必须在这里主动送出快照，否则 Loading.gif 等中间帧只在
+  // isolate 内存在，最终返回时已经被替换掉。
+  try {
+    __hikerCallHost('hikerPageResultSnapshot', [next]);
+  } catch (_) {
+    // 快照仅负责即时反馈，通道异常不能中断规则本身。
+  }
 }
 function setHomeResult(value) { setResult(value); }
 function setSearchResult(value) { setResult(value); }
 function setPreResult(value) {
   if (MY_TYPE === 'lastChapter' || MY_TYPE === 'search') return;
   __hikerOutput.preData = Array.isArray(value) ? {data: value} : value;
+  try {
+    __hikerCallHost('hikerPagePreResult', [__hikerOutput.preData]);
+  } catch (_) {
+    // 渐进结果只是加载反馈；反馈通道异常不能中断规则本身。
+  }
 }
 function setStrResult(value) {
   if (__hikerOutput.resultSet) return;
@@ -534,20 +653,48 @@ globalThis.setError = setError;
 globalThis.error = setError;
 function __hikerResultData(create) {
   var result = __hikerOutput.result;
-  if (!result || !Array.isArray(result.data)) {
-    if (!create) return null;
-    result = {data: []};
-    __hikerOutput.result = result;
-    __hikerOutput.resultSet = true;
+  if (result && Array.isArray(result.data)) {
+    return result.data;
   }
+  var preliminary = __hikerOutput.preData;
+  if (preliminary && Array.isArray(preliminary.data)) {
+    return preliminary.data;
+  }
+  if (!create) return null;
+  result = {data: []};
+  __hikerOutput.result = result;
+  __hikerOutput.resultSet = true;
   return result.data;
 }
 function __hikerItems(value) {
   if (Array.isArray(value)) return value;
   return value == null ? [] : [value];
 }
+function __hikerMarkItemsChanged() {
+  __hikerOutput.itemsMutated = true;
+}
+function __hikerNotifyResultChanged() {
+  __hikerMarkItemsChanged();
+  if (!__hikerOutput.resultSet) return;
+  var result = __hikerOutput.result;
+  if (!result || !Array.isArray(result.data)) return;
+  // 海阔 updateItem/addItemAfter/deleteItem 在脚本执行中通过 EventBus 立即
+  // 更新列表；源影需要把变更后的同一 result 快照送回宿主，不能只在最终
+  // isolate 返回时一次性生效。
+  try {
+    __hikerCallHost('hikerPageResultSnapshot', [result]);
+  } catch (_) {
+    // 中间 UI 快照失败不能中断规则本身。
+  }
+}
 function __hikerItemId(item) {
   return String(item && item.extra && item.extra.id || '');
+}
+function __hikerHasItemCls(item, cls) {
+  var value = String(item && item.extra && item.extra.cls || '');
+  var expected = String(cls || '');
+  return value !== '' && expected !== '' &&
+    (' ' + value + ' ').indexOf(' ' + expected + ' ') >= 0;
 }
 globalThis._findItem = function(url) {
   var data = __hikerResultData(false) || [];
@@ -559,7 +706,7 @@ globalThis._findItem = function(url) {
 globalThis._findItemsByCls = function(cls) {
   var data = __hikerResultData(false) || [];
   return data.filter(function(item) {
-    return String(item && (item.col_type || item.type) || '') === String(cls || '');
+    return __hikerHasItemCls(item, cls);
   });
 };
 // 883 JSEngine.updateItem/addItemAfter/addItemBefore are void. Returning the
@@ -572,6 +719,7 @@ globalThis.addItemAfter = function(url, value) {
   if (index < 0) return void 0;
   var at = index + 1;
   data.splice.apply(data, [at, 0].concat(__hikerItems(value)));
+  __hikerNotifyResultChanged();
   return void 0;
 };
 globalThis.addItemBefore = function(url, value) {
@@ -581,6 +729,7 @@ globalThis.addItemBefore = function(url, value) {
   });
   if (index < 0) return void 0;
   data.splice.apply(data, [index, 0].concat(__hikerItems(value)));
+  __hikerNotifyResultChanged();
   return void 0;
 };
 globalThis.updateItem = function(url, value) {
@@ -594,6 +743,7 @@ globalThis.updateItem = function(url, value) {
   for (var i = 0; i < data.length; i++) {
     if (__hikerItemId(data[i]) === itemId) {
       data[i] = Object.assign({}, data[i], patch || {});
+      __hikerNotifyResultChanged();
       return void 0;
     }
   }
@@ -602,16 +752,29 @@ globalThis.updateItem = function(url, value) {
 globalThis.deleteItem = function(url) {
   var data = __hikerResultData(false);
   if (!data) return;
+  var ids = Array.isArray(url) ? url.map(function(value) {
+    return String(value == null ? '' : value);
+  }) : [String(url == null ? '' : url)];
+  var changed = false;
   for (var i = data.length - 1; i >= 0; i--) {
-    if (__hikerItemId(data[i]) === String(url || '')) data.splice(i, 1);
+    if (ids.indexOf(__hikerItemId(data[i])) >= 0) {
+      data.splice(i, 1);
+      changed = true;
+    }
   }
+  if (changed) __hikerNotifyResultChanged();
 };
 globalThis.deleteItemByCls = function(cls) {
   var data = __hikerResultData(false);
   if (!data) return;
+  var changed = false;
   for (var i = data.length - 1; i >= 0; i--) {
-    if (String(data[i] && (data[i].col_type || data[i].type) || '') === String(cls || '')) data.splice(i, 1);
+    if (__hikerHasItemCls(data[i], cls)) {
+      data.splice(i, 1);
+      changed = true;
+    }
   }
+  if (changed) __hikerNotifyResultChanged();
 };
 globalThis.findItem = globalThis._findItem;
 globalThis.findItemsByCls = globalThis._findItemsByCls;
@@ -635,49 +798,26 @@ globalThis.fy_bridge_app = {
   call: __hikerBridgeFunction('call')
 };
 globalThis.fba = globalThis.fy_bridge_app;
+function __hikerLogValue(value) {
+  if (value === void 0) return 'undefined';
+  if (value === null) return 'null';
+  if (value instanceof Error) return String(value.stack || value);
+  if (typeof value === 'object') {
+    try {
+      var encoded = JSON.stringify(value);
+      if (typeof encoded === 'string') return encoded;
+    } catch (_) {}
+  }
+  return String(value);
+}
 globalThis.log = function() {
   var text = Array.prototype.map.call(arguments, function(value) {
-    return String(value);
+    return __hikerLogValue(value);
   }).join(' ');
   __hikerCallHost('log', [text]);
 };
 globalThis.print = globalThis.log;
 globalThis.xlog = globalThis.xlog || globalThis.log;
-// Some published Hiker rules call a companion loader before using remote
-// modules. Resolve the documented SrcJu companion script on demand so its
-// top-level helpers are installed into the same evaluation scope.
-globalThis.downloadPlugins = globalThis.downloadPlugins || function(force) {
-  var loaded = globalThis.__hikerCompanionBootstrap || {};
-  var configValues = [];
-  try {
-    if (globalThis.config && typeof globalThis.config === 'object') {
-      Object.keys(globalThis.config).forEach(function(key) {
-        var value = String(globalThis.config[key] || '');
-        if (/^https?:\\/\\//i.test(value)) configValues.push(value);
-      });
-    }
-  } catch (_) {}
-  configValues.forEach(function(value) {
-    var match = value.match(/^(.*\\/)SrcJu\\.js(?:[?#].*)?/i);
-    if (!match) return;
-    var companion = match[1] + 'SrcJuMethod.js';
-    if (loaded[companion] || typeof globalThis.require !== 'function') return;
-    loaded[companion] = true;
-    try {
-      globalThis.require(companion);
-    } catch (error) {
-      loaded[companion] = false;
-      __hikerCallHost('log', [
-        'companion module failed: ' + companion + ' > ' + String(error)
-      ]);
-    }
-  });
-  globalThis.__hikerCompanionBootstrap = loaded;
-  if (force === true) {
-    __hikerCallHost('log', ['dependency companion refresh checked']);
-  }
-  return true;
-};
 function __hikerPageSource(url) {
   var target = String(url || '');
   if (target.indexOf('hiker://page/') !== 0) return null;
@@ -749,8 +889,16 @@ globalThis.postRequest = function(url, options) {
 globalThis.fetchCookie = function(url, options) {
   return __hikerCallHost('fetchCookie', [String(url), options || {}]);
 };
-globalThis.fetchPC = globalThis.fetch;
-globalThis.postPC = globalThis.post;
+globalThis.fetchPC = function(url, options) {
+  var target = String(url);
+  var pageSource = __hikerPageSource(target);
+  return pageSource === null
+    ? __hikerCallHost('fetchPC', [target, options || {}])
+    : pageSource;
+};
+globalThis.postPC = function(url, options) {
+  return __hikerCallHost('postPC', [String(url), options || {}]);
+};
 globalThis.getItem = function(key, fallback) {
   return __hikerCallHost('getItem', [String(key), fallback]);
 };
@@ -1136,7 +1284,7 @@ globalThis.parsePaste = function(url) { return __hikerCallHost('parsePaste', [St
 globalThis.sharePaste = function(content, provider) {
   return __hikerCallHost('sharePaste', [String(content), String(provider || '')]);
 };
-globalThis.getLastRules = function(count) { return __hikerCallHost('getLastRules', [count || 20]); };
+globalThis.getLastRules = function(count) { return __hikerCallHost('getLastRules', [count || 12]); };
 globalThis.getRuleCount = function() { return __hikerCallHost('getRuleCount', []); };
 globalThis.getColTypes = function() {
   return ${jsonEncode(hikerColumnTypes.where((type) => type != 'header' && type != 'footer').toList(growable: false))};
@@ -1169,7 +1317,17 @@ globalThis.getJsLazyPlugin = function() {
 globalThis.getCryptoJS = function() {
   return __hikerCallHost('getCryptoJS', []);
 };
-globalThis.getCurrentActivity = function() { return {}; };
+globalThis.getCurrentActivity = function() {
+  return {
+    getResources: function() {
+      return {
+        getConfiguration: function() {
+          return { uiMode: 0x10 };
+        }
+      };
+    }
+  };
+};
 globalThis.__hikerImportDefault = function(module) {
   if (module && typeof module === 'object' && module.default !== undefined) {
     return module.default;
@@ -1189,6 +1347,9 @@ globalThis.showLoading = function(message) { return __hikerCallHost('showLoading
 globalThis.hideLoading = function() { return __hikerCallHost('hideLoading', []); };
 globalThis.refreshPage = function() {
   __hikerOutput.refreshRequested = true;
+  if ((globalThis.__hikerSelectorCallbackDepth || 0) > 0) {
+    __hikerOutput.refreshFromSelector = true;
+  }
   __hikerOutput.actionUrl = 'hiker-refresh://';
 };
 globalThis.setPageReverse = function(reverse) {
@@ -1234,7 +1395,81 @@ globalThis.confirm = function(value, content) {
   }
   return accepted;
 };
-globalThis.showSelectOptions = function(event) { return __hikerCallHost('showSelectOptions', [event || {}]); };
+globalThis.showSelectOptions = function(event) {
+  event = event || {};
+  var options = Array.isArray(event.options) ? event.options : [];
+  var normalizedOptions = options.map(function(option) {
+    if (option && typeof option === 'object') {
+      return {
+        title: String(option.title || option.name || ''),
+        icon: String(option.icon || option.img || option.pic_url || '')
+      };
+    }
+    return {title: String(option == null ? '' : option), icon: ''};
+  });
+  var selectedIndexHint = Number(event.selectedIndex);
+  if (!isFinite(selectedIndexHint)) selectedIndexHint = -1;
+  var payload = {
+    title: String(event.title || '请选择'),
+    labels: normalizedOptions.map(function(option) { return option.title; }),
+    options: normalizedOptions,
+    selectedIndex: selectedIndexHint,
+    columns: Number(event.col) > 0 ? Number(event.col) : 3,
+    presentation: event.bottom === true ? 'bottom' : 'dialog'
+  };
+  // 海阔 883 由宿主 UI 选择后按 MY_INDEX 执行回调。源影沿用同一个
+  // hikerPopUiSelect 通道，从而和爬虫源等选择弹窗共享同一套三列自适应组件。
+  var rawChoice = __hikerCallHost(
+    'hikerPopUiSelect',
+    [JSON.stringify(payload)]
+  );
+  var choice = rawChoice;
+  if (typeof choice === 'string') {
+    if (!choice) {
+      choice = __hikerCallHost('showSelectOptions', [event]);
+    } else {
+      try { choice = JSON.parse(choice); } catch (_) { choice = null; }
+    }
+  }
+  if (choice == null) return choice;
+  if (choice && typeof choice === 'object' && !Array.isArray(choice)) {
+    if (choice.cancelled === true) return null;
+    choice = choice.index;
+  }
+  var selectedIndex = typeof choice === 'number'
+    ? choice
+    : options.indexOf(choice);
+  if (selectedIndex < 0 || selectedIndex >= options.length) return choice;
+  var selectedValue = options[selectedIndex];
+  var selected = selectedValue && typeof selectedValue === 'object'
+    ? String(selectedValue.title || selectedValue.name || '')
+    : String(selectedValue == null ? '' : selectedValue);
+  globalThis.input = selected;
+  globalThis.MY_INDEX = selectedIndex;
+  var callback = typeof event.js === 'function'
+    ? event.js
+    : typeof event.js === 'string' && event.js.trim()
+    ? event.js
+    : '';
+  if (!callback) return selected;
+  var result;
+  try {
+    result = globalThis.__hikerRunSelectorCallback(function() {
+      return typeof callback === 'function'
+        ? callback(selected, selectedIndex)
+        : (0, eval)(callback);
+    });
+  } catch (error) {
+    throw error;
+  }
+  if (typeof result === 'string') {
+    var target = result.trim();
+    if (target && target !== 'hiker://empty' && target !== 'undefined') {
+      __hikerOutput.actionUrl = target;
+    }
+  }
+  return selected;
+};
 globalThis.addListener = function() { return __hikerCallHost('addListener', Array.prototype.slice.call(arguments)); };
 globalThis.registerTask = function() { return __hikerCallHost('registerTask', Array.prototype.slice.call(arguments)); };
 globalThis.unRegisterTask = function() { return __hikerCallHost('unRegisterTask', Array.prototype.slice.call(arguments)); };
@@ -1319,121 +1554,7 @@ globalThis.com = {
   }
 };
 try {
-$adjustedPrelude
 $javaShim
-$hikerUrl
-if (typeof globalThis.requirejs === 'undefined' && globalThis.\$ && typeof globalThis.\$.require === 'function') {
-  globalThis.requirejs = globalThis.\$.require;
-}
-globalThis.__hikerTopLevelRequireCache = globalThis.__hikerTopLevelRequireCache || {};
-globalThis.require = function(modulePath, importParam, headers, time) {
-  var requestPath = String(modulePath == null ? '' : modulePath);
-  if (!requestPath) throw new Error('require地址不能为空');
-  var resolved = globalThis.\$ && globalThis.\$.require &&
-    typeof globalThis.\$.require.resolve === 'function'
-    ? globalThis.\$.require.resolve(requestPath)
-    : requestPath;
-  var cacheKey = 'top:' + String(resolved);
-  if (Object.prototype.hasOwnProperty.call(
-    globalThis.__hikerTopLevelRequireCache,
-    cacheKey
-  )) {
-    return globalThis.__hikerTopLevelRequireCache[cacheKey];
-  }
-  var source = '';
-  if (String(resolved).indexOf('hiker://page/') === 0) {
-    var pageSource = request(String(resolved));
-    if (!pageSource) throw new Error('Module "' + requestPath + '" cannot be found.');
-    source = JSON.parse(pageSource).rule || '';
-  } else if (/^https?:\\/\\//i.test(requestPath) &&
-      String(resolved) !== requestPath) {
-    if (fileExist(String(resolved))) {
-      source = request(String(resolved));
-    }
-    if (!String(source || '').trim()) {
-      source = request(requestPath, headers || {});
-      if (String(source || '').trim()) {
-        writeFile(String(resolved), String(source));
-      }
-    }
-  } else {
-    source = request(String(resolved), headers || {});
-  }
-  source = String(source == null ? '' : source);
-  if (source.toLowerCase().indexOf('js:') === 0) source = source.substring(3);
-  if (!source.trim()) throw new Error('Module "' + requestPath + '" is empty.');
-  var previousModule = globalThis.module;
-  var previousExports = globalThis.exports;
-  var previousHikerExports = globalThis.\$ ? globalThis.\$.exports : void 0;
-  var moduleObject = {exports: {}};
-  globalThis.module = moduleObject;
-  globalThis.exports = moduleObject.exports;
-  if (globalThis.\$) globalThis.\$.exports = moduleObject.exports;
-  var result;
-  var moduleHikerExports = moduleObject.exports;
-  try {
-    try {
-      result = (0, eval)(__hikerExposeModuleSource(source));
-    } catch (__hikerRequireError) {
-      var __hikerRequireMessage = String(__hikerRequireError).toLowerCase();
-      if (__hikerRequireMessage.indexOf('invalid redefinition') < 0 &&
-          __hikerRequireMessage.indexOf('redeclaration') < 0 &&
-          __hikerRequireMessage.indexOf('lexical declarations can\\'t appear') < 0) {
-        throw __hikerRequireError;
-      }
-      try {
-        result = (0, eval)(__hikerExposeModuleSource(
-          __hikerCallHost('prepareLegacyDeclaration', [source])
-        ));
-      } catch (__hikerRetryError) {
-        throw new Error(
-          'Module "' + requestPath + '" legacy transform failed: ' +
-          String(__hikerRetryError)
-        );
-      }
-    }
-    if (globalThis.\$) moduleHikerExports = globalThis.\$.exports;
-  } finally {
-    if (previousModule === void 0) {
-      delete globalThis.module;
-    } else {
-      globalThis.module = previousModule;
-    }
-    if (previousExports === void 0) {
-      delete globalThis.exports;
-    } else {
-      globalThis.exports = previousExports;
-    }
-    if (globalThis.\$) {
-      if (previousHikerExports === void 0) {
-        delete globalThis.\$.exports;
-      } else {
-        globalThis.\$.exports = previousHikerExports;
-      }
-    }
-  }
-  if (moduleHikerExports !== moduleObject.exports &&
-      moduleHikerExports !== previousHikerExports) {
-    moduleObject.exports = moduleHikerExports;
-    result = moduleHikerExports;
-  }
-  if (result === void 0 &&
-      moduleObject.exports &&
-      Object.keys(moduleObject.exports).length > 0) {
-    result = moduleObject.exports;
-  }
-  globalThis.__hikerTopLevelRequireCache[cacheKey] = result;
-  return result;
-};
-globalThis.__hikerRealRequireReady = true;
-globalThis.__hikerDynamicImport = function(modulePath) {
-  try {
-    return Promise.resolve(globalThis.require(modulePath));
-  } catch (error) {
-    return Promise.reject(error);
-  }
-};
-$plugin
 globalThis.addListener = function(event, listener) {
   var source = typeof listener === 'function'
     ? String(listener)
@@ -1462,17 +1583,69 @@ globalThis.fetchCache = function(url, hours, options) {
   return __hikerCallHost('fetchCache', [String(url || ''), hours == null ? 24 : hours, options || {}]);
 };
 globalThis.fc = globalThis.fetchCache;
-if (typeof globalThis.__hikerGoPreRule === 'function') {
-  globalThis.__hikerGoPreRule();
+
+function __hikerPrepareGlobalRequireSource(source) {
+  var text = String(source == null ? '' : source);
+  if (text.toLowerCase().indexOf('js:') === 0) text = text.substring(3);
+  if (!text.trim()) return text;
+  return String(__hikerCallHost('prepareEvalSource', [text]));
 }
+
+function __hikerLoadRequireSource(modulePath, options, cacheHours) {
+  var path = String(modulePath == null ? '' : modulePath);
+  if (!path) throw new Error('require地址不能为空');
+  if (path.indexOf('hiker://page/') === 0) {
+    var pageSource = request(path);
+    if (!pageSource) {
+      throw new Error('Module "' + path + '" cannot be found.');
+    }
+    return String(JSON.parse(pageSource).rule || '');
+  }
+  if (cacheHours !== void 0) {
+    return String(fetchCache(path, cacheHours, options || {}) || '');
+  }
+  if (/^https?:\\/\\//i.test(path)) {
+    var cached = 'hiker://files/libs/' + md5(path) + '.js';
+    var source = '';
+    try {
+      if (fileExist(cached)) source = String(request(cached) || '');
+    } catch (_) {}
+    if (!source.trim()) {
+      source = String(request(path, options || {}) || '');
+      if (source.trim()) writeFile(cached, source);
+    }
+    return source;
+  }
+  return String(request(path, options || {}) || '');
+}
+
+// 883 JSEngine's annotated `require` evaluates the fetched script in the
+// current global scope. It is not CommonJS; plugin.js later wraps this
+// function so schemeless ids go through requirejs while URLs remain global.
+globalThis.require = function(modulePath, options, version) {
+  var path = String(modulePath == null ? '' : modulePath);
+  var source = __hikerLoadRequireSource(path, options, void 0);
+  source = __hikerPrepareGlobalRequireSource(source);
+  if (!source.trim()) throw new Error('Module "' + path + '" is empty.');
+  return (0, eval)(source);
+};
+
+globalThis.__hikerDynamicImport = function(modulePath) {
+  try {
+    return Promise.resolve(globalThis.require(modulePath));
+  } catch (error) {
+    return Promise.reject(error);
+  }
+};
+
 globalThis.requireCache = function(url, hours, options, version) {
-  var source = fetchCache(url, hours, options);
-  var module = {exports: {}};
-  var loader = new Function(
-    'module', 'exports', 'require',
-    source + '\\n;return module.exports;'
+  var source = __hikerLoadRequireSource(
+    String(url == null ? '' : url),
+    options || {},
+    hours == null ? 24 : hours
   );
-  return loader(module, module.exports, globalThis.require);
+  source = __hikerPrepareGlobalRequireSource(source);
+  return (0, eval)(source);
 };
 globalThis.rc = globalThis.requireCache;
 globalThis.cacheM3u8 = function(url, options, fileName) {
@@ -2094,25 +2267,26 @@ function __hikerLegacyDeclarationSource(source) {
   value = rewriteParameterShadowing(value);
   return rewriteLexicalVarConflicts(value);
 }
-function __hikerExposeModuleSource(source) {
-  var names = {};
-  var patterns = [
-    /(?:^|[;}\\n])\\s*(?:var|let|const)\\s+([^\\s=,;]+)/g,
-    /(?:^|[;}\\n])\\s*(?:async\\s+)?function\\s+([^\\s(]+)/g,
-    /(?:^|[;}\\n])\\s*class\\s+([^\\s{]+)/g
-  ];
-  for (var i = 0; i < patterns.length; i++) {
-    var match;
-    while ((match = patterns[i].exec(source)) !== null) {
-      names[match[1]] = true;
-    }
+// ---------------------------------------------------------------------------
+// 883 execution phase. `allFunctions` (our host APIs + java shim above) has
+// already been evaluated. Hikerurl and plugin.js are evaluated only after
+// MY_RULE exists, and goPreRule() runs synchronously at Hikerurl's tail.
+// ---------------------------------------------------------------------------
+const MY_PRE_LINE = $preBodyLineCount;
+$allFunctionsPrelude
+function __hikerRequireJsForward(modulePath, importParam, headers, time) {
+  if (!globalThis.\$ || typeof globalThis.\$.require !== 'function') {
+    throw new Error('requirejs 尚未初始化');
   }
-  var exposure = Object.keys(names).map(function(name) {
-    return 'try { if (typeof ' + name + " !== 'undefined') globalThis['" +
-      name + "'] = " + name + '; } catch (__hikerExposeError) {}';
-  });
-  return source + '\\n;' + exposure.join('\\n') + '\\n;void 0;';
+  return globalThis.\$.require(modulePath, importParam, headers, time);
 }
+globalThis.requirejs = __hikerRequireJsForward;
+$beforeRulePrelude
+$rulePrelude
+$hikerUrl
+Object.assign(globalThis.requirejs, globalThis.\$.require);
+$plugin
+$latePrelude
 var __hikerUserReturn;
 var __hikerUserSource = ${jsonEncode(userScript)};
 try {
@@ -2155,6 +2329,15 @@ if (MY_TYPE === 'eval' && !__hikerOutput.resultSet && __hikerUserReturn !== void
   } else {
     __hikerOutput.result = __hikerUserReturn;
     __hikerOutput.resultSet = true;
+  }
+}
+if (Array.isArray(globalThis.__hikerDeferredCallbacks)) {
+  while (globalThis.__hikerDeferredCallbacks.length > 0) {
+    var __hikerDeferredCallback =
+        globalThis.__hikerDeferredCallbacks.shift();
+    if (typeof __hikerDeferredCallback === 'function') {
+      __hikerDeferredCallback();
+    }
   }
 }
 if (!__hikerOutput.resultSet && __hikerOutput.preData) {
@@ -2590,6 +2773,32 @@ String? _prefetchUrl(String resolvedUrl) {
     return null;
   }
   return value;
+}
+
+String _prefetchUserAgent(String value) {
+  final normalized = value.trim();
+  switch (normalized.toLowerCase()) {
+    case '':
+    case 'auto':
+    case 'mobile':
+    case 'mob':
+      return HikerScriptBuilder.mobileUa;
+    case 'pc':
+      return HikerScriptBuilder.pcUa;
+    default:
+      return normalized;
+  }
+}
+
+String? _headerValue(Map<String, String> headers, String name) {
+  final target = name.toLowerCase();
+  for (final entry in headers.entries) {
+    if (entry.key.toLowerCase() == target) {
+      final value = entry.value.trim();
+      return value.isEmpty ? null : value;
+    }
+  }
+  return null;
 }
 
 String _listenerScript(String source, String input) {

@@ -22,6 +22,10 @@ abstract final class Style {
   static const BoxConstraints dialogFixedConstraints = BoxConstraints.tightFor(
     width: 420,
   );
+  static const BoxConstraints dialogMaxWidthConstraints = BoxConstraints(
+    minWidth: 280,
+    maxWidth: 460,
+  );
 
   static const ButtonStyle buttonStyle = ButtonStyle(
     visualDensity: VisualDensity(horizontal: -2, vertical: -1.25),

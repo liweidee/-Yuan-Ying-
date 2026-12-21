@@ -1,0 +1,100 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "date": "主题是什么",
+      "records": [
+        "““””首页主题由“主题设置 + 有序模块列表”组成；每个模块描述一个按钮、图标、搜索框、卡片、书签组或动态代码块",
+        "模块最终会转换为海阔列表项再渲染，因此组件字段 type/col_type、title、url、icon/img、desc、extra 的写法与小程序结果项基本一致",
+        "海阔主题可通过“完整主题/仅启用项/单项模块”口令或 .hiker 文件导入导出；源影兼容这些格式"
+      ]
+    },
+    {
+      "date": "模块的三种 pattern",
+      "records": [
+        "pattern:0 是普通静态元素，例如图标、按钮、搜索框、图片卡；title、url、icon、desc 可直接写固定值或 @js: 表达式",
+        "pattern:2 是动态代码模块，代码写在 code 字段并返回数组；适合最近访问、规则数量、条件按钮等动态内容",
+        "pattern:3 是书签组/分组容器，子元素放在 list 数组中；status 控制整个分组是否启用，fold_status 控制是否展开",
+        "pattern:2 代码模块在同一主题执行环境中按顺序执行，前面声明的变量和函数可被后面的模块继续使用"
+      ]
+    },
+    {
+      "date": "推荐的主题 JSON 结构",
+      "records": [
+        "{\"id\":\"custom\",\"name\":\"我的主题\",\"settings\":{\"topPic\":\"hiker://images/home_pic2\"},\"modules\":[{\"name\":\"搜索框\",\"type\":\"icon_1_search\",\"title\":\"\",\"url\":\"hiker://search\"},{\"name\":\"前置\",\"pattern\":2,\"code\":\"var prefix='示例'; []\"}]}",
+        "每个模块的 name 用于主题编辑器识别，title 是用户看到的文字，type 决定组件样式，status:false 可直接停用模块",
+        "extra 对象会原样合并到列表项；例如 {\"lineVisible\":false} 可去掉底部分割线，{\"pageTitle\":\"详情\"} 可定制下一页标题"
+      ]
+    },
+    {
+      "date": "@js 字段的正确写法",
+      "records": [
+        "固定字符串：title:\"我的收藏\"",
+        "简单 JS 表达式：title:\"@js:'我的收藏' + collection.length + '条珍藏'\"",
+        "带 HTML 富文本：title:\"@js:'““””我的收藏\\\\n\\\\n<small>'+collection.length+'条珍藏</small>'\"",
+        "推荐保留成对标记：““””、‘‘’’ 用于强调或颜色；<small>、<big>、<b>、<font color=\"#ff6600\"> 可用于卡片与说明文字",
+        "不要在 @js: 后面写成整段函数声明；需要多行逻辑时用 pattern:2 代码模块或 IIFE 表达式",
+        "字符串中出现单引号时改用双引号或转义，不要混用中英文引号；\\\\n 在 JSON 中要写成 \\\\n 转义形式"
+      ]
+    },
+    {
+      "date": "主题常用全局对象",
+      "records": [
+        "collection：收藏数组；collection.length 是收藏数量",
+        "rules：getLastRules(maxHomeCount) 返回的最近访问规则数组",
+        "topPic、logoPic：头图配置；logoType 决定头图样式",
+        "settings：读取主题 settings，例如 settings.get('topPic')",
+        "myVariables/myYiYan：主题常量与一言配置；源代码中可通过 ${变量名} 或 @js 读取",
+        "getRuleCount()：小程序数量；getLastRules(n)：最近使用的小程序列表"
+      ]
+    },
+    {
+      "date": "动态模块代码示例",
+      "records": [
+        "统计小程序数量：type:\"card_pic_2_2\", title:\"@js:'小程序（'+getRuleCount()+'）'\"",
+        "最近使用：pattern:2, type:\"scroll_button\", code:\"var rules=getLastRules(12); rules\"",
+        "条件显示：pattern:2, code:\"return collection.length ? [{title:'查看收藏',url:'hiker://collection',col_type:'text_1'}] : []\"",
+        "前置变量：pattern:2, code:\"var sharedValue=7; []\"；后续 title:\"@js:String(sharedValue+1)\""
+      ]
+    },
+    {
+      "date": "组件 type/col_type 选择",
+      "records": [
+        "icon_5：圆形彩色快捷入口；icon_1_search：搜索框；scroll_button：横向滚动按钮",
+        "card_pic_2：方形模糊背景卡片；desc 为正数时表示模糊度，0 表示显示原图；883 会再叠加 50% 灰遮罩",
+        "card_pic_2_2 / card_pic_2_2_left：两列竖排卡片，使用原图，不应用 card_pic_2 的模糊遮罩；desc 可作为卡片高度",
+        "card_pic_3 / card_pic_3_center：方形原图卡片及标题；text_4 是四等分文字按钮，flex_button 是自适配按钮组",
+        "不存在的 type 会安全回落为普通文本按钮，但应尽量使用手册“组件样式”中列出的名称"
+      ]
+    },
+    {
+      "date": "书签组 pattern=3",
+      "records": [
+        "{\"name\":\"收藏组\",\"pattern\":3,\"fold_status\":true,\"status\":true,\"list\":[{\"name\":\"项1\",\"title\":\"收藏\",\"type\":\"icon_small_4\",\"url\":\"hiker://collection\"}]}",
+        "分组卡片自身可设置 title、desc、icon；子元素只显示在分组内部",
+        "fold_status:false 时整个分组会折叠隐藏；status:false 时整个分组不参与渲染",
+        "主题编辑器会把分组作为独立卡片管理，并支持拖动子元素调整顺序"
+      ]
+    },
+    {
+      "date": "跳转与链接",
+      "records": [
+        "打开收藏：hiker://collection；历史：hiker://history；搜索：hiker://search",
+        "打开其它小程序：hiker://home@规则名",
+        "打开小程序内页面：hiker://page/页面path?rule=规则名；需要传附加参数时写在链接 query 或项 extra 中",
+        "跳转应用设置：hiker://setting 或 hiker://settingMore；跳转小程序设置：hiker://hksetting",
+        "按组过滤：hiker://collection?group=分组名；按规则过滤：hiker://collection?rule=规则名"
+      ]
+    },
+    {
+      "date": "主题导入导出与排错",
+      "records": [
+        "完整主题包含 settings 与全部模块，适合备份；仅启用项会去掉 status:false 的模块，适合公开分享",
+        "单项元素口令只包含一个模块；导入时可以选择目标主题或新建主题",
+        ".hiker 文件是本地可读 JSON 包；云剪贴板口令需要联网展开后再导入",
+        "模块不显示时依次检查：status 是否为 true、pattern 是否正确、title/@js 是否抛错、所需 col_type 是否受支持以及网络图片是否可访问",
+        "动态按钮文字缺失常见原因是函数在错误上下文执行或引用了未声明变量；把共用声明放在前置 pattern:2 模块，并保证整个主题共用同一执行上下文"
+      ]
+    }
+  ]
+}

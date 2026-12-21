@@ -8,17 +8,40 @@ import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_paths.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 
+enum HikerShareTokenFile {
+  text('txt'),
+  hiker('hiker');
+
+  const HikerShareTokenFile(this.extension);
+
+  final String extension;
+}
+
 class HikerExportService {
   HikerExportService(this.store);
 
   final HikerRuleStore store;
 
+  static const String sharePrefix = '海阔视界规则分享，当前分享的是：小程序';
+
   String exportToken(HikerRule rule) {
     final encoded = base64Encode(utf8.encode(jsonEncode(rule.toShareJson())));
-    return '海阔视界，小程序￥home_rule_v2￥base64://@${rule.title}@$encoded';
+    return '$sharePrefix￥home_rule_v2￥base64://@${rule.title}@$encoded';
+  }
+
+  /// 海阔“明文口令”：保留 `home_rule` 类型，规则 JSON 不经过 Base64。
+  String exportPlainToken(HikerRule rule) {
+    return '$sharePrefix￥home_rule￥${exportRuleJson(rule)}';
   }
 
   String exportRuleJson(HikerRule rule) => jsonEncode(rule.toShareJson());
+
+  String shareTokenFileName(
+    HikerRule rule,
+    HikerShareTokenFile file,
+  ) {
+    return '${_safeName(rule.title)}.${file.extension}';
+  }
 
   Uint8List exportPackage(HikerRule rule) {
     final archive = Archive();

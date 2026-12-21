@@ -92,6 +92,9 @@ import 'package:yuanying/core/constants/plugin_storage_keys.dart';
 import 'package:yuanying/modules/plugin_center/services/plugin_center_bootstrap.dart';
 import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_created_rule_prompt_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_workspace_store.dart';
 
 import 'dart:async' show unawaited;
 import 'package:yuanying/modules/sandbox/services/sandbox_service_manager.dart';
@@ -282,7 +285,7 @@ void main() async {
   // 配置 iOS 音频会话（Android 上也有益，但 iOS 上是必须的）
   final session = await AudioSession.instance;
   await session.configure(
-    AudioSessionConfiguration(
+    const AudioSessionConfiguration(
       avAudioSessionCategory: AVAudioSessionCategory.playback,
       avAudioSessionCategoryOptions: null, // null 表示无额外选项
       avAudioSessionMode: AVAudioSessionMode.defaultMode,
@@ -488,8 +491,23 @@ void main() async {
       permanent: true,
     );
   } catch (error, stack) {
-    debugPrint('[Hiker] storage initialization failed: $error\n$stack');
+    debugPrint('[Hiker] rule storage initialization failed: $error\n$stack');
   }
+  try {
+    await Get.putAsync<HikerContentActivityStore>(
+      HikerContentActivityStore.open,
+      permanent: true,
+    );
+    await Get.putAsync<HikerWorkspaceStore>(
+      HikerWorkspaceStore.open,
+      permanent: true,
+    );
+  } catch (error, stack) {
+    debugPrint(
+      '[Hiker] workspace storage initialization failed: $error\n$stack',
+    );
+  }
+  Get.put(HikerCreatedRulePromptStore(), permanent: true);
 
   // 2. 其他服务
   Get.put(T4ApiService(), permanent: true);
@@ -729,7 +747,7 @@ class MyApp extends StatelessWidget {
       themeMode: ThemeUtils.themeMode,
 
       // ===== 滚动行为 =====
-      scrollBehavior: PlatformUtils.isDesktop ? AppScrollBehavior() : null,
+      scrollBehavior: PlatformUtils.isDesktop ? const AppScrollBehavior() : null,
 
       // ===== 路由 =====
       initialRoute: '/',

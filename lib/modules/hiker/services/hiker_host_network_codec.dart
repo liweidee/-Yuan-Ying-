@@ -17,6 +17,18 @@ abstract final class HikerHostNetworkCodec {
         text.contains('connection terminated during handshake');
   }
 
+  /// 部分站点会主动断开空闲/复用的 HTTP 连接，OkHttp 会重试，Dart 默认不会。
+  /// 这里只对幂等的 GET/HEAD 重试，避免 POST 被重复提交。
+  static bool isRetryableConnectionClose(DioException error) {
+    final nested = error.error;
+    final text = '${error.message}\n$nested'.toLowerCase();
+    return text.contains('connection closed before full header') ||
+        text.contains('connection closed while receiving data') ||
+        text.contains('connection reset by peer') ||
+        text.contains('connection terminated unexpectedly') ||
+        text.contains('empty reply from server');
+  }
+
   static String decodeResponse(List<int> bytes, String? contentType) {
     if (bytes.length >= 3 &&
         bytes[0] == 0xEF &&
@@ -71,7 +83,8 @@ abstract final class HikerHostNetworkCodec {
         ? value.toInt()
         : int.tryParse(value?.toString() ?? '');
     if (milliseconds == null || milliseconds <= 0) {
-      return const Duration(seconds: 30);
+      // Hiker 883 的 JS fetch 默认超时为 10 秒。
+      return const Duration(seconds: 10);
     }
     return Duration(milliseconds: milliseconds);
   }

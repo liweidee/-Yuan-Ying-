@@ -1,0 +1,97 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "date": "hiker://images 是什么",
+      "records": [
+        "““””hiker://images/name 是海阔内置图片协议，不是网络地址，也不是用户文件目录；它只在渲染器识别到 hiker 协议且 host 为 images 或 image 时生效",
+        "解析时会取路径最后一段作为名称，并去掉最后的文件扩展名。例如 hiker://images/home_pic1.webp 与 hiker://images/home_pic1 等价",
+        "查询参数不会成为名称的一部分；不要使用 hiker://images/search/extra 这种多段路径，最后一段会被当成图片名",
+        "hiker://images 的图片来自 Flutter 打包资源，不能在运行后向磁盘添加同名文件来扩充映射",
+        "hiker://image/name 是兼容写法，效果与 hiker://images/name 相同"
+      ]
+    },
+    {
+      "date": "内置图片的解析优先级",
+      "records": [
+        "第一步：查 HikerBuiltinImageCatalog.assets，绝大多数海阔 883 图片名都在这里，直接加载 assets/hiker/icons 下的 PNG、JPG、WebP 或 SVG",
+        "第二步：若图片表中没有，再查主题照片资源和内置 SVG 资源表",
+        "第三步：再查语义 Material 图标表，例如 collection、download、folder、history、home、search、setting",
+        "第四步：都没命中时按名称关键词回退，例如名称含 search 使用搜索图标，含 download 使用下载图标，含 video/play 使用播放图标",
+        "完全无法判断用途时显示通用 widgets 图标。该回退只用于 hiker://images/未知名称，不会把普通网络图片错误替换成内置图标"
+      ]
+    },
+    {
+      "date": "首页与主题常用内置图片",
+      "records": [
+        "hiker://images/home_pic1 → assets/hiker/icons/home_pic1.webp，适合小程序卡片或默认主题卡片",
+        "hiker://images/home_pic2 / home_pic3 / home_pic4：其它主题背景和卡片图",
+        "hiker://images/card_bg → assets/hiker/icons/card_bg.jpg，是默认收藏卡片没有封面时的背景",
+        "hiker://images/home_bg：首页头图兜底背景；hiker://images/logo：旧版默认 Logo",
+        "hiker://images/home_download、home_history2、home_setting：默认顶部快捷入口的彩色圆形图标",
+        "hiker://images/collection：源影统一后的收藏圆形图标，采用与其他快捷入口一致的 SVG 圆底规格"
+      ]
+    },
+    {
+      "date": "搜索图标应如何选择",
+      "records": [
+        "hiker://images/search：映射到 assets/hiker/icons/ic_main_nav_search.png，是海阔旧主界面使用的搜索图片；默认主题搜索框沿用它",
+        "hiker://images/icon_search6：映射到 icon_search6.svg，适合普通操作按钮或菜单中的搜索动作",
+        "hiker://images/icon_search5：映射到 icon_search5.svg，是另一套旧版搜索图标，主要用于兼容旧规则",
+        "hiker://images/menu_search2：映射到 menu_search2.svg，适合菜单项中的搜索入口",
+        "搜索框组件 icon_1_search 自带放大镜示意，不依赖 icon 字段也能正常显示；若指定 img/pic 则按普通图片处理",
+        "因此内置搜索图标并不是“名字含 search 就随机找一个”，而是先按完整名称查表；只有未知名称才按关键词回退"
+      ]
+    },
+    {
+      "date": "规则类型与工具栏图标",
+      "records": [
+        "hiker://images/rule_type_all：聚合/全部；rule_type_video：视频；rule_type_audio：音频；rule_type_live：直播",
+        "hiker://images/rule_type_comics：漫画；rule_type_read：阅读；rule_type_news：资讯；rule_type_pic：图片；rule_type_tool：工具；rule_type_other：其它",
+        "hiker://images/icon_folder3、icon_app3、icon_zip2：文件夹、应用和压缩包类图标",
+        "hiker://images/icon_download6、icon_edit6、icon_good6、icon_cloud6、icon_del6：下载、编辑、确认、云和删除等通用动作图标",
+        "hiker://images/icon_left6、icon_right6、icon_menu6、icon_time6、icon_setting6：方向、菜单、时间和设置动作"
+      ]
+    },
+    {
+      "date": "主题与结果项中应写哪个字段",
+      "records": [
+        "首页主题模块使用 icon 字段；导入时也兼容 pic_url，但导出和编辑以 icon 为准",
+        "普通列表结果项使用 img、pic 或 pic_url；hiker://images/name 可以写在任意一个图片字段",
+        "image 组件、icon_5、card_pic_2、card_pic_2_2 等最终都走同一内置图片解析，只是布局和裁切方式不同",
+        "例如：{\"title\":\"设置\",\"type\":\"icon_small_4\",\"icon\":\"hiker://images/home_setting\"}",
+        "例如：{\"title\":\"搜索\",\"url\":\"hiker://search\",\"img\":\"hiker://images/icon_search6\",\"col_type\":\"icon_small_4\"}"
+      ]
+    },
+    {
+      "date": "colPicUrl、topPic 与内置图片",
+      "records": [
+        "colPicUrl 不是主题 settings 字段，而是加载主题时动态计算的全局变量：取第一条带 picUrl 的内容收藏，否则返回 hiker://images/card_bg",
+        "topPic 是主题 settings 中的头图配置；logoPic 运行时等于 topPic，没有配置时才兜底为 hiker://images/home_bg",
+        "icon:\"@js:colPicUrl\" 可以返回内置 hiker://images/...，也可以返回该收藏的实际网络封面地址",
+        "不要从主题中写 colPicUrl = ... 试图永久修改它；每次加载会按内容收藏重新计算。主题自定义常量应使用自己的变量名或 settings"
+      ]
+    },
+    {
+      "date": "hiker://images 与 hiker://files 的区别",
+      "records": [
+        "hiker://images/name：只读、内置、随安装包发布，适合系统图标和主题预设图",
+        "hiker://files/...：可读写的用户文件目录，适合规则下载的封面、作者图标、缓存和规则包资源",
+        "file:///...：直接访问系统绝对路径；跨平台规则应避免硬编码",
+        "https://...：网络图片，受网络、Referer 和 UA 影响",
+        "data:image/...：内嵌 Base64 或 URL 编码图片，适合很小且不希望落盘的图片",
+        "规则包附带自定义图标时推荐写 hiker://files/rules/作者目录/icon.png，或使用相对 require 资源，不要占用 hiker://images 命名空间"
+      ]
+    },
+    {
+      "date": "缺失路径和排错",
+      "records": [
+        "未知 hiker://images/foo：不联网、不报网络错误，通常回退为通用图标；名称含 search/download/setting 等会使用对应语义图标",
+        "hiker://images/ 后没有名称：无法形成内置资源名，最终进入普通图片失败占位",
+        "hiker://files 文件不存在、file 路径不存在或网络图片失败：显示图片失败/裂图占位，不会回退为 Material 图标",
+        "同名时不要依赖旧主题中的假想资源；应先用本手册列出的明确名称，或在主题编辑器中确认预览",
+        "需要新增系统内置图标时，应添加真实资产到 assets/hiker/icons 并在 HikerBuiltinImageCatalog 注册；仅在规则里写一个新 hiker://images 名称不会自动创建图片"
+      ]
+    }
+  ]
+}

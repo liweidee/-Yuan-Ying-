@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/utils/qjs_platform_helper.dart';
 
 typedef HikerQjsPluginStateProvider = QjsPluginState Function();
@@ -25,6 +26,7 @@ Future<bool> ensureHikerQjsRuntimeReady(
     builder: (dialogContext) {
       final colors = Theme.of(dialogContext).colorScheme;
       return AlertDialog(
+        constraints: Style.dialogMaxWidthConstraints,
         key: const ValueKey('hiker-qjs-plugin-guide'),
         icon: Icon(Icons.extension_outlined, color: colors.primary),
         title: Text(notInstalled ? '需要安装 QJS 爬虫引擎' : 'QJS 爬虫引擎已关闭'),

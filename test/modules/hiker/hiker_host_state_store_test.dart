@@ -47,7 +47,11 @@ void main() {
         state.getVariable('hiker.var.my.$rule@json', ''),
         '{"a":1}',
       );
-      expect(state.listMyVarKeys(rule), isEmpty);
+      expect(state.listMyVarKeys(rule), containsAll(['text', 'json']));
+      expect(
+        state.listMyVarKeys(rule).where((key) => key.contains('global')),
+        isEmpty,
+      );
 
       state.clearVariable('hiker.var.my.$rule@text');
       expect(state.getVariable('hiker.var.my.$rule@text', 'gone'), 'gone');

@@ -54,6 +54,8 @@ class DirectMusicPlaylist {
     required this.resolver,
     required this.supportsFavorite,
     required this.supportsHistory,
+    this.favoriteToggler,
+    this.favoriteInitial = false,
   });
 
   final List<DirectMusicTrack> tracks;
@@ -65,6 +67,8 @@ class DirectMusicPlaylist {
   final DirectMusicTrackResolver? resolver;
   final bool supportsFavorite;
   final bool supportsHistory;
+  final Future<bool> Function()? favoriteToggler;
+  final bool favoriteInitial;
 
   static DirectMusicPlaylist? fromArguments(Object? arguments) {
     if (arguments is! Map) return null;
@@ -73,6 +77,10 @@ class DirectMusicPlaylist {
     final rawResolver = arguments['directTrackResolver'];
     final resolver = rawResolver is DirectMusicTrackResolver
         ? rawResolver
+        : null;
+    final rawFavoriteToggler = arguments['directFavoriteToggler'];
+    final favoriteToggler = rawFavoriteToggler is Future<bool> Function()
+        ? rawFavoriteToggler
         : null;
     final rawIndex = arguments['directInitialIndex'];
     final initialIndex = rawIndex is int
@@ -101,8 +109,11 @@ class DirectMusicPlaylist {
       initialIndex: initialIndex,
       resolver: resolver,
       supportsFavorite:
-          !isHiker && arguments['directSupportsFavorite'] != false,
+          favoriteToggler != null ||
+          (!isHiker && arguments['directSupportsFavorite'] != false),
       supportsHistory: !isHiker && arguments['directSupportsHistory'] != false,
+      favoriteToggler: favoriteToggler,
+      favoriteInitial: arguments['directFavoriteInitial'] == true,
     );
   }
 

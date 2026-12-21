@@ -1,0 +1,1005 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:json5/json5.dart';
+import 'package:yuanying/modules/hiker/models/hiker_home_theme.dart';
+import 'package:yuanying/modules/hiker/models/hiker_item.dart';
+import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_home_dynamic_service.dart';
+import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
+import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
+
+typedef HikerHomeModuleEvaluator =
+    Future<List<HikerItem>> Function(
+      HikerHomeTheme theme,
+      HikerHomeModule module,
+    );
+
+class _HomeModuleLoadResult {
+  const _HomeModuleLoadResult({
+    required this.module,
+    this.items = const <HikerItem>[],
+    this.fields = const <String, String>{},
+    this.resolveFields = false,
+    this.error,
+    this.skip = false,
+  });
+
+  final HikerHomeModule module;
+  final List<HikerItem> items;
+  final Map<String, String> fields;
+  final bool resolveFields;
+  final String? error;
+  final bool skip;
+}
+
+class HikerHomeRenderer extends StatefulWidget {
+  const HikerHomeRenderer({
+    super.key,
+    required this.theme,
+    required this.ruleStore,
+    required this.activityStore,
+    required this.onOpenItem,
+    required this.onOpenUrl,
+    this.moduleEvaluator,
+    this.onThemeChanged,
+    this.runtime,
+  });
+
+  final HikerHomeTheme theme;
+  final HikerRuleStore ruleStore;
+  final HikerContentActivityStore activityStore;
+  final Future<void> Function(HikerItem item) onOpenItem;
+  final Future<void> Function(String url) onOpenUrl;
+  final HikerHomeModuleEvaluator? moduleEvaluator;
+  final Future<void> Function(HikerHomeTheme theme)? onThemeChanged;
+  final HikerRuntimeService? runtime;
+
+  @override
+  State<HikerHomeRenderer> createState() => _HikerHomeRendererState();
+}
+
+class _HikerHomeRendererState extends State<HikerHomeRenderer> {
+  late HikerRuntimeService _runtime;
+  late HikerHomeDynamicService _dynamicService;
+  final Map<HikerHomeModule, List<HikerItem>> _dynamicItems = {};
+  final Map<HikerHomeModule, Map<String, String>> _resolvedFields = {};
+  final Map<HikerHomeModule, String> _homeScriptErrors = {};
+  final Set<HikerHomeModule> _skippedModules = {};
+  final Set<HikerHomeModule> _loadingModules = {};
+  final Map<String, Future<void> Function()> _fastActions = {};
+  int _generation = 0;
+
+  HikerHomeTheme get theme => widget.theme;
+  HikerRuleStore get ruleStore => widget.ruleStore;
+  HikerContentActivityStore get activityStore => widget.activityStore;
+  Future<void> Function(HikerItem item) get onOpenItem => widget.onOpenItem;
+  Future<void> Function(String url) get onOpenUrl => widget.onOpenUrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _runtime =
+        widget.runtime ??
+        HikerRuntimeService(
+          widget.ruleStore,
+          activityStore: widget.activityStore,
+        );
+    _dynamicService = HikerHomeDynamicService(_runtime);
+    _scheduleDynamicModules();
+  }
+
+  @override
+  void didUpdateWidget(covariant HikerHomeRenderer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.theme != widget.theme ||
+        oldWidget.runtime != widget.runtime ||
+        oldWidget.ruleStore != widget.ruleStore ||
+        oldWidget.activityStore != widget.activityStore) {
+      _generation++;
+      if (oldWidget.runtime != widget.runtime) {
+        _runtime =
+            widget.runtime ??
+            HikerRuntimeService(
+              widget.ruleStore,
+              activityStore: widget.activityStore,
+            );
+        _dynamicService = HikerHomeDynamicService(_runtime);
+      }
+      _dynamicItems.clear();
+      _resolvedFields.clear();
+      _homeScriptErrors.clear();
+      _skippedModules.clear();
+      _loadingModules.clear();
+      _scheduleDynamicModules();
+    }
+  }
+
+  void _scheduleDynamicModules() {
+    final generation = _generation;
+    final tasks = _collectDynamicTasks();
+    if (tasks.isEmpty) return;
+    final modules = tasks.map((task) => task.module).toList(growable: false);
+    _loadingModules.addAll(modules);
+    final Future<List<_HomeModuleLoadResult>> pending =
+        widget.moduleEvaluator == null
+        ? _loadDynamicBatch(tasks)
+        : Future.wait<_HomeModuleLoadResult>([
+            for (final task in tasks) _loadDynamicModule(task.module),
+          ]);
+    unawaited(
+      pending.then((results) {
+        if (!mounted || generation != _generation) return;
+        // 海阔首页不会把慢模块逐块“蹦”出来：等本轮全部动态模块完成，
+        // 一次性替换列表，静态模块和动态/错误结果同帧出现。
+        setState(() {
+          for (final result in results) {
+            if (result.skip) {
+              _skippedModules.add(result.module);
+            } else if (result.error != null) {
+              _homeScriptErrors[result.module] = result.error!;
+            } else if (result.resolveFields) {
+              _resolvedFields[result.module] = result.fields;
+            } else {
+              _dynamicItems[result.module] = result.items;
+            }
+          }
+          _loadingModules.removeAll(modules);
+        });
+      }),
+    );
+  }
+
+  List<HikerHomeDynamicTask> _collectDynamicTasks() {
+    final tasks = <HikerHomeDynamicTask>[];
+    bool shouldEvaluateDynamic(HikerHomeModule module) {
+      return module.status &&
+          module.pattern == 2 &&
+          !module.usesRecentRules &&
+          _tryLiteralModuleItems(module).isEmpty;
+    }
+
+    bool shouldResolveFields(HikerHomeModule module) {
+      if (widget.moduleEvaluator != null || !module.status) return false;
+      if (module.pattern != 0 && module.pattern != 1) return false;
+      final titleNeedsJs = _fieldRequiresJs(module.title);
+      final iconNeedsJs = _fieldRequiresJs(module.icon);
+      final descNeedsJs = _fieldRequiresJs(module.desc);
+      final urlNeedsJs =
+          _fieldRequiresJs(module.url) && !_shouldDeferUrl(module);
+      return titleNeedsJs || urlNeedsJs || descNeedsJs || iconNeedsJs;
+    }
+
+    void addTask(
+      HikerHomeModule module, {
+      required int order,
+      int? groupOrder,
+      HikerHomeModule? group,
+    }) {
+      if (shouldEvaluateDynamic(module)) {
+        tasks.add(
+          HikerHomeDynamicTask(
+            module: module,
+            order: order,
+            groupOrder: groupOrder,
+            group: group,
+          ),
+        );
+      } else if (shouldResolveFields(module)) {
+        tasks.add(
+          HikerHomeDynamicTask(
+            module: module,
+            order: order,
+            groupOrder: groupOrder,
+            group: group,
+            resolveFields: true,
+            deferUrl: _shouldDeferUrl(module),
+          ),
+        );
+      }
+    }
+
+    for (var index = 0; index < theme.modules.length; index++) {
+      final module = theme.modules[index];
+      if (!module.status) continue;
+      if (!HikerHomeTheme.isGroup(module)) {
+        addTask(module, order: index);
+        continue;
+      }
+      if (!module.foldStatus) continue;
+      for (
+        var childIndex = 0;
+        childIndex < module.children.length;
+        childIndex++
+      ) {
+        final child = module.children[childIndex];
+        if (!child.status) continue;
+        addTask(
+          child,
+          order: childIndex,
+          groupOrder: index,
+          group: module,
+        );
+      }
+    }
+    return tasks;
+  }
+
+  bool _fieldRequiresJs(String source) {
+    final value = source.trim();
+    if (!value.startsWith('@js:')) return false;
+    final expression = value.substring('@js:'.length).trim();
+    if (expression.startsWith('title:') ||
+        expression.startsWith('col_type:') ||
+        expression == 'logoPic' ||
+        expression == 'avatarPic' ||
+        expression == 'colPicUrl') {
+      return false;
+    }
+    final simple = expression
+        .replaceAll('collection.length', '0')
+        .replaceAll('getRuleCount()', '0')
+        .replaceAll(RegExp(r'^[\s()+]+|[\s()+]+$'), '');
+    final hasComplexToken =
+        simple.contains('.') ||
+        simple.contains('[') ||
+        simple.contains('(') ||
+        simple.contains(':');
+    if (hasComplexToken) return true;
+    final withoutQuoted = simple.replaceAll(
+      RegExp(r'''(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')'''),
+      '',
+    );
+    return RegExp(
+          r'\b[A-Za-z_$][A-Za-z0-9_$]*\b',
+        )
+        .allMatches(withoutQuoted)
+        .any(
+          (match) => !const {'true', 'false', 'null', 'undefined'}.contains(
+            match.group(0),
+          ),
+        );
+  }
+
+  bool _shouldDeferUrl(HikerHomeModule module) {
+    final url = module.url.trim();
+    if (!url.startsWith('@js:')) return false;
+    return url.length > 512 ||
+        url.contains(r'$(') ||
+        url.contains('.rule(') ||
+        url.contains('.lazyRule(') ||
+        url.contains(r'$.toString') ||
+        // 点击链接的 @js 中若包含网络或文件副作用，预先生成会把整页渲染
+        // 拖到外部站点超时；这类脚本只应在用户真正点击时执行。
+        url.contains('fetch(') ||
+        url.contains('request(') ||
+        url.contains('writeFile(') ||
+        url.contains('saveFile(');
+  }
+
+  bool _fillsDefaultIconRow(HikerHomeModule module) {
+    if (theme.id != HikerHomeTheme.defaultThemeId) return false;
+    final type = module.type.trim();
+    return type == 'icon_5' || type == 'icon_5_no_crop';
+  }
+
+  Future<List<_HomeModuleLoadResult>> _loadDynamicBatch(
+    List<HikerHomeDynamicTask> tasks,
+  ) async {
+    final batch = await _dynamicService.evaluateBatch(widget.theme, tasks);
+    if (batch.error != null) {
+      return [
+        for (final task in tasks)
+          _loadResultForError(
+            task,
+            batch.error!,
+          ),
+      ];
+    }
+    final byModule = <HikerHomeModule, HikerHomeDynamicEvaluation>{
+      for (final entry in batch.entries) entry.module: entry,
+    };
+    for (final entry in batch.entries) {
+      if (entry.elapsedMs >= 300) {
+        debugPrint(
+          '[Hiker][home] 模块「${entry.module.name}」耗时 ${entry.elapsedMs}ms',
+        );
+      }
+    }
+    return [
+      for (final task in tasks)
+        if (byModule[task.module] case final entry?)
+          entry.error == null
+              ? _HomeModuleLoadResult(
+                  module: task.module,
+                  items: entry.items,
+                  fields: entry.fields,
+                  resolveFields: task.resolveFields,
+                )
+              : _loadResultForError(task, entry.error!)
+        else
+          _loadResultForError(
+            task,
+            '首页主题模块没有返回结果',
+          ),
+    ];
+  }
+
+  _HomeModuleLoadResult _loadResultForError(
+    HikerHomeDynamicTask task,
+    String error,
+  ) {
+    if (_isTransientNetworkError(error)) {
+      debugPrint('[Hiker][home] 跳过网络失败的动态模块：${task.module.name}');
+      return _HomeModuleLoadResult(
+        module: task.module,
+        resolveFields: task.resolveFields,
+        skip: true,
+      );
+    }
+    return _HomeModuleLoadResult(
+      module: task.module,
+      resolveFields: task.resolveFields,
+      error: error,
+    );
+  }
+
+  Future<_HomeModuleLoadResult> _loadDynamicModule(
+    HikerHomeModule module,
+  ) async {
+    try {
+      final items = await widget.moduleEvaluator!(widget.theme, module);
+      return _HomeModuleLoadResult(module: module, items: items);
+    } catch (error) {
+      return _loadResultForError(
+        HikerHomeDynamicTask(module: module, order: 0),
+        error.toString(),
+      );
+    }
+  }
+
+  static bool _isTransientNetworkError(String error) {
+    final text = error.toLowerCase();
+    return text.contains('dioexception') ||
+        text.contains('socketexception') ||
+        text.contains('connection closed') ||
+        text.contains('connection reset') ||
+        text.contains('connection refused') ||
+        text.contains('failed host lookup') ||
+        text.contains('handshakeexception') ||
+        text.contains('timeout');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loadingModules.isNotEmpty) {
+      return const Center(
+        key: ValueKey('hiker-home-module-batch-loading'),
+        child: CircularProgressIndicator(strokeWidth: 2),
+      );
+    }
+    final items = buildItems();
+    if (items.isEmpty) {
+      return const Center(child: Text('当前主题没有可用模块'));
+    }
+    return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      child: Padding(
+        padding: EdgeInsets.only(bottom: HikerPageInsets.scrollBottom(context)),
+        child: HikerListRenderer(
+          items: items,
+          onOpen: (item) {
+            final actionId = item.raw['_hikerFastActionId'];
+            final action = actionId is String ? _fastActions[actionId] : null;
+            unawaited(action == null ? onOpenItem(item) : action());
+          },
+          onInput: (_, _) {},
+          onLoadMore: () {},
+          onLongAction: (_, _) {},
+          onOpenUrl: onOpenUrl,
+          onWebPlayback: (_) async {},
+          onWebRule: (_) async {},
+        ),
+      ),
+    );
+  }
+
+  List<HikerItem> buildItems() {
+    _fastActions.clear();
+    final result = <HikerItem>[];
+    var unsupported = 0;
+    for (final module in theme.modules) {
+      for (final item in module.flattenEnabled()) {
+        if (_skippedModules.contains(item)) continue;
+        if (_homeScriptErrors[item] case final error?) {
+          result.add(_moduleErrorItem(item, error));
+          continue;
+        }
+        final fields = _resolvedFields[item];
+        if (item.pattern == 2) {
+          if (item.usesRecentRules) {
+            result.addAll(_recentRuleItems(item));
+          } else if (_dynamicItems[item] case final dynamicItems?) {
+            result.addAll(dynamicItems);
+          } else {
+            final literalItems = _tryLiteralModuleItems(item);
+            if (literalItems.isNotEmpty) {
+              result.addAll(literalItems);
+            }
+          }
+          continue;
+        }
+        if (item.pattern != 0 && item.pattern != 1) {
+          unsupported++;
+          continue;
+        }
+        if (_shouldDeferUrl(item)) {
+          result.add(_buildDeferredUrlItem(item, fields));
+          continue;
+        }
+        if (item.pattern == 1) {
+          final resolvedRule = fields?['url']?.trim() ?? item.url.trim();
+          if (_isFastGrammarRule(resolvedRule)) {
+            final fastItem = _buildResolvedFastGrammarItem(
+              item,
+              resolvedRule,
+              fields: fields,
+            );
+            if (fastItem != null) {
+              result.add(fastItem);
+              continue;
+            }
+          }
+          if (fields == null && item.url.trim().startsWith('<')) {
+            final fastItem = _buildFastGrammarItem(item);
+            if (fastItem == null) {
+              unsupported++;
+            } else {
+              result.add(fastItem);
+            }
+            continue;
+          }
+        }
+        final resolvedUrl = fields?['url'] ?? item.url;
+        if (_isFastGrammarRule(resolvedUrl)) {
+          final fastItem = _buildResolvedFastGrammarItem(
+            item,
+            resolvedUrl.trim(),
+            fields: fields,
+          );
+          if (fastItem == null) {
+            unsupported++;
+          } else {
+            result.add(fastItem);
+          }
+          continue;
+        }
+        final title = fields?['title'] ?? _resolve(item.title, fallback: '');
+        final url = resolvedUrl;
+        final icon = fields?['icon'] ?? _resolveIcon(item.icon);
+        final desc = fields?['desc'] ?? _resolve(item.desc, fallback: '');
+        result.add(
+          HikerItem(
+            raw: <String, dynamic>{
+              'title': title,
+              'url': url,
+              'pic_url': icon,
+              'desc': desc,
+              'col_type': item.type.trim().isEmpty
+                  ? 'icon_small_4'
+                  : item.type.trim(),
+              if (item.type == 'icon_1_search' && item.title.trim().isEmpty)
+                'hideSearchPlaceholder': true,
+              if (item.extra.isNotEmpty) 'extra': item.extra,
+              if (_fillsDefaultIconRow(item)) '_hikerFillRow': true,
+            },
+          ),
+        );
+      }
+    }
+    if (unsupported > 0) {
+      result.add(
+        HikerItem(
+          raw: <String, dynamic>{
+            'title': '当前主题有 $unsupported 个动态模块暂不兼容',
+            'desc': '其余静态模块和小程序功能可正常使用',
+            'col_type': 'text_1',
+          },
+        ),
+      );
+    }
+    return result;
+  }
+
+  HikerItem _buildDeferredUrlItem(
+    HikerHomeModule module,
+    Map<String, String>? fields,
+  ) {
+    final actionId = 'deferred:${module.name}:${_fastActions.length}';
+    final title = fields?['title'] ?? _resolve(module.title, fallback: '');
+    final icon = fields?['icon'] ?? _resolveIcon(module.icon);
+    final desc = fields?['desc'] ?? _resolve(module.desc, fallback: '');
+    final template = HikerItem(
+      raw: <String, dynamic>{
+        'title': title,
+        'url': 'hiker://homeTheme/deferred/$actionId',
+        'pic_url': icon,
+        'desc': desc,
+        'col_type': module.type.trim().isEmpty
+            ? 'icon_small_4'
+            : module.type.trim(),
+        if (module.type == 'icon_1_search' && module.title.trim().isEmpty)
+          'hideSearchPlaceholder': true,
+        if (module.extra.isNotEmpty) 'extra': module.extra,
+        if (_fillsDefaultIconRow(module)) '_hikerFillRow': true,
+        '_hikerFastActionId': actionId,
+      },
+    );
+    _fastActions[actionId] = () async {
+      final resolved = (await _resolveDeferredUrl(module)).trim();
+      if (resolved.isEmpty) return;
+      if (_isFastGrammarRule(resolved)) {
+        final callback = widget.onThemeChanged;
+        if (callback == null) return;
+        final next = _applyFastGrammarRule(resolved, theme);
+        if (next != null) await callback(next);
+        return;
+      }
+      final raw = Map<String, dynamic>.of(template.raw)
+        ..remove('_hikerFastActionId')
+        ..['url'] = resolved;
+      await onOpenItem(HikerItem(raw: raw));
+    };
+    return template;
+  }
+
+  Future<String> _resolveDeferredUrl(HikerHomeModule module) async {
+    var order = theme.modules.indexOf(module);
+    int? groupOrder;
+    HikerHomeModule? group;
+    if (order < 0) {
+      for (var index = 0; index < theme.modules.length; index++) {
+        final parent = theme.modules[index];
+        final childIndex = parent.children.indexWhere(
+          (child) => identical(child, module),
+        );
+        if (childIndex >= 0) {
+          order = childIndex;
+          groupOrder = index;
+          group = parent;
+          break;
+        }
+      }
+    }
+    final batch = await _dynamicService.evaluateBatch(widget.theme, [
+      HikerHomeDynamicTask(
+        module: module,
+        order: order < 0 ? 0 : order,
+        groupOrder: groupOrder,
+        group: group,
+        resolveFields: true,
+      ),
+    ]);
+    if (batch.error != null || batch.entries.isEmpty) return '';
+    return batch.entries.first.fields['url'] ?? '';
+  }
+
+  HikerItem _moduleErrorItem(HikerHomeModule module, String error) {
+    return HikerItem(
+      raw: <String, dynamic>{
+        'title': '出错[${module.name}]',
+        'desc': error,
+        'col_type': 'text_1',
+      },
+    );
+  }
+
+  bool _isFastGrammarRule(String value) {
+    final normalized = value.trim();
+    return normalized.startsWith('<Fold>@') ||
+        normalized.startsWith('<Switch>@') ||
+        normalized.startsWith('<Tab>@');
+  }
+
+  HikerItem? _buildResolvedFastGrammarItem(
+    HikerHomeModule module,
+    String rule, {
+    Map<String, String>? fields,
+  }) {
+    if (!_isFastGrammarRule(rule)) return null;
+    final actionId = '${module.name}:${_fastActions.length}';
+    _fastActions[actionId] = () async {
+      final callback = widget.onThemeChanged;
+      if (callback == null) return;
+      final next = _applyFastGrammarRule(rule, theme);
+      if (next != null) await callback(next);
+    };
+    final title =
+        fields?['title'] ?? _fastGrammarTitle(module) ?? module.title.trim();
+    final icon = fields?['icon'] ?? _resolveIcon(module.icon);
+    final desc = fields?['desc'] ?? _resolve(module.desc, fallback: '');
+    return HikerItem(
+      raw: <String, dynamic>{
+        'title': title,
+        'url': 'hiker://homeTheme/fast/$actionId',
+        'pic_url': icon,
+        'desc': desc,
+        'col_type': module.type.trim().isEmpty ? 'text_1' : module.type.trim(),
+        if (module.type == 'icon_1_search' && module.title.trim().isEmpty)
+          'hideSearchPlaceholder': true,
+        if (module.extra.isNotEmpty) 'extra': module.extra,
+        if (_fillsDefaultIconRow(module)) '_hikerFillRow': true,
+        '_hikerFastActionId': actionId,
+      },
+    );
+  }
+
+  HikerItem? _buildFastGrammarItem(HikerHomeModule module) {
+    final url = module.url.trim();
+    final parts = url.split('@');
+    if (parts.length < 2) return null;
+    if (parts.first != '<Fold>' &&
+        parts.first != '<Switch>' &&
+        parts.first != '<Tab>') {
+      return null;
+    }
+    final title = _fastGrammarTitle(module) ?? module.title.trim();
+    final actionId = '${module.name}:${_fastActions.length}';
+    _fastActions[actionId] = () async {
+      final callback = widget.onThemeChanged;
+      if (callback == null) return;
+      final next = _applyFastGrammar(module, theme);
+      if (next != null) await callback(next);
+    };
+    final icon = _resolveIcon(module.icon);
+    return HikerItem(
+      raw: <String, dynamic>{
+        'title': title,
+        'url': 'hiker://homeTheme/fast/$actionId',
+        'pic_url': icon,
+        'desc': _resolve(module.desc, fallback: ''),
+        'col_type': module.type.trim().isEmpty ? 'text_1' : module.type.trim(),
+        if (_fillsDefaultIconRow(module)) '_hikerFillRow': true,
+        '_hikerFastActionId': actionId,
+      },
+    );
+  }
+
+  String? _fastGrammarTitle(HikerHomeModule module) {
+    final source = module.title.trim();
+    if (source.startsWith('@js:col_type:')) {
+      final doubleQuoted = RegExp(
+        r'^@js:col_type:\s*"([^"]*)"\s*,\s*"(.*)"\s*$',
+        dotAll: true,
+      ).firstMatch(source);
+      if (doubleQuoted != null) return doubleQuoted.group(2);
+      final singleQuoted = RegExp(
+        r"^@js:col_type:\s*'([^']*)'\s*,\s*'(.*)'\s*$",
+        dotAll: true,
+      ).firstMatch(source);
+      return singleQuoted?.group(2);
+    }
+    final urlParts = module.url.trim().split('@');
+    if (source.startsWith('<Tab>@') && urlParts.length >= 2) {
+      final labels = _grammarList(source.split('@').elementAt(1));
+      final rule = _grammarList(urlParts[1]);
+      if (labels.length >= 2 && rule.isNotEmpty) {
+        final group = theme.modules
+            .where((item) => item.pattern == 3 && item.name == rule.first)
+            .firstOrNull;
+        return (group?.foldStatus ?? false)
+            ? labels[0].toString()
+            : labels[1].toString();
+      }
+    }
+    if (source.startsWith('<Switch>@') && urlParts.length >= 2) {
+      final labels = _grammarList(source.split('@').elementAt(1));
+      final rule = _grammarList(urlParts[1]);
+      final groupName = urlParts.length > 2
+          ? _grammarScalar(urlParts[2])
+          : null;
+      if (labels.length >= 2 && rule.isNotEmpty) {
+        final items = groupName == null || groupName.isEmpty
+            ? theme.modules
+            : theme.modules
+                      .where(
+                        (item) => item.pattern == 3 && item.name == groupName,
+                      )
+                      .firstOrNull
+                      ?.children ??
+                  const <HikerHomeModule>[];
+        final index = _normalizeIndex(
+          int.tryParse(rule.first.toString()) ?? 0,
+          items.length,
+        );
+        final selected =
+            index >= 0 && index < items.length && items[index].status;
+        return selected ? labels[0].toString() : labels[1].toString();
+      }
+    }
+    return null;
+  }
+
+  HikerHomeTheme? _applyFastGrammar(
+    HikerHomeModule module,
+    HikerHomeTheme current,
+  ) {
+    return _applyFastGrammarRule(module.url.trim(), current);
+  }
+
+  HikerHomeTheme? _applyFastGrammarRule(
+    String ruleSource,
+    HikerHomeTheme current,
+  ) {
+    final parts = ruleSource.trim().split('@');
+    switch (parts.first) {
+      case '<Fold>':
+      case '<Tab>':
+        if (parts.length < 2) return null;
+        final rule = _grammarList(parts[1]);
+        if (rule.isEmpty) return null;
+        final name = rule.first.toString();
+        final modules = List<HikerHomeModule>.of(current.modules);
+        final index = modules.indexWhere(
+          (item) => item.pattern == 3 && item.name == name,
+        );
+        if (index < 0) return null;
+        final selected = modules[index];
+        final nextFold = !selected.foldStatus;
+        modules[index] = selected.copyWith(foldStatus: nextFold);
+        if (parts.first == '<Tab>' && selected.mark.isNotEmpty) {
+          for (var i = 0; i < modules.length; i++) {
+            final group = modules[i];
+            if (group.pattern == 3 &&
+                group.name != selected.name &&
+                group.mark == selected.mark) {
+              modules[i] = group.copyWith(foldStatus: false);
+            }
+          }
+        }
+        return current.copyWith(
+          modules: List<HikerHomeModule>.unmodifiable(modules),
+          updatedAt: DateTime.now(),
+        );
+      case '<Switch>':
+        if (parts.length < 2) return null;
+        final range = _grammarList(parts[1]);
+        if (range.length < 2) return null;
+        final groupName = parts.length > 2 ? _grammarScalar(parts[2]) : null;
+        final exclude = range.length > 2
+            ? int.tryParse(range[2].toString())
+            : null;
+        final modules = List<HikerHomeModule>.of(current.modules);
+        if (groupName == null || groupName.isEmpty) {
+          final start = _normalizeIndex(
+            int.tryParse(range[0].toString()) ?? 0,
+            modules.length,
+          );
+          final end = _normalizeIndex(
+            int.tryParse(range[1].toString()) ?? 0,
+            modules.length,
+          );
+          if (start < 0 || end < start || end >= modules.length) return null;
+          for (var i = start; i <= end; i++) {
+            if (exclude != null &&
+                _normalizeIndex(exclude, modules.length) == i) {
+              continue;
+            }
+            modules[i] = modules[i].copyWith(status: !modules[i].status);
+          }
+        } else {
+          final groupIndex = modules.indexWhere(
+            (item) => item.pattern == 3 && item.name == groupName,
+          );
+          if (groupIndex < 0) return null;
+          final group = modules[groupIndex];
+          final children = List<HikerHomeModule>.of(group.children);
+          final start = _normalizeIndex(
+            int.tryParse(range[0].toString()) ?? 0,
+            children.length,
+          );
+          final end = _normalizeIndex(
+            int.tryParse(range[1].toString()) ?? 0,
+            children.length,
+          );
+          if (start < 0 || end < start || end >= children.length) return null;
+          for (var i = start; i <= end; i++) {
+            if (exclude != null &&
+                _normalizeIndex(exclude, children.length) == i) {
+              continue;
+            }
+            children[i] = children[i].copyWith(
+              status: !children[i].status,
+            );
+          }
+          modules[groupIndex] = group.copyWith(children: children);
+        }
+        return current.copyWith(
+          modules: List<HikerHomeModule>.unmodifiable(modules),
+          updatedAt: DateTime.now(),
+        );
+      default:
+        return null;
+    }
+  }
+
+  List<dynamic> _grammarList(String source) {
+    final text = source.trim();
+    final start = text.indexOf('[');
+    final end = text.lastIndexOf(']');
+    if (start < 0 || end <= start) return const <dynamic>[];
+    try {
+      final value = JSON5.parse(text.substring(start, end + 1));
+      return value is List ? value : const <dynamic>[];
+    } on Object {
+      return const <dynamic>[];
+    }
+  }
+
+  String _grammarScalar(String source) {
+    final value = source.trim();
+    if (value.length >= 2 &&
+        ((value.startsWith("'") && value.endsWith("'")) ||
+            (value.startsWith('"') && value.endsWith('"')))) {
+      return value.substring(1, value.length - 1);
+    }
+    return value;
+  }
+
+  int _normalizeIndex(int value, int length) {
+    return value < 0 ? length + value : value;
+  }
+
+  List<HikerItem> _recentRuleItems(HikerHomeModule module) {
+    final countMatch = RegExp(
+      r'getLastRules\s*\(\s*(\d+)\s*\)',
+    ).firstMatch(module.code);
+    final configCount = theme.settingInt('maxHomeCount', fallback: 12);
+    final count = int.tryParse(countMatch?.group(1) ?? '') ?? configCount;
+    final rules = ruleStore.recentlyUsedRules(count: count);
+    return <HikerItem>[
+      const HikerItem(
+        raw: <String, dynamic>{
+          'title': '🕒',
+          'url': 'hiker://home',
+          'col_type': 'scroll_button',
+        },
+      ),
+      for (final rule in rules)
+        HikerItem(
+          raw: <String, dynamic>{
+            'title': rule.displayTitle,
+            'url': 'hiker://home@${Uri.encodeComponent(rule.title)}',
+            'col_type': 'scroll_button',
+            'pic_url': rule.icon,
+          },
+        ),
+    ];
+  }
+
+  /// 部分主题的 pattern 2 实际只是返回一个 JS 对象数组，做只读解析即可复用。
+  List<HikerItem> _tryLiteralModuleItems(HikerHomeModule module) {
+    final code = module.code.trim();
+    final start = code.indexOf('[');
+    final end = code.lastIndexOf(']');
+    if (start < 0 || end <= start) return const <HikerItem>[];
+    try {
+      final decoded = JSON5.parse(code.substring(start, end + 1));
+      if (decoded is! List) return const <HikerItem>[];
+      final items = <HikerItem>[];
+      for (final entry in decoded) {
+        if (entry is! Map) continue;
+        final map = entry.map((key, value) => MapEntry(key.toString(), value));
+        if (map['title'] == null &&
+            map['url'] == null &&
+            map['pic_url'] == null) {
+          continue;
+        }
+        items.add(HikerItem(raw: map));
+      }
+      return items;
+    } on Object {
+      return const <HikerItem>[];
+    }
+  }
+
+  String _resolve(String source, {required String fallback}) {
+    var value = source.trim();
+    if (value.isEmpty) return fallback;
+    value = value.replaceAllMapped(
+      RegExp(r'\$\{([A-Za-z0-9_]+)\}'),
+      (match) => theme.valueOfSetting(match.group(1)!)?.toString() ?? '',
+    );
+    if (!value.startsWith('@js:')) return value;
+    final expression = value.substring('@js:'.length).trim();
+    final inlineValue = _resolveInlineJsValue(expression);
+    if (inlineValue != null) return inlineValue;
+    if (expression == 'logoPic') {
+      final value = theme.settings['topPic']?.toString().trim() ?? '';
+      final configured =
+          theme.valueOfSetting('topPic')?.toString().trim() ?? '';
+      return configured.isEmpty && value.isEmpty
+          ? 'hiker://images/home_bg'
+          : configured.isEmpty
+          ? value
+          : configured;
+    }
+    if (expression == 'avatarPic') {
+      return theme.valueOfSetting('avatarPic')?.toString() ?? '';
+    }
+    if (expression == 'colPicUrl') {
+      final collected = activityStore.collections;
+      return collected.isEmpty
+          ? 'hiker://images/card_bg'
+          : collected.first.picUrl;
+    }
+    final simple = expression
+        .replaceAll(
+          'collection.length',
+          activityStore.collections.length.toString(),
+        )
+        .replaceAll('getRuleCount()', ruleStore.allRules.length.toString())
+        .replaceAll(RegExp(r'^[\s()+]+|[\s()+]+$'), '');
+    if (simple.contains('+') &&
+        !simple.contains('.') &&
+        !simple.contains('[') &&
+        !simple.contains('(') &&
+        !simple.contains(':')) {
+      return simple
+          .split('+')
+          .map((part) => _stripQuotes(part.trim()))
+          .join()
+          .replaceAll(r'\n', '\n')
+          .replaceAll(r'\t', '\t');
+    }
+    if (!simple.contains('.') &&
+        !simple.contains('[') &&
+        !simple.contains('(') &&
+        !simple.contains(':')) {
+      return _stripQuotes(
+        simple,
+      ).replaceAll(r'\n', '\n').replaceAll(r'\t', '\t');
+    }
+    return fallback;
+  }
+
+  String? _resolveInlineJsValue(String expression) {
+    if (!expression.startsWith('title:') &&
+        !expression.startsWith('col_type:')) {
+      return null;
+    }
+    final marker = expression.indexOf(':');
+    final body = expression.substring(marker + 1).trim();
+    String literal = '';
+    if (body.startsWith('"') || body.startsWith("'")) {
+      final quote = body[0];
+      final end = body.indexOf(quote, 1);
+      if (end > 0) literal = body.substring(1, end);
+    }
+    String suffix = '';
+    final getItem = RegExp(
+      r'''getItem\s*\(\s*["'][^"']+["']\s*,\s*["']([^"']*)["']\s*\)''',
+    ).firstMatch(expression);
+    if (getItem != null) suffix = getItem.group(1) ?? '';
+    return '$literal$suffix';
+  }
+
+  String _resolveIcon(String source) {
+    final value = _resolve(source, fallback: '');
+    if (value.isEmpty) return 'hiker://images/card_bg';
+    return value;
+  }
+
+  String _stripQuotes(String value) {
+    if (value.length >= 2) {
+      final first = value[0];
+      final last = value[value.length - 1];
+      if ((first == "'" && last == "'") || (first == '"' && last == '"')) {
+        return value.substring(1, value.length - 1);
+      }
+    }
+    return value;
+  }
+}

@@ -13,6 +13,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:hive_ce/hive.dart';
@@ -25,6 +26,11 @@ import 'package:pointycastle/block/modes/cfb.dart';
 import 'package:pointycastle/block/modes/ctr.dart';
 import 'package:pointycastle/block/modes/gcm.dart';
 import 'package:pointycastle/block/modes/ofb.dart';
+import 'package:pointycastle/ecc/api.dart' as ecc;
+import 'package:pointycastle/ecc/curves/secp256r1.dart';
+import 'package:pointycastle/key_generators/api.dart';
+import 'package:pointycastle/key_generators/ec_key_generator.dart';
+import 'package:pointycastle/random/fortuna_random.dart';
 import 'package:pointycastle/stream/ctr.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:xml/xml.dart';
@@ -32,9 +38,11 @@ import 'package:yuanying/core/constants/hiker_storage_keys.dart';
 import 'package:yuanying/http/init.dart';
 import 'package:yuanying/modules/hiker/models/hiker_builtin_assets.dart';
 import 'package:yuanying/modules/hiker/services/hiker_cloud_paste_service.dart';
+import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_directory_share_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_esm_adapter.dart';
 import 'package:yuanying/modules/hiker/services/hiker_host_digest.dart';
+import 'package:yuanying/modules/hiker/services/hiker_legacy_file_repair.dart';
 import 'package:yuanying/modules/hiker/services/hiker_private_js_codec.dart';
 import 'package:yuanying/modules/hiker/services/hiker_proxy_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_qr_service.dart';
@@ -42,17 +50,42 @@ import 'package:yuanying/modules/hiker/services/hiker_paths.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_variables.dart';
 import 'package:yuanying/modules/hiker/services/hiker_script_builder.dart';
+import 'package:yuanying/modules/hiker/services/hiker_ui_feedback.dart';
 import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 import 'package:yuanying/modules/hiker/services/hiker_webdav_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_webview_runner.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
 
 part 'hiker_host_crypto.dart';
+part 'hiker_host_elliptic.dart';
 part 'hiker_host_encoding.dart';
 part 'hiker_host_file_service.dart';
 part 'hiker_host_network_codec.dart';
 part 'hiker_host_network_service.dart';
 part 'hiker_host_paths.dart';
 part 'hiker_host_state_store.dart';
+
+class HikerPrefetchResult {
+  const HikerPrefetchResult({
+    required this.body,
+    required this.statusCode,
+    required this.headers,
+    this.virtualResponse = false,
+  });
+
+  final String body;
+  final int statusCode;
+  final Map<String, String> headers;
+  final bool virtualResponse;
+
+  bool get needsHtmlFallback =>
+      !virtualResponse &&
+      body.trim().isEmpty &&
+      (statusCode == 400 || statusCode == 403);
+}
+
+typedef HikerHostUiAction =
+    Future<Object?> Function(String method, List<dynamic> args);
 
 class HikerHostBridge {
   HikerHostBridge._({
@@ -66,10 +99,15 @@ class HikerHostBridge {
     this.onUnregisterTask,
     this.onStartProxyServer,
     this.onSelectFile,
+    this.onUiAction,
+    this.loadingOwner,
+    this.isUiVisible,
+    this.activityStore,
     Set<String>? approvedExternalPaths,
     this.hikerUrlSource = '',
     this.lazyPluginSource = '',
     this.cryptoJsSource = '',
+    this.hikerPopSource = '',
   }) : approvedExternalPaths = approvedExternalPaths ?? <String>{};
 
   final HikerRuleStore store;
@@ -82,10 +120,15 @@ class HikerHostBridge {
   final void Function(String id)? onUnregisterTask;
   final Future<String> Function(String source)? onStartProxyServer;
   final Future<String?> Function(String fileType, int pattern)? onSelectFile;
+  final HikerHostUiAction? onUiAction;
+  final String? loadingOwner;
+  final bool Function()? isUiVisible;
+  final HikerContentActivityStore? activityStore;
   final Set<String> approvedExternalPaths;
   final String hikerUrlSource;
   final String lazyPluginSource;
   final String cryptoJsSource;
+  final String hikerPopSource;
   final List<String> warnings = [];
   String _lastResponseBody = '';
   String actionUrl = '';
@@ -107,6 +150,7 @@ class HikerHostBridge {
     fileService: _fileService,
     stateStore: _stateStore,
     onResponseBody: (body) => _lastResponseBody = body,
+    activityStore: activityStore,
   );
   late final HikerWebDavService _webDav = HikerWebDavService(
     dio: dio,
@@ -123,10 +167,15 @@ class HikerHostBridge {
     void Function(String id)? onUnregisterTask,
     Future<String> Function(String source)? onStartProxyServer,
     Future<String?> Function(String fileType, int pattern)? onSelectFile,
+    HikerHostUiAction? onUiAction,
+    String? loadingOwner,
+    bool Function()? isUiVisible,
+    HikerContentActivityStore? activityStore,
     Set<String>? approvedExternalPaths,
     String hikerUrlSource = '',
     String lazyPluginSource = '',
     String cryptoJsSource = '',
+    String hikerPopSource = '',
   }) async {
     final random = Random.secure();
     final token = List<int>.generate(
@@ -145,10 +194,15 @@ class HikerHostBridge {
       onUnregisterTask: onUnregisterTask,
       onStartProxyServer: onStartProxyServer,
       onSelectFile: onSelectFile,
+      onUiAction: onUiAction,
+      loadingOwner: loadingOwner,
+      isUiVisible: isUiVisible,
+      activityStore: activityStore,
       approvedExternalPaths: approvedExternalPaths ?? <String>{},
       hikerUrlSource: hikerUrlSource,
       lazyPluginSource: lazyPluginSource,
       cryptoJsSource: cryptoJsSource,
+      hikerPopSource: hikerPopSource,
     );
     server.listen(bridge._handleSocket);
     return bridge;
@@ -158,7 +212,11 @@ class HikerHostBridge {
     await server.close();
   }
 
-  Future<void> prefetch(String url, {String? userAgent}) async {
+  Future<HikerPrefetchResult> prefetch(
+    String url, {
+    String? userAgent,
+    Map<String, String> defaultHeaders = const <String, String>{},
+  }) async {
     final uri = Uri.tryParse(url);
     if (uri != null &&
         uri.scheme == 'hiker' &&
@@ -172,28 +230,84 @@ class HikerHostBridge {
           for (final rule in store.allRules) rule.toShareJson(),
         ]);
       }
-      return;
+      return HikerPrefetchResult(
+        body: _lastResponseBody,
+        statusCode: 200,
+        headers: const <String, String>{},
+        virtualResponse: true,
+      );
     }
     if (uri != null &&
         uri.scheme == 'hiker' &&
         url.split('#').first == 'hiker://bookmark') {
       _lastResponseBody = '{}';
-      return;
+      return const HikerPrefetchResult(
+        body: '',
+        statusCode: 200,
+        headers: <String, String>{},
+        virtualResponse: true,
+      );
     }
     if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
-      return;
+      return const HikerPrefetchResult(
+        body: '',
+        statusCode: 0,
+        headers: <String, String>{},
+        virtualResponse: true,
+      );
     }
+    final targetHeaders = HikerUrlCodec.parseRequest(url).headers;
     final headers = <String, String>{
-      if (userAgent != null && userAgent.isNotEmpty) 'User-Agent': userAgent,
-      'Referer': _sameOriginReferer(uri),
+      ...defaultHeaders,
+      ...targetHeaders,
     };
-    await _network('fetch', [
+    if (!headers.keys.any(
+      (name) => name.toLowerCase() == 'referer',
+    )) {
+      headers['Referer'] = _sameOriginReferer(uri);
+    }
+    if (!headers.keys.any(
+          (name) => name.toLowerCase() == 'user-agent',
+        ) &&
+        userAgent != null &&
+        userAgent.isNotEmpty) {
+      headers['User-Agent'] = userAgent;
+    }
+    final rawResult = await _network('fetch', [
       url,
       {
         'headers': headers,
+        'withHeaders': true,
+        'withStatusCode': true,
       },
     ]);
+    try {
+      final envelope = jsonDecode(rawResult?.toString() ?? '');
+      if (envelope is Map) {
+        return HikerPrefetchResult(
+          body: envelope['body']?.toString() ?? _lastResponseBody,
+          statusCode:
+              int.tryParse(envelope['statusCode']?.toString() ?? '') ?? 0,
+          headers: Map<String, String>.unmodifiable(headers),
+        );
+      }
+    } on FormatException {
+      // Keep the plain response as a successful prefetch for unusual adapters.
+    }
+    return HikerPrefetchResult(
+      body: rawResult?.toString() ?? _lastResponseBody,
+      statusCode: 200,
+      headers: Map<String, String>.unmodifiable(headers),
+    );
   }
+
+  void replacePrefetchedResponse(String body) {
+    _lastResponseBody = body;
+  }
+
+  @visibleForTesting
+  Future<Object?> handleForTesting(String method, List<dynamic> args) =>
+      _dispatch(method, args);
 
   static String _sameOriginReferer(Uri uri) =>
       HikerHostNetworkCodec.sameOriginReferer(uri);
@@ -268,6 +382,17 @@ class HikerHostBridge {
   }
 
   Future<Object?> _dispatch(String method, List<dynamic> args) async {
+    if (method == 'hikerPopCompatSource') return hikerPopSource;
+    if (method == 'hikerPagePreResult' || method == 'hikerPageResultSnapshot') {
+      final handler = onUiAction;
+      if (handler == null) return null;
+      return handler(method, args);
+    }
+    if (method.startsWith('hikerPopUi')) {
+      final handler = onUiAction;
+      if (handler == null) return '';
+      return handler(method, args);
+    }
     switch (method) {
       case 'fetch':
       case 'request':
@@ -281,6 +406,8 @@ class HikerHostBridge {
         return HikerEsmAdapter.transformEvalRule(_arg(args, 0));
       case 'prepareLegacyDeclaration':
         return HikerEsmAdapter.transformLegacyDeclarations(_arg(args, 0));
+      case 'exposeModuleGlobals':
+        return HikerEsmAdapter.exposeModuleGlobals(_arg(args, 0));
       case 'prepareEvalSource':
         return HikerEsmAdapter.transformEvalRule(
           HikerEsmAdapter.transformLegacyDeclarations(_arg(args, 0)),
@@ -293,6 +420,34 @@ class HikerHostBridge {
         return _pbkdf2(args);
       case 'cryptoTransform':
         return _cryptoTransform(args);
+      case 'rsaSign':
+        return _rsaSign(args);
+      case 'rsaVerify':
+        return _rsaVerify(args);
+      case 'gzipEncode':
+        return base64Encode(gzip.encode(_decodeBase64(_arg(args, 0))));
+      case 'gzipDecode':
+        return base64Encode(gzip.decode(_decodeBase64(_arg(args, 0))));
+      case 'zlibEncode':
+        return base64Encode(
+          ZLibCodec(raw: true).encode(_decodeBase64(_arg(args, 0))),
+        );
+      case 'zlibDecode':
+        return base64Encode(
+          ZLibCodec(raw: true).decode(_decodeBase64(_arg(args, 0))),
+        );
+      case 'randomBytes':
+        return _randomBytes(args);
+      case 'bigIntModInverse':
+        return _bigIntModInverse(args);
+      case 'ecGenerateKey':
+        return HikerHostElliptic.generateKeyJson();
+      case 'ecAgreement':
+        return HikerHostElliptic.agreementSecretBase64(
+          privateHex: _arg(args, 0),
+          publicXHex: _arg(args, 1),
+          publicYHex: _arg(args, 2),
+        );
       case 'decodeStr':
         return _decodeHikerString(args);
       case 'encodeStr':
@@ -476,7 +631,9 @@ class HikerHostBridge {
         );
       case 'getLastRules':
         return [
-          for (final rule in store.allRules.take(_integer(args, 0, 20)))
+          for (final rule in store.recentlyUsedRules(
+            count: _integer(args, 0, 12),
+          ))
             rule.toShareJson(),
         ];
       case 'getRuleCount':
@@ -545,18 +702,20 @@ class HikerHostBridge {
       case 'justTestSign':
         return false;
       case 'showLoading':
-        try {
-          SmartDialog.showLoading(msg: _arg(args, 0));
-        } catch (_) {
-          // A host without a mounted overlay cannot display loading UI.
+        if (onUiAction != null) {
+          return onUiAction!('showLoading', args);
         }
+        showOwnedHikerLoading(
+          _arg(args, 0),
+          owner: loadingOwner,
+          canShow: isUiVisible?.call() ?? true,
+        );
         return null;
       case 'hideLoading':
-        try {
-          await SmartDialog.dismiss(status: SmartStatus.loading);
-        } catch (_) {
-          // Keep the runtime result intact when no dialog overlay exists.
+        if (onUiAction != null) {
+          return onUiAction!('hideLoading', args);
         }
+        await hideHikerLoading(owner: loadingOwner);
         return null;
       case 'confirm':
         return _confirm(args);
@@ -592,6 +751,12 @@ class HikerHostBridge {
       case 'copy':
         await Clipboard.setData(ClipboardData(text: _arg(args, 0)));
         return null;
+      case 'getClipboard':
+        try {
+          return (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? '';
+        } catch (_) {
+          return '';
+        }
       case 'selectFile':
         final pattern = _integer(args, 1, 0);
         final selector = onSelectFile;
@@ -818,6 +983,42 @@ class HikerHostBridge {
     keyLength: _integer(args, 4, 32),
   );
 
+  String _randomBytes(List<dynamic> args) {
+    final length = _integer(args, 0, 16).clamp(1, 1024).toInt();
+    final random = Random.secure();
+    return base64Encode(
+      List<int>.generate(length, (_) => random.nextInt(256)),
+    );
+  }
+
+  String _bigIntModInverse(List<dynamic> args) {
+    try {
+      var value = BigInt.parse(_arg(args, 0), radix: 16);
+      var modulus = BigInt.parse(_arg(args, 1), radix: 16).abs();
+      if (modulus == BigInt.zero) return 'error';
+      value %= modulus;
+      if (value.isNegative) value += modulus;
+      var oldR = modulus;
+      var r = value;
+      var oldT = BigInt.zero;
+      var t = BigInt.one;
+      while (r != BigInt.zero) {
+        final quotient = oldR ~/ r;
+        final nextR = oldR - quotient * r;
+        oldR = r;
+        r = nextR;
+        final nextT = oldT - quotient * t;
+        oldT = t;
+        t = nextT;
+      }
+      if (oldR != BigInt.one) return 'error';
+      if (oldT.isNegative) oldT += modulus;
+      return oldT.toRadixString(16);
+    } on Object {
+      return 'error';
+    }
+  }
+
   String _cryptoTransform(List<dynamic> args) {
     final transformation = _arg(args, 0).toUpperCase();
     final operation = _arg(args, 1).toLowerCase();
@@ -839,6 +1040,100 @@ class HikerHostBridge {
       iv: iv,
       tagLength: tagLength,
     );
+  }
+
+  String _rsaSign(List<dynamic> args) {
+    final algorithm = _arg(args, 0);
+    final data = _decodeBase64(_arg(args, 1));
+    final pkcs8 = _decodeBase64(_arg(args, 2));
+    final key = _parseRsaPrivateKey(pkcs8);
+    final encoded = _rsaSignatureEncodedMessage(algorithm, data, key.modulus);
+    final blockSize = (key.modulus.bitLength + 7) ~/ 8;
+    var value = _unsignedBigInt(encoded).modPow(
+      key.privateExponent,
+      key.modulus,
+    );
+    final signature = Uint8List(blockSize);
+    for (var index = blockSize - 1; index >= 0; index--) {
+      signature[index] = (value & BigInt.from(0xFF)).toInt();
+      value >>= 8;
+    }
+    return base64Encode(signature);
+  }
+
+  bool _rsaVerify(List<dynamic> args) {
+    final algorithm = _arg(args, 0);
+    final data = _decodeBase64(_arg(args, 1));
+    final signature = _decodeBase64(_arg(args, 2));
+    final spki = _decodeBase64(_arg(args, 3));
+    final key = _parseRsaPublicKey(spki);
+    final blockSize = (key.modulus.bitLength + 7) ~/ 8;
+    if (signature.length != blockSize) return false;
+    final expected = _rsaSignatureEncodedMessage(
+      algorithm,
+      data,
+      key.modulus,
+    );
+    final recoveredValue = _unsignedBigInt(signature).modPow(
+      key.exponent,
+      key.modulus,
+    );
+    final recovered = Uint8List(blockSize);
+    var value = recoveredValue;
+    for (var index = blockSize - 1; index >= 0; index--) {
+      recovered[index] = (value & BigInt.from(0xFF)).toInt();
+      value >>= 8;
+    }
+    var difference = recovered.length ^ expected.length;
+    for (var index = 0; index < expected.length; index++) {
+      difference |= recovered[index] ^ expected[index];
+    }
+    return difference == 0;
+  }
+
+  Uint8List _rsaSignatureEncodedMessage(
+    String algorithm,
+    Uint8List data,
+    BigInt modulus,
+  ) {
+    final normalized = algorithm.toUpperCase().replaceAll(
+      RegExp(r'[\s_-]'),
+      '',
+    );
+    final separator = normalized.indexOf('WITHRSA');
+    if (separator <= 0) {
+      throw UnsupportedError('不支持的 RSA 签名算法：$algorithm');
+    }
+    final digestName = normalized.substring(0, separator);
+    final digest = _decodeBase64(
+      HikerHostDigest.digestBase64(algorithm: digestName, input: data),
+    );
+    final prefixHex = switch (digestName) {
+      'MD5' => '3020300c06082a864886f70d020505000410',
+      'SHA1' || 'SHA' => '3021300906052b0e03021a05000414',
+      'SHA224' => '302d300d06096086480165030402040500041c',
+      'SHA256' => '3031300d060960864801650304020105000420',
+      'SHA384' => '3041300d060960864801650304020205000430',
+      'SHA512' => '3051300d060960864801650304020305000440',
+      _ => throw UnsupportedError('不支持的 RSA 签名摘要：$algorithm'),
+    };
+    final prefix = <int>[
+      for (var index = 0; index < prefixHex.length; index += 2)
+        int.parse(prefixHex.substring(index, index + 2), radix: 16),
+    ];
+    final digestInfo = Uint8List.fromList([...prefix, ...digest]);
+    final blockSize = (modulus.bitLength + 7) ~/ 8;
+    final paddingLength = blockSize - digestInfo.length - 3;
+    if (paddingLength < 8) {
+      throw const FormatException('RSA 密钥长度不足以容纳 PKCS#1 v1.5 签名');
+    }
+    final encoded = Uint8List(blockSize);
+    encoded[0] = 0;
+    encoded[1] = 1;
+    encoded.fillRange(2, 2 + paddingLength, 0xFF);
+    encoded[2 + paddingLength] = 0;
+    encoded.setRange(3 + paddingLength, blockSize, digestInfo);
+    return encoded;
   }
 
   String _decodeHikerString(List<dynamic> args) => HikerHostStringCodec.decode(
@@ -1532,7 +1827,12 @@ class HikerHostBridge {
     final name = path.basename(urlName).isEmpty
         ? 'image_${DateTime.now().millisecondsSinceEpoch}.jpg'
         : path.basename(urlName);
-    final target = File(path.join(store.paths.downloads.path, name));
+    final rawTarget = args.length > 1 ? _arg(args, 1).trim() : '';
+    // 883 的 saveImage(url, file) 第二参是目标文件；主题导入图标脚本
+    // 依赖该路径落盘后再用 fileExist 判断。只有缺省时才保存到下载目录。
+    final target = rawTarget.isEmpty
+        ? File(path.join(store.paths.downloads.path, name))
+        : _resolveFile(rawTarget);
     final response = await dio.get<List<int>>(
       url,
       options: Options(responseType: ResponseType.bytes),
@@ -1558,6 +1858,7 @@ class HikerHostBridge {
     return showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        constraints: Style.dialogMaxWidthConstraints,
         title: Text(title.isEmpty ? '请确认' : title),
         content: content.isEmpty ? null : Text(content),
         actions: [
@@ -1581,20 +1882,70 @@ class HikerHostBridge {
     if (options is! List || options.isEmpty) return null;
     final context = Get.context;
     if (context == null) return null;
-    final selected = await showDialog<int>(
+    final labels = [
+      for (final option in options)
+        if (option is Map)
+          (option['title'] ?? option['name'] ?? '').toString()
+        else
+          option?.toString() ?? '',
+    ];
+    final icons = [
+      for (final option in options)
+        if (option is Map)
+          (option['icon'] ?? option['img'] ?? option['pic_url'] ?? '')
+              .toString()
+        else
+          '',
+    ];
+    final largeList = options.length > 24;
+    final selectedIndexHint = (event['selectedIndex'] as num?)?.toInt() ?? -1;
+    final selected = await showHikerChoiceGridDialog<int>(
       context: context,
-      builder: (context) => SimpleDialog(
-        title: Text(event['title']?.toString() ?? '请选择'),
-        children: [
-          for (var index = 0; index < options.length; index++)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, index),
-              child: Text(options[index]?.toString() ?? ''),
-            ),
-        ],
-      ),
+      title: event['title']?.toString() ?? '请选择',
+      searchHint: largeList ? '搜索' : null,
+      entries: [
+        for (var index = 0; index < labels.length; index++)
+          HikerChoiceEntry<int>(
+            value: index,
+            label: labels[index],
+            selected:
+                index >= 0 &&
+                index < labels.length &&
+                index == selectedIndexHint,
+            builder: icons[index].trim().isNotEmpty
+                ? (tileContext) {
+                    return Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ClipOval(
+                          child: Image.network(
+                            icons[index],
+                            width: 24,
+                            height: 24,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) =>
+                                const Icon(Icons.public, size: 22),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            labels[index],
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                : null,
+          ),
+      ],
     );
-    return selected == null ? null : options[selected];
+    // Hiker 883 的 showSelectOptions 异步事件只传选中下标和原始 options；
+    // 由脚本侧依据 MY_INDEX 取回对象，不能把 Map 转成 "[object Object]"。
+    return selected;
   }
 
   File _resolveFile(String value) => File(_resolvePath(value));

@@ -5,6 +5,7 @@ import 'package:enough_convert/enough_convert.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/http/init.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_dev_dom_parser.dart';
@@ -126,7 +127,7 @@ class _HikerDevAssistantSheetState extends State<HikerDevAssistantSheet> {
                           margin: const EdgeInsets.fromLTRB(8, 8, 8, 0),
                           decoration: BoxDecoration(
                             color: panel,
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: Style.mdRadius,
                             border: Border.all(
                               color: const Color(0xFF4A4A4A),
                             ),
@@ -197,7 +198,7 @@ class _HikerDevAssistantSheetState extends State<HikerDevAssistantSheet> {
                             height: 44,
                             decoration: BoxDecoration(
                               color: const Color(0xFF202020),
-                              borderRadius: BorderRadius.circular(8),
+                              borderRadius: Style.mdRadius,
                               border: Border.all(
                                 color: const Color(0xFF4A4A4A),
                               ),
@@ -477,6 +478,7 @@ class _HikerDevAssistantSheetState extends State<HikerDevAssistantSheet> {
     return showDialog<void>(
       context: context,
       builder: (context) => AlertDialog(
+        constraints: Style.dialogMaxWidthConstraints,
         title: const Text('开发助手使用说明'),
         content: const Text(
           '列表规则基于“获取源码”得到的源码。执行后会返回每个列表节点的 '
@@ -579,7 +581,7 @@ class _SourceRuleRow extends StatelessWidget {
       padding: const EdgeInsets.only(left: 10, right: 6),
       decoration: BoxDecoration(
         color: const Color(0xFF202020),
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: Style.mdRadius,
         border: Border.all(color: const Color(0xFF4A4A4A)),
       ),
       child: Row(

@@ -272,6 +272,7 @@ flutter:
     - path: assets/js/lib/drpy3_fix/
       platforms: [ios, linux, macos]
     - path: assets/hiker/
+    - path: assets/hiker/icons/hiker_round_logo.png
     - path: assets/hiker/icons/
     - path: assets/hiker/manual/
     - path: assets/web/phone_push/
