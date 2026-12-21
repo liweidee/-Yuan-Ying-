@@ -66,6 +66,97 @@ void main() {
       expect(encrypted, 'acTg2Gp7BDDYzbeAcLTFWg==');
     });
 
+    test('AES-CTR 支持非块对齐长度并保持标准计数器语义', () {
+      final key = Uint8List.fromList([
+        0x2b,
+        0x7e,
+        0x15,
+        0x16,
+        0x28,
+        0xae,
+        0xd2,
+        0xa6,
+        0xab,
+        0xf7,
+        0x15,
+        0x88,
+        0x09,
+        0xcf,
+        0x4f,
+        0x3c,
+      ]);
+      final iv = Uint8List.fromList([
+        0xf0,
+        0xf1,
+        0xf2,
+        0xf3,
+        0xf4,
+        0xf5,
+        0xf6,
+        0xf7,
+        0xf8,
+        0xf9,
+        0xfa,
+        0xfb,
+        0xfc,
+        0xfd,
+        0xfe,
+        0xff,
+      ]);
+      final plain = Uint8List.fromList([
+        0x6b,
+        0xc1,
+        0xbe,
+        0xe2,
+        0x2e,
+        0x40,
+        0x9f,
+        0x96,
+        0xe9,
+        0x3d,
+        0x7e,
+        0x11,
+        0x73,
+        0x93,
+        0x17,
+        0x2a,
+      ]);
+      final encrypted = HikerHostCryptoTransform.symmetricBase64(
+        transformation: 'AES/CTR/NoPadding',
+        operation: 'encrypt',
+        input: plain,
+        key: key,
+        iv: iv,
+        tagLength: 128,
+      );
+      expect(encrypted, 'h01hkbYg4yYb72hkmQ22zg==');
+
+      final sample = Uint8List.fromList(
+        List<int>.generate(19, (i) => i * 7),
+      );
+      final encryptedSample = HikerHostCryptoTransform.symmetricBase64(
+        transformation: 'AES/CTR/NoPadding',
+        operation: 'encrypt',
+        input: sample,
+        key: key,
+        iv: iv,
+        tagLength: 128,
+      );
+      expect(
+        base64Decode(
+          HikerHostCryptoTransform.symmetricBase64(
+            transformation: 'AES/CTR/NoPadding',
+            operation: 'decrypt',
+            input: Uint8List.fromList(base64Decode(encryptedSample)),
+            key: key,
+            iv: iv,
+            tagLength: 128,
+          ),
+        ),
+        sample,
+      );
+    });
+
     test('AES-GCM 与 DES 别名保持可逆', () {
       final gcmEncrypted = HikerHostCryptoTransform.symmetricBase64(
         transformation: 'AES/GCM/NoPadding',

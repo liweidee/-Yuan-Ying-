@@ -22,13 +22,18 @@ const Set<NavigationBarType> persistentMainNavigationTypes =
 /// 主壳 Scaffold 是否让当前 Tab 的内容从屏幕 y=0 开始绘制。
 ///
 /// iOS FlutterViewController 本身覆盖整个屏幕，只要主壳不把 body 排到
-/// 状态栏下方，Hiker 详情背景/毛玻璃就能真实绘制到刘海和电池区域。
+/// 状态栏下方，Hiker 详情、直播黑底和全屏 WebView 才能真实绘制到刘海区域。
+/// 各页面仍通过 MediaQuery.padding.top 保留可交互内容的安全距离。
 @visibleForTesting
 bool mainPageExtendsBodyBehindAppBar({
   required bool wallpaperActive,
   required NavigationBarType selectedBar,
+  bool webFullscreen = false,
+  bool liveMobileStage = true,
 }) {
   return selectedBar == NavigationBarType.hiker ||
+      (selectedBar == NavigationBarType.live && liveMobileStage) ||
+      (selectedBar == NavigationBarType.web && webFullscreen) ||
       (wallpaperActive &&
           (selectedBar == NavigationBarType.web ||
               selectedBar == NavigationBarType.browser));
@@ -89,11 +94,18 @@ class _MainPageState extends State<MainPage> {
       final isBrowserFullscreen = _controller.isBrowserFullscreen.value;
       final isAnyFullscreen = isWebFullscreen || isBrowserFullscreen;
       final selectedBar = navigationBars[selectedIndex];
+      final liveMobileStage = MediaQuery.sizeOf(context).width <= 800;
+      final liveOverBlack =
+          selectedBar == NavigationBarType.live &&
+          liveMobileStage &&
+          _controller.isLiveBlackStageVisible.value;
       final homeIndex = navigationBars.indexOf(NavigationBarType.home);
       final exitAnchorIndex = homeIndex >= 0 ? homeIndex : 0;
       final extendBodyBehindAppBar = mainPageExtendsBodyBehindAppBar(
         wallpaperActive: bgActive,
         selectedBar: selectedBar,
+        webFullscreen: isWebFullscreen,
+        liveMobileStage: liveMobileStage,
       );
 
       return PopScope(
@@ -142,11 +154,14 @@ class _MainPageState extends State<MainPage> {
                   elevation: 0,
                   systemOverlayStyle: SystemUiOverlayStyle(
                     statusBarColor: Colors.transparent,
-                    statusBarIconBrightness:
-                        theme.brightness == Brightness.light
+                    statusBarIconBrightness: liveOverBlack
+                        ? Brightness.light
+                        : theme.brightness == Brightness.light
                         ? Brightness.dark
                         : Brightness.light,
-                    statusBarBrightness: theme.brightness == Brightness.light
+                    statusBarBrightness: liveOverBlack
+                        ? Brightness.dark
+                        : theme.brightness == Brightness.light
                         ? Brightness.light
                         : Brightness.dark,
                   ),

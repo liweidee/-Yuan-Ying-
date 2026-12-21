@@ -79,25 +79,39 @@
     return output;
   }
 
+  var base64Lookup = new Array(128);
+  for (var base64Index = 0; base64Index < 128; base64Index++) {
+    base64Lookup[base64Index] = -1;
+  }
+  for (
+    var base64MapIndex = 0;
+    base64MapIndex < base64Chars.length;
+    base64MapIndex++
+  ) {
+    base64Lookup[base64Chars.charCodeAt(base64MapIndex)] = base64MapIndex;
+  }
   function base64Decode(value) {
-    var text = String(value == null ? '' : value)
-      .replace(/[^A-Za-z0-9+/=]/g, '');
+    var text = String(value == null ? '' : value);
+    // 视频响应可能达到十几 MB，先跑全量正则或逐字符 indexOf 容易 OOM/极慢。
+    // 使用字符码查表线性解码，并直接输出 Java byte 语义的 -128..127。
     var output = [];
-    for (var index = 0; index < text.length; index += 4) {
-      var a = base64Chars.indexOf(text.charAt(index));
-      var b = base64Chars.indexOf(text.charAt(index + 1));
-      var c = base64Chars.indexOf(text.charAt(index + 2));
-      var d = base64Chars.indexOf(text.charAt(index + 3));
-      var number =
-        (a << 18) |
-        (b << 12) |
-        ((c < 0 ? 0 : c) << 6) |
-        (d < 0 ? 0 : d);
-      output.push((number >> 16) & 255);
-      if (c >= 0) output.push((number >> 8) & 255);
-      if (d >= 0) output.push(number & 255);
+    var accumulator = 0;
+    var bits = 0;
+    for (var index = 0; index < text.length; index++) {
+      var code = text.charCodeAt(index);
+      if (code >= 128) continue;
+      var mapped = base64Lookup[code];
+      if (mapped < 0) continue;
+      accumulator = (accumulator << 6) | mapped;
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        var byte = (accumulator >> bits) & 255;
+        output.push(byte > 127 ? byte - 256 : byte);
+        accumulator &= (1 << bits) - 1;
+      }
     }
-    return signedBytes(output);
+    return output;
   }
 
   function javaBase64Decode(value, urlSafe) {
@@ -143,11 +157,16 @@
   ByteArrayOutputStream.prototype.flush = function () {};
   ByteArrayOutputStream.prototype.close = function () {};
   ByteArrayOutputStream.prototype.toByteArray = function () {
-    var output = [];
+    var output = new Array(this.length);
+    var offset = 0;
     for (var index = 0; index < this.parts.length; index++) {
-      output = output.concat(this.parts[index]);
+      var part = this.parts[index];
+      for (var partIndex = 0; partIndex < part.length; partIndex++) {
+        var byte = part[partIndex] & 255;
+        output[offset++] = byte > 127 ? byte - 256 : byte;
+      }
     }
-    return signedBytes(output);
+    return output;
   };
 
   function InputStream(bytes) {
@@ -173,11 +192,16 @@
   OutputStream.prototype.flush = function () {};
   OutputStream.prototype.close = function () {};
   OutputStream.prototype.toByteArray = function () {
-    var output = [];
+    var output = new Array(this.length);
+    var offset = 0;
     for (var index = 0; index < this.parts.length; index++) {
-      output = output.concat(this.parts[index]);
+      var part = this.parts[index];
+      for (var partIndex = 0; partIndex < part.length; partIndex++) {
+        var byte = part[partIndex] & 255;
+        output[offset++] = byte > 127 ? byte - 256 : byte;
+      }
     }
-    return signedBytes(output);
+    return output;
   };
 
   function compressedInput(source, method) {
@@ -1035,7 +1059,7 @@
     this.key = key;
     this.iv = iv;
   };
-  CipherInstance.prototype.doFinal = function (value) {
+  CipherInstance.prototype._transform = function (value) {
     var transformation = this.transformation.toUpperCase();
     var isRsa = transformation.indexOf('RSA') >= 0;
     var key = isRsa && this.key && this.key.x509Base64
@@ -1050,6 +1074,39 @@
       this.iv && this.iv.tagLength ? Number(this.iv.tagLength) : 0,
     ]);
     return base64Decode(String(output || ''));
+  };
+  CipherInstance.prototype.doFinal = function (value) {
+    return this._transform(value);
+  };
+  CipherInstance.prototype.update = function (
+    value,
+    inputOffset,
+    inputLength,
+    output,
+    outputOffset
+  ) {
+    var start = Number(inputOffset) || 0;
+    var length =
+      inputLength == null
+        ? value.length - start
+        : Math.max(0, Number(inputLength) || 0);
+    // MP4 的 senc 会对一个几十 MB 的 byte[] 逐样本调用 update。
+    // 只复制当前样本，不能先 toBytes(value) 全量复制整个视频。
+    var chunk = new Array(length);
+    for (var chunkIndex = 0; chunkIndex < length; chunkIndex++) {
+      chunk[chunkIndex] = Number(value[start + chunkIndex]) & 255;
+    }
+    if (!chunk.length) return 0;
+    var transformed = this._transform(chunk);
+    var targetOffset = Number(outputOffset) || 0;
+    if (!Array.isArray(output)) {
+      throw new Error('Cipher.update 需要 byte[] 输出缓冲区');
+    }
+    for (var index = 0; index < transformed.length; index++) {
+      var byte = transformed[index] & 255;
+      output[targetOffset + index] = byte > 127 ? byte - 256 : byte;
+    }
+    return transformed.length;
   };
 
   var Cipher = function () {};
@@ -1374,7 +1431,12 @@
     return new HikerPath(this.value);
   };
   HikerFile.prototype.getAbsolutePath = function () {
-    return String(hikerFileInfo(this.value).path || this.value);
+    var absolute = String(hikerFileInfo(this.value).path || this.value)
+      .replace(/\\/g, '/');
+    // 规则按 Android 的绝对路径以 "/" 开头来拼接 file:// URI。
+    // Windows 盘符路径 C:/... 需要补前导斜杠，形成 file:///C:/...。
+    if (/^[A-Za-z]:\//.test(absolute)) return '/' + absolute;
+    return absolute;
   };
   HikerFile.prototype.getParent = function () {
     return new HikerPath(this.value).getParent().toString();
@@ -1407,6 +1469,38 @@
   };
   HikerFile.prototype.toString = function () {
     return this.value;
+  };
+  var hikerTempFileSerial = 0;
+  HikerFile.createTempFile = function (prefix, suffix) {
+    var serial = ++hikerTempFileSerial;
+    var safePrefix = String(prefix == null ? 'hiker' : prefix)
+      .replace(/[^A-Za-z0-9._-]/g, '_')
+      .slice(0, 64);
+    if (safePrefix.length < 3) safePrefix = (safePrefix + '___').slice(0, 3);
+    var safeSuffix = String(suffix == null ? '.tmp' : suffix)
+      .replace(/[^A-Za-z0-9._-]/g, '_')
+      .slice(0, 24);
+    if (!safeSuffix) safeSuffix = '.tmp';
+    for (var attempt = 0; attempt < 100; attempt++) {
+      var name =
+        safePrefix +
+        Date.now().toString(36) +
+        '_' +
+        serial +
+        '_' +
+        attempt +
+        safeSuffix;
+      var path = 'hiker://files/temp/' + name;
+      var file = new HikerFile(path);
+      if (!file.exists()) {
+        __hikerCallHost('writeFile', [path, '']);
+        return file;
+      }
+    }
+    throw new Error('无法创建临时文件');
+  };
+  HikerFile.prototype.deleteOnExit = function () {
+    return undefined;
   };
 
   var HikerFiles = {

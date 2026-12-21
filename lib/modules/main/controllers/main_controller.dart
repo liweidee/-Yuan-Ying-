@@ -81,6 +81,15 @@ class MainController extends GetxController {
   final RxBool isWebFullscreen = false.obs;
   final RxBool isBrowserFullscreen = false.obs;
 
+  /// 直播 Tab 当前是否显示从屏幕顶部铺底的黑色视频舞台。
+  /// 主壳据此把状态栏图标切为浅色，其它直播状态仍跟随应用主题。
+  final RxBool isLiveBlackStageVisible = false.obs;
+
+  void setLiveBlackStageVisible(bool value) {
+    if (isLiveBlackStageVisible.value == value) return;
+    isLiveBlackStageVisible.value = value;
+  }
+
   /// 幂等设置；只有真正发生变化时才写入，避免 Worker 循环触发。
   void setWebFullscreen(bool value) {
     if (isWebFullscreen.value == value) return;

@@ -15,6 +15,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as path;
 import 'package:yuanying/core/theme/style.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/modules/action/widgets/simple_html_text.dart';
 import 'package:yuanying/modules/hiker/models/hiker_image_spec.dart';
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
@@ -87,6 +88,19 @@ bool hikerUsesFullPageAutoWebView(List<HikerItem> items) {
       .split('&&')
       .map((value) => value.trim().toLowerCase())
       .contains('auto');
+}
+
+/// 单个 auto WebView 的最终高度必须取父布局给出的真实可用高度，并扣除
+/// 主壳叠在 Hiker 内容之上的底部导航高度。超出的高度会被父级直接裁掉，
+/// 网页自身滚动到底时末尾仍不可见。
+@visibleForTesting
+double hikerFullPageAutoWebViewHeight({
+  required double availableHeight,
+  required double bottomBarInset,
+}) {
+  return (availableHeight - bottomBarInset)
+      .clamp(0.0, double.infinity)
+      .toDouble();
 }
 
 @visibleForTesting
@@ -230,6 +244,18 @@ class HikerListRenderer extends StatelessWidget {
       child: LayoutBuilder(
         builder: (context, constraints) {
           final children = <HikerStaggeredEntry>[];
+          // 单个 x5_webview_single(auto) 不走外层 CustomScrollView，而是由
+          // WebView 自己滚动。它的高度必须等于当前页面的真实可见高度：
+          // 旧逻辑沿用整屏高度，父布局会裁掉超出部分，导致网页内部即使
+          // 滚到 maxScrollTop，末尾仍有一段落在裁剪区外而永远看不到。
+          final fullPageAutoWebView = hikerUsesFullPageAutoWebView(items);
+          final fullPageViewportHeight =
+              fullPageAutoWebView && constraints.hasBoundedHeight
+              ? hikerFullPageAutoWebViewHeight(
+                  availableHeight: constraints.maxHeight,
+                  bottomBarInset: MainBottomBarInsets.of(context),
+                )
+              : pageViewportHeight;
           Widget buildItem(
             HikerItem item,
             String type, {
@@ -254,7 +280,7 @@ class HikerListRenderer extends StatelessWidget {
               onWebUrlInterceptor: onWebUrlInterceptor,
               pageHorizontalInset: pageHorizontalInset,
               immersiveTheme: immersiveTheme,
-              pageViewportHeight: pageViewportHeight,
+              pageViewportHeight: fullPageViewportHeight,
               revision: revision,
               forceSyncRevision: forceSyncRevision,
               centerRuleLoadingInViewport: centerRuleLoadingInViewport,

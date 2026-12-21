@@ -276,13 +276,21 @@ class _WebTabPageState extends State<WebTabPage>
   void _enterFullscreen() {
     if (_isFullscreen.value) return;
     _isFullscreen.value = true;
-    _emitViewport();
+    _scheduleViewportEmit();
   }
 
   void _exitFullscreen() {
     if (!_isFullscreen.value) return;
     _isFullscreen.value = false;
-    _emitViewport();
+    _scheduleViewportEmit();
+  }
+
+  /// 全屏切换会同时改变主壳是否避让状态栏；等这一帧主壳重建完成后再
+  /// 上报，网页才能拿到真实的 safeTop（刘海环境为 47dp）。
+  void _scheduleViewportEmit() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _emitViewport();
+    });
   }
 
   String get _effectiveViewportChromeMode {

@@ -2,20 +2,51 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
+import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/modules/live/controllers/live_controller.dart';
 import 'package:yuanying/modules/live/widgets/live_player_view.dart';
 import 'package:yuanying/modules/live/widgets/live_group_list.dart';
 import 'package:yuanying/modules/live/widgets/live_channel_list.dart';
-import 'package:yuanying/plugin/pl_player/player_pref.dart';
 import 'package:yuanying/modules/live/widgets/live_channel_info_bar.dart';
 import 'package:yuanying/modules/live/widgets/live_desktop_channel_panel.dart';
 import 'package:yuanying/modules/live/widgets/live_desktop_split_handle.dart';
 import 'package:yuanying/modules/live/utils/live_desktop_layout.dart';
 import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
 import 'package:yuanying/services/silence_keeper.dart';
-import 'package:yuanying/modules/setting/models/setting_pref.dart'; 
+import 'package:yuanying/modules/setting/models/setting_pref.dart';
+
+/// 直播正常页顶部始终是黑色视频舞台，不再跟随明暗主题的页面底色。
+/// 因此状态栏图标固定使用浅色，避免浅色主题下深色图标落在黑底上不可见。
+@visibleForTesting
+SystemUiOverlayStyle liveOverBlackSystemChrome() {
+  return SystemUiOverlayStyle.light.copyWith(
+    statusBarColor: Colors.transparent,
+    systemStatusBarContrastEnforced: false,
+  );
+}
+
+/// 移动端非全屏直播舞台。
+///
+/// 黑色背景从屏幕 y=0 开始铺到视频区底部；真正的视频画面从 [safeTop]
+/// 之后开始，因此刘海/状态栏区域只有黑色背景，不会遮挡直播画面。
+@visibleForTesting
+Widget buildLiveMobileVideoStage({
+  required Widget player,
+  required double safeTop,
+}) {
+  final topInset = safeTop < 0 ? 0.0 : safeTop;
+  return ColoredBox(
+    key: const ValueKey('live-video-status-backdrop'),
+    color: Colors.black,
+    child: Padding(
+      padding: EdgeInsets.only(top: topInset),
+      child: AspectRatio(aspectRatio: 16 / 9, child: player),
+    ),
+  );
+}
 
 class LivePage extends StatefulWidget {
   const LivePage({super.key});
@@ -106,6 +137,9 @@ class _LivePageState extends State<LivePage> {
       final bool isLoading = controller.isLoading.value;
       final String errorMsg = controller.errorMessage.value;
       final bool hasChannels = controller.channels.isNotEmpty;
+      _syncBlackStageVisibility(
+        !isFullScreen && !isLoading && errorMsg.isEmpty && hasChannels,
+      );
 
       if (isFullScreen) {
         return const Scaffold(
@@ -118,13 +152,16 @@ class _LivePageState extends State<LivePage> {
         return Scaffold(
           backgroundColor: Colors.transparent,
           appBar: null,
-          body: Center(
-            child: SizedBox(
-              width: 40,
-              height: 40,
-              child: CircularProgressIndicator(
-                strokeWidth: 3,
-                color: Theme.of(context).colorScheme.primary,
+          body: Padding(
+            padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+            child: Center(
+              child: SizedBox(
+                width: 40,
+                height: 40,
+                child: CircularProgressIndicator(
+                  strokeWidth: 3,
+                  color: Theme.of(context).colorScheme.primary,
+                ),
               ),
             ),
           ),
@@ -139,61 +176,75 @@ class _LivePageState extends State<LivePage> {
     });
   }
 
+  /// 主壳的状态栏样式位于本页上层，需由主壳统一切换图标明暗。
+  void _syncBlackStageVisibility(bool visible) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !Get.isRegistered<MainController>()) return;
+      Get.find<MainController>().setLiveBlackStageVisible(visible);
+    });
+  }
+
   Widget _buildErrorPage(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Scaffold(
       backgroundColor: Colors.transparent,
       appBar: null,
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.error_outline,
-                size: 48,
-                color: colorScheme.error,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                '直播接口请求失败',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w500,
-                  color: colorScheme.onSurface,
+      body: SafeArea(
+        top: true,
+        bottom: false,
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 32),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.error_outline,
+                  size: 48,
+                  color: colorScheme.error,
                 ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                controller.errorMessage.value.isNotEmpty
-                    ? controller.errorMessage.value
-                    : '请检查网络或配置',
-                style: TextStyle(
-                  fontSize: 14,
-                  color: colorScheme.outline,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 20),
-              FilledButton(
-                onPressed: () async {
-                  await Get.toNamed(AppPages.liveConfig);
-                  // 从配置页返回，强制显示 loading 重新加载
-                  controller.refreshChannels(showLoading: true);
-                },
-                style: FilledButton.styleFrom(
-                  backgroundColor: colorScheme.primary,
-                  foregroundColor: colorScheme.onPrimary,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+                const SizedBox(height: 16),
+                Text(
+                  '直播接口请求失败',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                    color: colorScheme.onSurface,
                   ),
                 ),
-                child: const Text('直播配置'),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Text(
+                  controller.errorMessage.value.isNotEmpty
+                      ? controller.errorMessage.value
+                      : '请检查网络或配置',
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: colorScheme.outline,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: () async {
+                    await Get.toNamed(AppPages.liveConfig);
+                    // 从配置页返回，强制显示 loading 重新加载
+                    controller.refreshChannels(showLoading: true);
+                  },
+                  style: FilledButton.styleFrom(
+                    backgroundColor: colorScheme.primary,
+                    foregroundColor: colorScheme.onPrimary,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: const Text('直播配置'),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -205,74 +256,77 @@ class _LivePageState extends State<LivePage> {
     final msg = controller.errorMessage.value;
 
     // 判断是否是"无配置"的空状态
-    final isNoConfig = msg.isEmpty ||
-        msg.contains('暂无直播配置') ||
-        msg.contains('暂无有效的直播配置');
+    final isNoConfig =
+        msg.isEmpty || msg.contains('暂无直播配置') || msg.contains('暂无有效的直播配置');
 
     if (isNoConfig) {
       // ===== 空状态：未添加任何配置 =====
       return Scaffold(
         backgroundColor: Colors.transparent,
         appBar: null,
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 32),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Container(
-                  width: 88,
-                  height: 88,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: colorScheme.primary.withValues(alpha: 0.1),
-                  ),
-                  child: Icon(
-                    Icons.live_tv_outlined,
-                    size: 40,
-                    color: colorScheme.primary,
-                  ),
-                ),
-                const SizedBox(height: 20),
-                Text(
-                  '还没有直播配置',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '添加直播源后即可观看电视直播',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: colorScheme.outline,
-                    height: 1.5,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 24),
-                FilledButton.icon(
-                  onPressed: () async {
-                    await Get.toNamed(AppPages.liveConfig);
-                    controller.refreshChannels(showLoading: true);
-                  },
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: colorScheme.onPrimary,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 18,
-                      vertical: 12,
+        body: SafeArea(
+          top: true,
+          bottom: false,
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 32),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 88,
+                    height: 88,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: colorScheme.primary.withValues(alpha: 0.1),
                     ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
+                    child: Icon(
+                      Icons.live_tv_outlined,
+                      size: 40,
+                      color: colorScheme.primary,
                     ),
                   ),
-                  icon: const Icon(Icons.add, size: 18),
-                  label: const Text('添加直播配置'),
-                ),
-              ],
+                  const SizedBox(height: 20),
+                  Text(
+                    '还没有直播配置',
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w600,
+                      color: colorScheme.onSurface,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    '添加直播源后即可观看电视直播',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colorScheme.outline,
+                      height: 1.5,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    onPressed: () async {
+                      await Get.toNamed(AppPages.liveConfig);
+                      controller.refreshChannels(showLoading: true);
+                    },
+                    style: FilledButton.styleFrom(
+                      backgroundColor: colorScheme.primary,
+                      foregroundColor: colorScheme.onPrimary,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 18,
+                        vertical: 12,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('添加直播配置'),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -284,9 +338,9 @@ class _LivePageState extends State<LivePage> {
   }
 
   Widget _buildNormalContent(BuildContext context) {
-    final viewPadding = MediaQuery.viewPaddingOf(context);
-    final removeSafeArea = PlayerPref.removeSafeArea;
-    final double topPadding = removeSafeArea ? 0.0 : viewPadding.top;
+    // 主壳放行后 body 从 y=0 开始，padding.top 才是当前有效状态栏高度。
+    // viewPadding 经过外层 Scaffold 扣除后为 0，不能再用于直播画面避让。
+    final double topPadding = MediaQuery.paddingOf(context).top;
 
     return Scaffold(
       backgroundColor: Colors.transparent,
@@ -325,39 +379,41 @@ class _LivePageState extends State<LivePage> {
         ? colorScheme.surface.withValues(alpha: isDark ? 0.72 : 0.62)
         : colorScheme.surface;
 
-    return Column(
-      children: [
-        if (topPadding > 0) SizedBox(height: topPadding),
-        AspectRatio(
-          aspectRatio: 16 / 9,
-          child: playerWidget,
-        ),
-        // 视频下方整块区域：信息栏 + 频道区共用一层底
-        Expanded(
-          child: ColoredBox(
-            color: bottomBg,
-            child: Column(
-              children: [
-                const LiveChannelInfoBar(),
-                // 1px 极淡分割线（不再用 6px 间隙）
-                Divider(
-                  height: 1,
-                  thickness: 1,
-                  color: colorScheme.outline.withValues(alpha: 0.08),
-                ),
-                Expanded(
-                  child: Row(
-                    children: const [
-                      LiveGroupList(width: 110, isDesktop: false),
-                      Expanded(child: LiveChannelList()),
-                    ],
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: liveOverBlackSystemChrome(),
+      child: Column(
+        children: [
+          buildLiveMobileVideoStage(
+            player: playerWidget,
+            safeTop: topPadding,
+          ),
+          // 视频下方整块区域：信息栏 + 频道区共用一层底
+          Expanded(
+            child: ColoredBox(
+              color: bottomBg,
+              child: Column(
+                children: [
+                  const LiveChannelInfoBar(),
+                  // 1px 极淡分割线（不再用 6px 间隙）
+                  Divider(
+                    height: 1,
+                    thickness: 1,
+                    color: colorScheme.outline.withValues(alpha: 0.08),
                   ),
-                ),
-              ],
+                  const Expanded(
+                    child: Row(
+                      children: [
+                        LiveGroupList(width: 110, isDesktop: false),
+                        Expanded(child: LiveChannelList()),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

@@ -40,6 +40,17 @@ abstract final class HikerHostCryptoTransform {
     final params = mode == 'ECB'
         ? pc.KeyParameter(normalizedKey)
         : pc.ParametersWithIV(pc.KeyParameter(normalizedKey), iv);
+    // CTR 是流模式，输入长度不要求按 AES 块大小对齐。
+    if (mode == 'CTR') {
+      final stream = CTRStreamCipher(blockCipher)
+        ..init(
+          normalizedOperation == 'encrypt',
+          pc.ParametersWithIV(pc.KeyParameter(normalizedKey), iv),
+        );
+      final output = Uint8List(input.length);
+      stream.processBytes(input, 0, input.length, output, 0);
+      return base64Encode(output);
+    }
     blockMode.init(normalizedOperation == 'encrypt', params);
     final payload = normalizedOperation == 'encrypt'
         ? _applyCipherPadding(input, blockMode.blockSize, padding)
