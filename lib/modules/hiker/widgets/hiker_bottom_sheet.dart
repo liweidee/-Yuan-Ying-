@@ -144,6 +144,7 @@ Future<T?> showHikerDraggableBottomSheet<T>({
   )
   builder,
   bool showHandle = true,
+  double? handleContentGap,
   double? initialSize,
   double? minSize,
   double? maxSize,
@@ -167,6 +168,7 @@ Future<T?> showHikerDraggableBottomSheet<T>({
       final sheet = HikerInteractionTheme(
         child: HikerDraggableSheet(
           showHandle: showHandle,
+          handleContentGap: handleContentGap,
           initialFactor: initialSize,
           minFactor: minSize,
           maxFactor: maxSize,
@@ -192,6 +194,7 @@ class HikerDraggableSheet extends StatefulWidget {
     super.key,
     required this.builder,
     this.showHandle = true,
+    this.handleContentGap,
     this.initialFactor,
     this.minFactor,
     this.maxFactor,
@@ -207,6 +210,7 @@ class HikerDraggableSheet extends StatefulWidget {
   )
   builder;
   final bool showHandle;
+  final double? handleContentGap;
   final double? initialFactor;
   final double? minFactor;
   final double? maxFactor;
@@ -636,16 +640,16 @@ class _HikerDraggableSheetState extends State<HikerDraggableSheet> {
                         _dragResize(details, screenHeight),
                     child: const SizedBox(
                       width: double.infinity,
-                      height: 24,
                       child: Center(
-                        child: BottomSheetDragHandle(margin: EdgeInsets.zero),
+                        child: BottomSheetDragHandle(),
                       ),
                     ),
                   ),
                 if (widget.showHandle)
-                  const SizedBox(
+                  SizedBox(
                     key: BottomSheetLayout.contentGapKey,
-                    height: BottomSheetLayout.contentGap,
+                    height:
+                        widget.handleContentGap ?? BottomSheetLayout.contentGap,
                   ),
                 Expanded(
                   child: Builder(

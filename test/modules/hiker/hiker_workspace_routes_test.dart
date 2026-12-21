@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -11,6 +12,7 @@ import 'package:yuanying/modules/hiker/controllers/hiker_controller.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_workspace_controller.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_context.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_result.dart';
+import 'package:yuanying/modules/hiker/models/hiker_import_request.dart';
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
@@ -27,6 +29,7 @@ import 'package:yuanying/modules/hiker/views/hiker_search_results_page.dart';
 import 'package:yuanying/modules/hiker/views/hiker_workspace_page.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_home_search_sheet.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_import_source_sheet.dart';
 
 void main() {
   late Directory temp;
@@ -105,6 +108,51 @@ void main() {
     await tester.drag(find.byType(ListView).first, const Offset(0, -520));
     await tester.pump();
     expect(find.text('开发者手册'), findsOneWidget);
+  });
+
+  testWidgets('专用云口令解析期间来源面板保持显示，不露出普通工作台', (tester) async {
+    final resolver = Completer<bool>();
+    HikerImportSource? selected = HikerImportSource.link;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                onPressed: () async {
+                  selected = await showHikerImportSourceSheet(
+                    context: context,
+                    onClipboardSelected: (_) => resolver.future,
+                  );
+                },
+                child: const Text('打开来源'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开来源'));
+    await tester.pumpAndSettle();
+    await tester.tap(
+      find.byKey(const ValueKey('hiker-import-source-clipboard')),
+    );
+    await tester.pump();
+
+    expect(
+      find.byKey(const ValueKey('hiker-import-source-sheet')),
+      findsOneWidget,
+    );
+    expect(find.text('正在解析并直达专用页面…'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+    resolver.complete(true);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('hiker-import-source-sheet')),
+      findsNothing,
+    );
+    expect(selected, isNull);
   });
 
   testWidgets('顶部搜索、历史与收藏入口直接打开对应页面', (tester) async {
@@ -436,6 +484,58 @@ void main() {
     expect(rules.rule('新增返回规则'), isNotNull);
   });
 
+  testWidgets('编辑非当前小程序后留在原 Tab，并显示底部打开条', (tester) async {
+    const current = HikerRule(
+      raw: {
+        'title': '当前规则',
+        'url': 'https://example.com/current',
+        'find_rule': 'js:setResult([])',
+      },
+    );
+    const other = HikerRule(
+      raw: {
+        'title': '编辑目标规则',
+        'url': 'https://example.com/other',
+        'find_rule': 'js:setResult([])',
+      },
+    );
+    await tester.runAsync(() => rules.writeRules(const [current, other]));
+    await tester.pumpWidget(
+      GetMaterialApp(
+        home: HikerWorkspacePage(
+          runtimeFactory: () => _DetailRuntime(rules),
+        ),
+        getPages: [
+          GetPage(
+            name: AppPages.hikerRuleEdit,
+            page: () => const _FakeExistingRuleEditorPage(),
+          ),
+        ],
+      ),
+    );
+    await _pumpUntil(tester, find.byTooltip('小程序管理'));
+    final workspaceController = Get.find<HikerWorkspaceController>();
+    workspaceController.selectTab(
+      workspaceController.tabIdForRule(current.title),
+    );
+    await tester.pump();
+    await _pumpUntil(tester, find.text('进入详情'));
+
+    await tester.longPress(find.text(other.title));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑小程序'));
+    await tester.pumpAndSettle();
+    expect(find.byType(_FakeExistingRuleEditorPage), findsOneWidget);
+    await tester.tap(find.text('模拟保存已有规则'));
+    await tester.pumpAndSettle();
+
+    // 883 MainActivity 只刷新规则并在“保存规则 ≠ 当前页”时显示打开条，
+    // 不会自动切到刚编辑的小程序。
+    expect(workspaceController.activeRuleTitle, current.title);
+    expect(find.byType(_FakeExistingRuleEditorPage), findsNothing);
+    expect(find.text('已更新“编辑目标规则”'), findsOneWidget);
+  });
+
   testWidgets('搜索地址替换保留原始关键词，避免规则二次编码后搜索为空', (tester) async {
     final runtime = _UrlCaptureSearchRuntime(rules);
     const rule = HikerRule(
@@ -615,6 +715,35 @@ class _FakeRuleEditorPage extends StatelessWidget {
             if (context.mounted) Navigator.of(context).pop(rule);
           },
           child: const Text('模拟保存并返回'),
+        ),
+      ),
+    );
+  }
+}
+
+class _FakeExistingRuleEditorPage extends StatelessWidget {
+  const _FakeExistingRuleEditorPage();
+
+  @override
+  Widget build(BuildContext context) {
+    final arguments = Get.arguments;
+    final rule = arguments is Map ? arguments['rule'] as HikerRule? : null;
+    return Scaffold(
+      appBar: AppBar(title: const Text('编辑已有小程序测试页')),
+      body: Center(
+        child: FilledButton(
+          onPressed: () {
+            if (rule == null) return;
+            (Get.isRegistered<HikerCreatedRulePromptStore>()
+                    ? Get.find<HikerCreatedRulePromptStore>()
+                    : Get.put(
+                        HikerCreatedRulePromptStore(),
+                        permanent: true,
+                      ))
+                .reportSaved(rule, created: false);
+            if (context.mounted) Navigator.of(context).pop(rule);
+          },
+          child: const Text('模拟保存已有规则'),
         ),
       ),
     );

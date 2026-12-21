@@ -35,6 +35,9 @@ Future<HikerHomeSearchRequest?> showHikerHomeSearchSheet({
     initialSize: BottomSheetLayout.draggableInitialFactor,
     minSize: BottomSheetLayout.draggableMinFactor,
     maxSize: BottomSheetLayout.maxHeightFactor,
+    // 标题在 44dp 行内垂直居中，渲染文本距内容区顶部约 9.5dp；补 2.5dp
+    // 后，手柄底部到标题顶部的实际距离与首页全部分类弹窗的 12dp 一致。
+    handleContentGap: 2.5,
     borderRadius: Style.mdRadius,
     builder: (context, scrollController) => HikerHomeSearchSheet(
       rules: rules,
@@ -240,7 +243,7 @@ class _HikerHomeSearchSheetState extends State<HikerHomeSearchSheet> {
           child: Column(
             children: [
               Padding(
-                padding: EdgeInsets.fromLTRB(18, compact ? 0 : 2, 14, 6),
+                padding: const EdgeInsets.fromLTRB(18, 2, 14, 6),
                 child: Row(
                   children: [
                     const Text(

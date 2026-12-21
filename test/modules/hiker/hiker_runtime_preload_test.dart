@@ -6,8 +6,10 @@ import 'package:hive_ce/hive.dart';
 import 'package:yuanying/http/init.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_content_controller.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_context.dart';
+import 'package:yuanying/modules/hiker/models/hiker_home_theme.dart';
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
+import 'package:yuanying/modules/hiker/services/hiker_home_dynamic_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_import_script_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
@@ -53,13 +55,34 @@ void main() {
             'path': 'import',
             'rule':
                 'js:function cloudimport(){'
-                'return "hiker://page/importConfirm?rule=聚阅";'
+                'if(!input.includes("XdfGQdw+1AZe6ajgwIxRJVgwishMfsgsQ1n0jNVgqndZKGLy9eJwlbW7FN/8uJ9a")){'
+                'return "toast:云口令内容丢失";'
+                '}'
+                'return "hiker://page/importConfirm?rule=聚阅&from=input";'
                 '}\$.exports=cloudimport();',
           },
         ],
       },
     );
-    await store.writeRules([rule]);
+    const protocolRule = HikerRule(
+      raw: <String, dynamic>{
+        'title': '子页协议回归',
+        'url': 'hiker://empty',
+        // 非 import 包装形式的 preRule 声明；页面主脚本依赖其中的 codePath。
+        'preRule': 'js:var codePath="模块";',
+        'pages': <Map<String, String>>[
+          <String, String>{
+            'name': '详情',
+            'path': 'detail',
+            'rule':
+                'js:setStrResult(JSON.stringify({'
+                'codePath:codePath,url:MY_URL,id:MY_PARAMS.id,rule:MY_PARAMS.rule'
+                '}));',
+          },
+        ],
+      },
+    );
+    await store.writeRules([rule, protocolRule]);
 
     server.listen((request) async {
       final path = request.uri.path;
@@ -147,6 +170,18 @@ void main() {
       ),
     );
     expect(initialized.error, isNull);
+    final codePathProbe = await runtime.execute(
+      HikerExecutionContext(
+        rule: rule,
+        type: HikerExecutionType.eval,
+        scriptOverride: 'setStrResult(String(codePath));',
+      ),
+    );
+    expect(codePathProbe.error, isNull);
+    expect(
+      codePathProbe.rawResult,
+      'http://127.0.0.1:${server.port}/',
+    );
     final first = await runtime.execute(
       HikerExecutionContext(
         rule: rule,
@@ -322,7 +357,7 @@ setStrResult(String(new java.lang.String(plain.toByteArray(), 'UTF-8')));
     expect(javaValues.rawResult, 'true|true|2');
 
     const token =
-        '云口令：聚阅接口￥test￥2k动漫(云6)'
+        r'云口令：聚阅接口￥XdfGQdw+1AZe6ajgwIxRJVgwishMfsgsQ1n0jNVgqndZKGLy9eJwlbW7FN/8uJ9a￥2k动漫(云6)'
         '@import=js:\$.require("hiker://page/import?rule=聚阅");';
     final imported = await HikerImportScriptService(
       store,
@@ -332,7 +367,7 @@ setStrResult(String(new java.lang.String(plain.toByteArray(), 'UTF-8')));
     expect(imported.handoff?.ruleTitle, '聚阅');
     expect(
       imported.handoff?.url,
-      'hiker://page/importConfirm?rule=聚阅',
+      'hiker://page/importConfirm?rule=聚阅&from=input',
     );
 
     // @rule 卡片与 @lazyRule 都必须保留原小程序的 preRule。否则 goPreRule
@@ -359,6 +394,51 @@ setStrResult(String(new java.lang.String(plain.toByteArray(), 'UTF-8')));
     expect(detailController.error.value, isEmpty);
     expect(detailController.items.single.title, '详情已加载');
     expect(detailController.title.value, '详情卡片');
+
+    // 默认主题的收藏卡片直接进入 flutter_js 执行。HTML 标签里的 `<`
+    // 不能携带反斜杠，否则 iOS JavaScriptCore 会把文案错误渲染成“珍藏”。
+    final defaultTheme = HikerHomeTheme.builtInDefault();
+    final collectionModule = defaultTheme.modules.firstWhere(
+      (module) => module.name == '收藏卡片',
+    );
+    final collectionFields = await HikerHomeDynamicService(runtime)
+        .evaluateBatch(defaultTheme, [
+          HikerHomeDynamicTask(
+            module: collectionModule,
+            order: 0,
+            resolveFields: true,
+            deferUrl: true,
+          ),
+        ]);
+    expect(collectionFields.error, isNull);
+    final collectionTitle =
+        collectionFields.entries.single.fields['title'] ?? '';
+    expect(collectionTitle, startsWith('““””我的收藏\n\n<small>'));
+    expect(collectionTitle, endsWith('条珍藏</small>'));
+    expect(collectionTitle, isNot(contains(r'\')));
+    expect(collectionTitle, isNot(contains('\u0000')));
+
+    // 子页也必须像 883 临时规则一样继承父 preRule。此前独立 preRule 已跑
+    // 完，但主页面是另一个 JS 引擎实例，codePath 因此在真实云口令页报错。
+    final protocolController = HikerContentController(
+      protocolRule,
+      store,
+      runtime: runtime,
+    );
+    await protocolController.openUrl(
+      'hiker://page/detail?rule=子页协议回归&id=abc%2F123#immersiveTheme#',
+    );
+    expect(protocolController.error.value, isEmpty);
+    expect(protocolController.pageRule?.path, 'detail');
+    final protocolPayload =
+        jsonDecode(protocolController.items.single.title)
+            as Map<String, dynamic>;
+    expect(protocolPayload, <String, dynamic>{
+      'codePath': '模块',
+      'url': 'hiker://page/detail?rule=子页协议回归&id=abc%2F123',
+      'id': 'abc/123',
+      'rule': '子页协议回归',
+    });
 
     HikerRuntimeVariables.clearAll();
     await Hive.close();

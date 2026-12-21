@@ -66,6 +66,9 @@ Future<HikerManagerPanelResult?> showHikerManagerPanel(
     initialSize: BottomSheetLayout.draggableInitialFactor,
     minSize: BottomSheetLayout.draggableMinFactor,
     maxSize: BottomSheetLayout.maxHeightFactor,
+    // 标题在标准 AppBar 内渲染文本距顶约 14dp；仅将标题自身上移 2dp，
+    // 不改 AppBar 与列表高度，手柄底部到标题顶部的距离即为全局 12dp。
+    handleContentGap: 0,
     borderRadius: Style.mdRadius,
     builder: (sheetContext, scrollController) => MediaQuery.removePadding(
       context: sheetContext,
@@ -391,7 +394,10 @@ class _HikerPageState extends State<HikerPage>
                     ),
                   )
                 : null,
-            title: Text(_currentTitle()),
+            title: Transform.translate(
+              offset: Offset(0, widget.embedded ? -2 : 0),
+              child: Text(_currentTitle()),
+            ),
             actions: [
               if (_sortingMode) ...[
                 TextButton(

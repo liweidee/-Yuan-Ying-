@@ -37,8 +37,31 @@ class HikerResultBarNotice {
 /// 工作台展示前还会比较当前选中的 Tab，当前就在目标规则时不显示。
 class HikerCreatedRulePromptStore extends GetxController {
   final Rxn<HikerResultBarNotice> pending = Rxn<HikerResultBarNotice>();
+  Object? _presentationHost;
+  bool Function()? _presentationHostVisible;
 
   bool get hasPending => pending.value != null;
+
+  /// 工作台挂载后接管保存反馈：能显示底部打开条时由它显示，其他情况由它
+  /// 补发普通保存 toast。这样不会出现两套反馈各自判断而产生重叠。
+  bool get hasPresentationHost =>
+      _presentationHost != null && (_presentationHostVisible?.call() ?? true);
+
+  void attachPresentationHost(
+    Object host, {
+    bool Function()? isVisible,
+  }) {
+    _presentationHost = host;
+    _presentationHostVisible = isVisible;
+  }
+
+  void detachPresentationHost(Object host) {
+    if (!identical(_presentationHost, host)) return;
+    _presentationHost = null;
+    _presentationHostVisible = null;
+  }
+
+  static const savedToastMessage = '小程序已保存';
 
   void publishCreated(HikerRule rule) {
     pending.value = HikerResultBarNotice.created(rule);

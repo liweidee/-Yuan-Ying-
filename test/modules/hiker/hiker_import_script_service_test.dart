@@ -29,9 +29,9 @@ void main() {
     if (temp.existsSync()) await temp.delete(recursive: true);
   });
 
-  test('@import=js 使用最后一行作为 input 并交接目标小程序页面', () async {
+  test('@import=js 使用无 MY_RULE 的 eval 入口并交接目标小程序页面', () async {
     const token =
-        '云口令：聚阅接口￥XdfGQdw￥2k动漫(云6)'
+        r'云口令：聚阅接口￥XdfGQdw+1AZe6ajgwIxRJVgwishMfsgsQ1n0jNVgqndZKGLy9eJwlbW7FN/8uJ9a￥2k动漫(云6)'
         '@import=js:\$.require("hiker://page/import?rule=聚阅");';
     final runtime = _ImportPageRuntime(store);
     final outcome = await HikerImportScriptService(
@@ -40,8 +40,16 @@ void main() {
     ).execute(token);
 
     expect(outcome.error, isNull);
-    expect(runtime.context?.rule.title, '聚阅');
-    expect(runtime.context?.input, '云口令：聚阅接口￥XdfGQdw￥2k动漫(云6)');
+    // 883 AutoImportHelper 走 JSEngine.evalJS(script, input)，规则对象为
+    // null。它不会挂载“聚阅”的 preRule；页面由 require 自己按 rule 加载。
+    expect(runtime.context?.type, HikerExecutionType.eval);
+    expect(runtime.context?.rule.title, isEmpty);
+    expect(runtime.context?.rule.preRule, isEmpty);
+    expect(runtime.context?.url, 'hiker://empty');
+    expect(
+      runtime.context?.input,
+      r'云口令：聚阅接口￥XdfGQdw+1AZe6ajgwIxRJVgwishMfsgsQ1n0jNVgqndZKGLy9eJwlbW7FN/8uJ9a￥2k动漫(云6)',
+    );
     expect(outcome.handoff?.ruleTitle, '聚阅');
     expect(
       outcome.handoff?.url,

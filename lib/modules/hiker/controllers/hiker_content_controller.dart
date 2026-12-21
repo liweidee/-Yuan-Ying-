@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -206,6 +207,35 @@ List<String> hikerPictureUrls(String value) {
       .toList(growable: false);
 }
 
+/// 按海阔 883 `PageParser.getNextPage` 解析 `hiker://page/...` 的执行参数。
+///
+/// 页面 URL 查询参数是普通跳转的 `MY_PARAMS`；点击项带有 `extra` 时，与
+/// 883 的临时规则一致，由整个 `extra` 对象覆盖。`MY_URL` 优先取页面查询
+/// 参数里的 `url`，其次是 `extra.url`，都没有时才是完整的页面 URL。
+@visibleForTesting
+({Map<String, dynamic> params, String url}) resolveHikerPageInvocation({
+  required String pageUrl,
+  Map<String, dynamic> itemParams = const <String, dynamic>{},
+}) {
+  final uri = Uri.tryParse(pageUrl);
+  final query = <String, dynamic>{
+    if (uri != null)
+      for (final entry in uri.queryParameters.entries) entry.key: entry.value,
+  };
+  final effectiveParams = itemParams.isNotEmpty
+      ? Map<String, dynamic>.unmodifiable(itemParams)
+      : Map<String, dynamic>.unmodifiable(query);
+  final String targetUrl;
+  if (uri != null && uri.queryParameters.containsKey('url')) {
+    targetUrl = uri.queryParameters['url'] ?? '';
+  } else if (itemParams.containsKey('url') && itemParams['url'] != null) {
+    targetUrl = itemParams['url'].toString();
+  } else {
+    targetUrl = pageUrl;
+  }
+  return (params: effectiveParams, url: targetUrl);
+}
+
 class HikerContentController extends GetxController {
   HikerContentController(
     this.rule,
@@ -216,6 +246,8 @@ class HikerContentController extends GetxController {
     this.webRuleExecutor,
     this.activityStore,
     this.initialContentRecord,
+    this.initialImportHandoffUrl = '',
+    this.initialImportHandoffTitle = '云口令导入',
     this.isUiVisible,
   }) : runtime =
            runtime ??
@@ -242,6 +274,8 @@ class HikerContentController extends GetxController {
   final HikerWebRuleExecutor? webRuleExecutor;
   final HikerContentActivityStore? activityStore;
   final HikerContentRecord? initialContentRecord;
+  final String initialImportHandoffUrl;
+  final String initialImportHandoffTitle;
   final bool Function()? isUiVisible;
   late String sessionKey;
 
@@ -295,6 +329,7 @@ class HikerContentController extends GetxController {
   final isCurrentContentCollected = false.obs;
   final hasCurrentContent = false.obs;
   final history = <_HikerPageFrame>[];
+  bool _dedicatedImportRoot = false;
 
   HikerPageRule? pageRule;
   HikerRule? _activeRule;
@@ -311,7 +346,6 @@ class HikerContentController extends GetxController {
   String sortName = '';
   String sortUrl = '';
   Future<void> _interactionTail = Future<void>.value();
-  Future<void>? _initialLoad;
   HikerContentRecord? _currentContentRecord;
 
   String get displayTitle {
@@ -327,6 +361,12 @@ class HikerContentController extends GetxController {
   }
 
   HikerContentRecord? get currentContentRecord => _currentContentRecord;
+
+  /// 当前会话是否由聚阅类专用口令创建，且临时页面就是会话根路由。
+  ///
+  /// 这种会话不属于用户正常打开的聚阅首页；退出后必须销毁，下一次点进
+  /// 聚阅 Tab 才会重新执行正常首页，而不是复用一个 importConfirm 根页。
+  bool get isDedicatedImportRoot => _dedicatedImportRoot;
 
   /// 从内容历史/收藏重新进入已保存的具体内容。
   Future<void> openContentRecord(HikerContentRecord record) async {
@@ -463,9 +503,16 @@ class HikerContentController extends GetxController {
     pageFlags.value = HikerUrlFlags.parse(rule.url);
     final record = initialContentRecord;
     if (record != null) {
-      _initialLoad = openContentRecord(record);
+      unawaited(openContentRecord(record));
+    } else if (initialImportHandoffUrl.trim().isNotEmpty) {
+      unawaited(
+        openImportHandoffPage(
+          initialImportHandoffUrl,
+          itemTitle: initialImportHandoffTitle,
+        ),
+      );
     } else {
-      _initialLoad = _openInitial();
+      unawaited(_openInitial());
     }
   }
 
@@ -478,20 +525,63 @@ class HikerContentController extends GetxController {
     );
   }
 
-  /// 打开小程序专用口令交给本规则处理的页面。
+  /// 直接将小程序专用口令交给它指定的页面，并把该页面作为本会话根路由。
   ///
-  /// 工作台新建会话后，根首页仍在异步执行；若此时直接打开 importConfirm，
-  /// 空列表不会写入历史栈，确认页就会冒充首页。先等待根页完成，再压入导入
-  /// 页面。同时修复热更新前已经以确认页作为根页的旧会话。
+  /// 海阔 883 的云口令入口用 `PageParser.getNextPage` 创建临时规则并启动
+  /// 新页面，不先加载原小程序首页，也没有“返回原首页”这一帧。缓存会话
+  /// 收到新的专用口令时同样重置为这个根路由，避免返回时落回旧首页。
   Future<void> openImportHandoffPage(
     String url, {
     String itemTitle = '云口令导入',
   }) async {
-    await _initialLoad;
-    if (history.isEmpty && pageRule?.path == 'importConfirm') {
-      await _openInitial();
+    _dedicatedImportRoot = true;
+    final previousSessionKey = sessionKey;
+    final closingInput = currentUrl;
+    // onClose 属于旧页面清理，不能让它在目标子页视图建立前制造一帧
+    // “聚阅首页/中转 loading”。emitListeners 会同步捕获监听器列表，随后
+    // 清空注册不会影响已开始的回调；目标页状态在下面同步切换。
+    unawaited(
+      runtime.emitListeners(
+        previousSessionKey,
+        'onClose',
+        input: closingInput,
+      ),
+    );
+    runtime.clearListeners(previousSessionKey);
+    for (final frame in history) {
+      runtime.clearListeners(frame.sessionKey);
     }
-    await openUrl(url, itemTitle: itemTitle);
+    history.clear();
+    runGeneration++;
+    _showRulePreviewForRun = false;
+    loading.value = false;
+    ruleLoading.value = false;
+    loadingOverlayEnabled.value = true;
+    showTopPageProgress.value = false;
+    loadingNext.value = false;
+    _pendingPageFlags = null;
+    pageRule = null;
+    _activeRule = rule;
+    _activeType = null;
+    currentUrl = '';
+    title.value = itemTitle.trim().isEmpty ? '云口令导入' : itemTitle.trim();
+    pagePic.value = '';
+    items.clear();
+    warnings.clear();
+    error.value = '';
+    pageFlags.value = HikerUrlFlags.parse(rule.url);
+    _currentContentRecord = null;
+    hasCurrentContent.value = false;
+    isCurrentContentCollected.value = false;
+    _resetPaging();
+    sessionKey = _newSessionKey();
+    await openUrl(
+      url,
+      itemTitle: itemTitle,
+      rememberCurrent: false,
+      recordContentVisit: false,
+      persistHistory: false,
+    );
   }
 
   Future<void> refreshPage({bool showRulePreview = false}) =>
@@ -1066,18 +1156,19 @@ class HikerContentController extends GetxController {
         showHikerToast('找不到小程序页面：$pagePath');
         return;
       }
-      final queryUrl = pageUrl.trim().isNotEmpty
-          ? pageUrl.trim()
-          : (uri?.queryParameters['url'] ?? url);
+      final pageInvocation = resolveHikerPageInvocation(
+        pageUrl: url,
+        itemParams: itemParams,
+      );
       if (rememberCurrent) _rememberCurrent();
       _resetPaging();
       await _executeWithRule(
         targetRule,
         type: HikerExecutionType.home,
-        url: queryUrl,
+        url: pageInvocation.url,
         page: page,
         flagsOverride: flags,
-        params: itemParams,
+        params: pageInvocation.params,
         replaceVisiblePage: true,
         transitionTitle: itemTitle,
       );
@@ -3258,13 +3349,20 @@ return __handler(MY_PARAMS);
     loadingMessage.value = '加载中...';
     error.value = '';
     try {
-      if (_shouldRunPreRule(executionRule, type, page)) {
+      final skipPreRule =
+          flags.has('#noPre#') || executionRule.url.contains('#noPre#');
+      if (_shouldRunPreRule(
+        executionRule,
+        type,
+        page,
+        skipPreRule: skipPreRule,
+      )) {
         final preResult = await runtime.execute(
           _buildExecutionContext(
             executionRule,
             type: HikerExecutionType.preHome,
             url: url,
-            page: null,
+            page: page,
             params: params,
           ),
         );
@@ -3284,10 +3382,22 @@ return __handler(MY_PARAMS);
           page: page,
           input: input,
           params: params,
+          // 883 的 hiker://page 临时规则与父 preRule 在同一个 JSEngine 里
+          // 执行，preRule 顶部声明的函数/变量对页面正文可见。源影每次
+          // runtime.execute 都是独立 JS 实例，因此子页首屏需把 preRule
+          // 与正文合并到同一次执行；公共插件导入仍由 Hikerurl.goPreRule
+          // 在正文之前完成，避免声明丢失或只依赖“未定义”异常回退。
+          includePreRule: page != null && !skipPreRule,
         ),
       );
       if (generation != runGeneration) return;
-      if (_shouldRetryWithInlinePreRule(executionRule, type, page, result)) {
+      if (_shouldRetryWithInlinePreRule(
+        executionRule,
+        type,
+        page,
+        result,
+        skipPreRule: skipPreRule,
+      )) {
         debugPrint('[Hiker] preRule 独立执行成功，但主规则引用其声明；启用兼容合并回退');
         result = await runtime.execute(
           _buildExecutionContext(
@@ -3371,11 +3481,13 @@ return __handler(MY_PARAMS);
   bool _shouldRunPreRule(
     HikerRule executionRule,
     HikerExecutionType type,
-    HikerPageRule? page,
-  ) {
+    HikerPageRule? page, {
+    bool skipPreRule = false,
+  }) {
     return pageNumber.value == 1 &&
         type == HikerExecutionType.home &&
         page == null &&
+        !skipPreRule &&
         executionRule.preRule.trim().isNotEmpty &&
         !executionRule.url.contains('#noPre#');
   }
@@ -3384,10 +3496,12 @@ return __handler(MY_PARAMS);
     HikerRule executionRule,
     HikerExecutionType type,
     HikerPageRule? page,
-    HikerExecutionResult result,
-  ) {
+    HikerExecutionResult result, {
+    bool skipPreRule = false,
+  }) {
     if (type != HikerExecutionType.home ||
         page != null ||
+        skipPreRule ||
         result.error == null ||
         executionRule.preRule.trim().isEmpty ||
         executionRule.url.contains('#noPre#')) {

@@ -67,7 +67,10 @@ void main() {
       (module) => module.name == '收藏卡片',
     );
     expect(collectionModule.title, contains('collection.length'));
-    expect(collectionModule.title, contains(r'\<small>'));
+    expect(collectionModule.title, contains('<small>'));
+    // 默认主题会原样进入 JavaScript 字符串。HTML 标签里的 `<` 不是需要
+    // 转义的字符；保留反斜杠会被部分 JS 引擎错误解释成控制字符。
+    expect(collectionModule.title, isNot(contains(r'\<small>')));
 
     await tester.pumpWidget(
       MaterialApp(

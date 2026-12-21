@@ -8,6 +8,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
+import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_content_controller.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_controller.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_workspace_controller.dart';
@@ -199,6 +200,20 @@ void main() {
       closeTo(MediaQuery.sizeOf(sheetContext).height * 0.65, 0.01),
     );
     expect(find.byTooltip('关闭'), findsNothing);
+    final managerHandle = find.descendant(
+      of: find.byKey(const ValueKey('hiker-sheet-resize-handle')),
+      matching: find.byType(BottomSheetDragHandle),
+    );
+    final managerTitle = find
+        .descendant(
+          of: find.byType(HikerDraggableSheet),
+          matching: find.text('小程序'),
+        )
+        .first;
+    expect(
+      tester.getRect(managerTitle).top - tester.getRect(managerHandle).bottom,
+      closeTo(BottomSheetLayout.contentGap, 0.1),
+    );
     final managerSheet = tester.widget<HikerDraggableSheet>(
       find.byType(HikerDraggableSheet),
     );
@@ -407,6 +422,18 @@ void main() {
     expect(
       tester.widget<Text>(find.text('搜索小程序')).style?.fontSize,
       20,
+    );
+    final searchHandle = find.descendant(
+      of: find.byKey(const ValueKey('hiker-sheet-resize-handle')),
+      matching: find.byType(BottomSheetDragHandle),
+    );
+    final searchTitle = find.descendant(
+      of: find.byType(HikerHomeSearchSheet),
+      matching: find.text('搜索小程序'),
+    );
+    expect(
+      tester.getRect(searchTitle).top - tester.getRect(searchHandle).bottom,
+      closeTo(BottomSheetLayout.contentGap, 0.1),
     );
     final sheetSafeAreas = tester.widgetList<SafeArea>(
       find.descendant(

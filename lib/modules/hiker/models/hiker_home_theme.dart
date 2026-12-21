@@ -577,8 +577,7 @@ class HikerHomeTheme {
         ),
         HikerHomeModule(
           name: '收藏卡片',
-          title:
-              "@js:'““””我的收藏\\n\\n\\<small>'+collection.length+'条珍藏</small>'",
+          title: "@js:'““””我的收藏\\n\\n<small>'+collection.length+'条珍藏</small>'",
           url: 'hiker://collection',
           icon: '@js:colPicUrl',
           desc: '25',

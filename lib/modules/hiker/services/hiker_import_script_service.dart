@@ -1,4 +1,5 @@
 import 'package:yuanying/modules/hiker/models/hiker_execution_context.dart';
+import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 
@@ -90,9 +91,14 @@ class HikerImportScriptService {
 
     final result = await _runtimeFactory().execute(
       HikerExecutionContext(
-        rule: rule,
+        // 883 AutoImportHelper 调用的是 `JSEngine.evalJS(script, input)`，
+        // 该入口使用 `getMyRule(null)`，不会挂载目标小程序的 MY_RULE，也不会
+        // 执行它的 preRule。页面模块由脚本里的 `$.require("hiker://page/…")`
+        // 按 rule 查询参数单独加载；若这里带入真实规则，Hikerurl 会先跑
+        // 整个 preRule，导致无关插件异常或出现可见的根页中转状态。
+        rule: const HikerRule(raw: <String, dynamic>{}),
         type: HikerExecutionType.eval,
-        url: rule.url,
+        url: 'hiker://empty',
         input: invocation.input,
         scriptOverride: invocation.script,
       ),

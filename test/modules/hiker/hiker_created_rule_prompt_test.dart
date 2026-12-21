@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
@@ -34,6 +35,7 @@ void main() {
   });
 
   tearDown(() async {
+    SmartDialog.dismiss(status: SmartStatus.toast, force: true);
     Get.deleteAll(force: true);
     await Hive.close();
     if (temp.existsSync()) await temp.delete(recursive: true);
@@ -45,7 +47,10 @@ void main() {
   }) async {
     await tester.pumpWidget(
       MaterialApp(
-        builder: (context, child) => MediaQuery(data: media, child: child!),
+        builder: (context, child) => MediaQuery(
+          data: media,
+          child: FlutterSmartDialog.init()(context, child),
+        ),
         home: const HikerWorkspacePage(),
       ),
     );
@@ -149,6 +154,7 @@ void main() {
     await pumpWorkspace(tester);
     final prompts = Get.find<HikerCreatedRulePromptStore>();
     final workspaceController = Get.find<HikerWorkspaceController>();
+    expect(prompts.hasPresentationHost, isTrue);
     expect(find.byTooltip('小程序管理'), findsOneWidget);
     expect(rules.rule(rule.title), isNotNull);
 
@@ -193,11 +199,27 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byKey(const ValueKey('hiker-created-rule-bar')), findsNothing);
     expect(prompts.hasPending, isFalse);
+    // 打开条因“目标就是当前 Tab”被抑制时，普通保存反馈仍然保留。
+    expect(find.text('小程序已保存'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
 
     prompts.reportSaved(other, created: false);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('已更新“另一规则”'), findsOneWidget);
+  });
+
+  test('工作台卸载后保存提示回到独立 toast 通道', () {
+    final prompts = Get.find<HikerCreatedRulePromptStore>();
+    expect(prompts.hasPresentationHost, isFalse);
+    final host = Object();
+    var visible = false;
+    prompts.attachPresentationHost(host, isVisible: () => visible);
+    expect(prompts.hasPresentationHost, isFalse);
+    visible = true;
+    expect(prompts.hasPresentationHost, isTrue);
+    prompts.detachPresentationHost(host);
+    expect(prompts.hasPresentationHost, isFalse);
   });
 
   testWidgets('操作条的打开与忽略按钮分别回调', (tester) async {

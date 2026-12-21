@@ -37,6 +37,8 @@ import 'package:yuanying/modules/hiker/widgets/hiker_home_search_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_import_source_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_interaction_theme.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_runtime_plugin_guide.dart';
+import 'package:yuanying/modules/main/controllers/main_controller.dart';
+import 'package:yuanying/modules/setting/models/setting_pref.dart';
 import 'package:yuanying/models/common/nav_bar_config.dart';
 
 const Set<String> _hikerSessionMetadataKeys = <String>{
@@ -49,6 +51,22 @@ const Set<String> _hikerSessionMetadataKeys = <String>{
   'orderIndex',
   'selected',
 };
+
+bool _hikerWorkspaceWallpaperActive() {
+  try {
+    return SettingPref.bgActive;
+  } on Object {
+    // Widget tests and early bootstrap may render before settings storage opens.
+    return false;
+  }
+}
+
+@visibleForTesting
+bool hikerShouldDisposeSessionOnBack(HikerContentController? session) {
+  return session != null &&
+      session.isDedicatedImportRoot &&
+      session.history.isEmpty;
+}
 
 /// 只有会影响脚本执行的规则内容变化才允许回收已加载的小程序会话。
 ///
@@ -117,6 +135,10 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
     _createdRulePromptStore = Get.isRegistered<HikerCreatedRulePromptStore>()
         ? Get.find<HikerCreatedRulePromptStore>()
         : Get.put(HikerCreatedRulePromptStore(), permanent: true);
+    _createdRulePromptStore!.attachPresentationHost(
+      this,
+      isVisible: _isWorkspaceSelectedForFeedback,
+    );
     final ruleController = Get.isRegistered<HikerController>()
         ? Get.find<HikerController>()
         : Get.put(HikerController(ruleStore));
@@ -156,6 +178,7 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
     _rulesWorker?.dispose();
     _tabFeedbackWorker?.dispose();
     _createdRuleTimer?.cancel();
+    _createdRulePromptStore?.detachPresentationHost(this);
     _pageController.dispose();
     _cacheRevision.dispose();
     super.dispose();
@@ -206,7 +229,11 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
             await _navigateBackFromWorkspace();
           },
           child: Scaffold(
-            backgroundColor: Theme.of(context).colorScheme.surface,
+            // 壁纸模式由最外层 AppBackgroundLayer 统一铺底；工作台若继续画
+            // 不透明 surface，会把状态栏到详情页的连续背景整块盖住。
+            backgroundColor: _hikerWorkspaceWallpaperActive()
+                ? Colors.transparent
+                : Theme.of(context).colorScheme.surface,
             body: Stack(
               children: [
                 Positioned.fill(
@@ -620,6 +647,12 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
     final title = controller.activeRuleTitle;
     if (title == null) return;
     final session = _sessionControllers[title];
+    // 专用口令的确认页是临时会话根页，不是聚阅首页。退出时销毁整个临时
+    // 会话；否则下次点聚阅 Tab 仍会复用缓存并再次显示 importConfirm。
+    if (hikerShouldDisposeSessionOnBack(session)) {
+      _clearRuleSession(title);
+      return;
+    }
     if (session != null && session.loading.value && session.items.isNotEmpty) {
       return;
     }
@@ -664,11 +697,14 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
     }
     final signature = hikerRuleRuntimeSignature(rule);
     _sessionSignatures[title] = signature;
+    final handoff = _pendingImportHandoffs.remove(title);
     late final Widget page;
     page = HikerContentPage(
       key: ValueKey('hiker-workspace-$title-${_sessionEpoch++}'),
       rule: rule,
       runtime: widget.runtimeFactory?.call(),
+      initialImportHandoffUrl: handoff?.url ?? '',
+      initialImportHandoffTitle: handoff?.itemTitle ?? '云口令导入',
       embeddedInWorkspace: true,
       hideRootAppBar: true,
       onNavigateBack: _navigateBackFromWorkspace,
@@ -676,15 +712,6 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
       onControllerCreated: (value) {
         if (identical(_sessionWidgets[title], page)) {
           _sessionControllers[title] = value;
-          final handoff = _pendingImportHandoffs.remove(title);
-          if (handoff != null) {
-            unawaited(
-              value.openImportHandoffPage(
-                handoff.url,
-                itemTitle: handoff.itemTitle,
-              ),
-            );
-          }
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) setState(() {});
           });
@@ -757,7 +784,10 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
   }
 
   Future<void> _openImportFromWorkspace() async {
-    final source = await showHikerImportSourceSheet(context: context);
+    final source = await showHikerImportSourceSheet(
+      context: context,
+      onClipboardSelected: _resolveDedicatedClipboardHandoff,
+    );
     if (!mounted || source == null) return;
     HikerImportHandoff? handoff;
     await runHikerImportRequest(
@@ -774,6 +804,28 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
     _reconcileSessions();
     setState(() {});
     _scheduleCreatedRulePrompt();
+  }
+
+  /// 专用 `@import=js:` 口令在来源面板尚未关闭时完成解析，并直接切到目标
+  /// 子页。这样解析期间不会先露出普通工作台/原小程序首页，形成可见中转。
+  Future<bool> _resolveDedicatedClipboardHandoff(
+    BuildContext sheetContext,
+  ) async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (HikerImportScriptService.parse(text) == null) return false;
+    final outcome = await HikerImportScriptService(
+      controller.ruleStore,
+    ).execute(text);
+    if (!mounted) return true;
+    if (outcome.error != null) {
+      showHikerToast(outcome.error!);
+      return true;
+    }
+    if (outcome.handoff case final handoff?) {
+      _openImportHandoff(handoff);
+    }
+    return true;
   }
 
   Future<void> _openManager() async {
@@ -835,6 +887,7 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
     if (!mounted ||
         store == null ||
         !store.hasPending ||
+        !store.hasPresentationHost ||
         (ModalRoute.of(context)?.isCurrent == false)) {
       return;
     }
@@ -843,13 +896,26 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
     final rule = notice.rule;
     if (rule == null || controller.ruleForTitle(rule.title) == null) return;
     // 883 只在目标规则不是当前选中小程序 Tab 时提示打开。
-    if (controller.activeRuleTitle == rule.title) return;
+    if (controller.activeRuleTitle == rule.title) {
+      // 打开条被抑制时，保存反馈仍保留普通 toast；两条反馈始终只显示一条。
+      showHikerToast(HikerCreatedRulePromptStore.savedToastMessage);
+      return;
+    }
     _createdRuleTimer?.cancel();
     setState(() => _resultBarNotice = notice);
     _createdRuleTimer = Timer(
       HikerCreatedRuleBar.visibleDuration,
       _dismissCreatedRulePrompt,
     );
+  }
+
+  bool _isWorkspaceSelectedForFeedback() {
+    if (!Get.isRegistered<MainController>()) return true;
+    final main = Get.find<MainController>();
+    final index = main.selectedIndex.value;
+    return index >= 0 &&
+        index < main.navigationBars.length &&
+        main.navigationBars[index] == NavigationBarType.hiker;
   }
 
   void _dismissCreatedRulePrompt() {
@@ -940,7 +1006,6 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
     await controller.ruleController.load();
     if (!mounted) return;
     _reconcileSessions();
-    controller.selectTab(controller.tabIdForRule(saved.title));
     setState(() {});
   }
 
@@ -1281,7 +1346,7 @@ class _WorkspaceTabBarState extends State<_WorkspaceTabBar> {
                 _WorkspaceTopActionButton(
                   key: const ValueKey('hiker-workspace-action-import'),
                   tooltip: '导入小程序',
-                  icon: Icons.download_rounded,
+                  icon: Icons.content_paste_go_rounded,
                   onPressed: widget.onImport,
                 ),
                 _WorkspaceTopActionButton(

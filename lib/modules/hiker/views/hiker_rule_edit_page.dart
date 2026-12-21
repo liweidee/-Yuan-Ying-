@@ -11,6 +11,7 @@ import 'package:yuanying/modules/hiker/models/hiker_rule_draft.dart';
 import 'package:yuanying/modules/hiker/services/hiker_created_rule_prompt_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
+import 'package:yuanying/modules/hiker/services/hiker_ui_feedback.dart';
 import 'package:yuanying/modules/hiker/views/hiker_code_editor_page.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_action_dialog.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
@@ -1011,12 +1012,21 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
       await hiker.load();
       hiker.followGroupOf(saved);
     }
-    (Get.isRegistered<HikerCreatedRulePromptStore>()
-            ? Get.find<HikerCreatedRulePromptStore>()
-            : Get.put(HikerCreatedRulePromptStore(), permanent: true))
-        .reportSaved(saved, created: created, imported: _isImportedDraft);
+    final promptStore = Get.isRegistered<HikerCreatedRulePromptStore>()
+        ? Get.find<HikerCreatedRulePromptStore>()
+        : Get.put(HikerCreatedRulePromptStore(), permanent: true);
+    final deferredToWorkspace = promptStore.hasPresentationHost;
+    promptStore.reportSaved(
+      saved,
+      created: created,
+      imported: _isImportedDraft,
+    );
     if (!mounted) return;
-    SmartDialog.showToast('小程序已保存');
+    // 工作台接管时由它决定显示打开条还是普通 toast；没有工作台时保留
+    // 独立编辑页自己的保存提示，避免任何场景丢失反馈。
+    if (!deferredToWorkspace) {
+      showHikerToast(HikerCreatedRulePromptStore.savedToastMessage);
+    }
     _allowPop = true;
     Navigator.pop(context, saved);
   }

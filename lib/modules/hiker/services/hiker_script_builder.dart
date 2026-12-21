@@ -56,6 +56,50 @@ abstract final class HikerScriptBuilder {
       'AppleWebKit/537.36 (KHTML, like Gecko) '
       'Chrome/120.0.0.0 Safari/537.36';
 
+  /// 聚阅部分版本的 `SrcJuPublic.js` 会读取全局 `codePath`，却漏掉声明。
+  /// 作为宿主兼容垫片，只有脚本未自行声明/赋值时才从 initConfig 推导；
+  /// 脚本显式设置的值始终优先，不写入官方 plugin.js 资产。
+  static const _codePathCompatPrelude = r'''
+(function() {
+  try {
+    globalThis.__hikerCodePathAutoValue =
+      String(globalThis.__hikerCodePathAutoValue || '');
+    globalThis.__hikerSyncCodePath = function(cfg) {
+      var autoValue = String(globalThis.__hikerCodePathAutoValue || '');
+      var current = globalThis.codePath;
+      if (typeof current !== 'undefined' && current !== autoValue) return;
+      cfg = cfg || {};
+      var entry = cfg.codePath || cfg.聚阅 || '';
+      if (!entry) {
+        var keys = Object.keys(cfg);
+        for (var i = 0; i < keys.length; i++) {
+          var value = cfg[keys[i]];
+          if (typeof value === 'string' &&
+              /^https?:\/\/.*\.js(?:[?#].*)?$/i.test(value)) {
+            entry = value;
+            break;
+          }
+        }
+      }
+      var derived = String(entry || '').replace(/[^/]*$/, '');
+      globalThis.__hikerCodePathAutoValue = derived;
+      globalThis.codePath = derived;
+    };
+    if (typeof globalThis.initConfig === 'function' &&
+        !globalThis.__hikerInitConfigCodePathWrapped) {
+      globalThis.__hikerInitConfigCodePathWrapped = true;
+      var originalInitConfig = globalThis.initConfig;
+      globalThis.initConfig = function(obj) {
+        var result = originalInitConfig.call(this, obj);
+        globalThis.__hikerSyncCodePath(globalThis.config || {});
+        return result;
+      };
+    }
+    globalThis.__hikerSyncCodePath(globalThis.config || {});
+  } catch (_) {}
+})();
+''';
+
   static HikerScriptProgram build(HikerExecutionContext context) {
     final page = context.page;
     final runtimeRule = <String, dynamic>{
@@ -67,8 +111,8 @@ abstract final class HikerScriptBuilder {
     };
     _transformPages(runtimeRule);
     final params = <String, dynamic>{
-      ...context.params,
       ...?page?.params,
+      ...context.params,
     };
     final ticket = _stableTicket(context.rule.title);
     final directory =
@@ -240,6 +284,7 @@ abstract final class HikerScriptBuilder {
     // by Hiker 883. In particular, modules imported by goPreRule() must not
     // observe these variables during initialization.
     final latePrelude = <String>[
+      _codePathCompatPrelude,
       ...injectionLines,
       ...paramsLines,
       if (!typeAndCallbackEmittedBefore &&

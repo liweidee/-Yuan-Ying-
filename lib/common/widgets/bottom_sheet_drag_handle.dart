@@ -5,7 +5,7 @@ abstract final class BottomSheetLayout {
   static const double draggableInitialFactor = sheetInitialHeightFactor;
   static const double draggableMinFactor = 0.4;
   static const double maxHeightFactor = 0.85;
-  static const double contentGap = 10;
+  static const double contentGap = 12;
   static const ValueKey<String> contentGapKey = ValueKey(
     'hiker-sheet-content-gap',
   );

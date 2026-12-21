@@ -13,6 +13,7 @@ import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
+import 'package:yuanying/modules/hiker/views/hiker_workspace_page.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -254,7 +255,69 @@ void main() {
     expect(controller.pageRule?.path, 'Main.view');
   });
 
-  test('专用口令确认页压在根首页之上，返回后不被当成小程序首页', () async {
+  test('专用口令直接把指定页面作为会话根路由，不先加载小程序首页', () async {
+    const rule = HikerRule(
+      raw: {
+        'title': '聚阅',
+        'url': 'hiker://empty##fypage',
+        'find_rule': 'js:setResult([])',
+        'pages': [
+          {
+            'name': '导入确认页',
+            'path': 'importConfirm',
+            'rule': 'js:setResult([])',
+          },
+        ],
+      },
+    );
+    await ruleStore.writeRules(const [rule]);
+    final runtime = _DelayedImportRuntime(ruleStore);
+    final controller = HikerContentController(
+      rule,
+      ruleStore,
+      runtime: runtime,
+      initialImportHandoffUrl: 'hiker://page/importConfirm?rule=聚阅',
+      initialImportHandoffTitle: '云口令导入',
+    )..onInit();
+
+    // 首帧就必须已经是专用确认页：不能先显示聚阅首页、普通 Tab 栏或加载
+    // 中转态，否则用户会看到一次明显的错误跳转。
+    expect(controller.pageRule?.path, 'importConfirm');
+    expect(controller.isSecondaryPage, isTrue);
+    expect(controller.isDedicatedImportRoot, isTrue);
+    expect(hikerShouldDisposeSessionOnBack(controller), isTrue);
+    expect(controller.title.value, '云口令导入');
+    expect(controller.history, isEmpty);
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    expect(runtime.homeCalls, 0);
+    expect(runtime.importCalls, 1);
+    expect(controller.pageRule?.path, 'importConfirm');
+    expect(controller.history, isEmpty);
+    expect(controller.items.single.title, '导入确认');
+
+    // 根确认页没有“原首页”可回；工作台会据此直接退出整个小程序。
+    await controller.goBack();
+    expect(controller.pageRule?.path, 'importConfirm');
+    expect(controller.items.single.title, '导入确认');
+  });
+
+  test('正常进入小程序会话不会被当作专用口令临时根页', () {
+    const rule = HikerRule(
+      raw: {
+        'title': '聚阅',
+        'url': 'hiker://empty',
+        'find_rule': 'js:setResult([])',
+      },
+    );
+    final controller = HikerContentController(rule, ruleStore);
+
+    expect(controller.isDedicatedImportRoot, isFalse);
+    expect(hikerShouldDisposeSessionOnBack(controller), isFalse);
+  });
+
+  test('已有缓存会话收到专用口令时重置为确认页根路由', () async {
     const rule = HikerRule(
       raw: {
         'title': '聚阅',
@@ -276,16 +339,6 @@ void main() {
       ruleStore,
       runtime: runtime,
     )..onInit();
-
-    final opening = controller.openImportHandoffPage(
-      'hiker://page/importConfirm?rule=聚阅',
-    );
-    await Future<void>.delayed(Duration.zero);
-
-    expect(runtime.homeCalls, 1);
-    expect(runtime.importCalls, 0);
-    expect(controller.pageRule, isNull);
-
     runtime.homeFinished.complete(
       const HikerExecutionResult(
         items: [
@@ -299,19 +352,22 @@ void main() {
         ],
       ),
     );
-    await opening;
+    await Future<void>.delayed(Duration.zero);
+    expect(controller.items.single.title, '聚阅首页');
+
+    await controller.openImportHandoffPage(
+      'hiker://page/importConfirm?rule=聚阅',
+    );
 
     expect(runtime.importCalls, 1);
     expect(controller.pageRule?.path, 'importConfirm');
-    expect(controller.history, hasLength(1));
-    expect(controller.history.single.title, '聚阅');
-    expect(controller.history.single.items.single.title, '聚阅首页');
-
-    await controller.goBack();
-
-    expect(controller.pageRule, isNull);
+    expect(controller.isDedicatedImportRoot, isTrue);
+    expect(hikerShouldDisposeSessionOnBack(controller), isTrue);
     expect(controller.history, isEmpty);
-    expect(controller.items.single.title, '聚阅首页');
+    expect(controller.items.single.title, '导入确认');
+    await controller.goBack();
+    expect(controller.pageRule?.path, 'importConfirm');
+    expect(controller.items.single.title, '导入确认');
   });
 }
 

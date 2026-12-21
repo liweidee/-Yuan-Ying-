@@ -80,6 +80,7 @@ void main() {
         ]),
       },
     );
+    await store.writeRules([rule]);
     final runtime = _CaptureRuntime(store);
     final controller = HikerContentController(rule, store, runtime: runtime);
 
@@ -90,6 +91,89 @@ void main() {
 
     expect(runtime.lastContext?.page?.path, 'doc');
     expect(runtime.lastContext?.params['docType'], 'help');
+  });
+
+  test('hiker://page 页面按 883 读取 URL 查询参数与完整页面地址', () async {
+    const targetUrl = 'https://hongguoduanju.com/player/7671966197985856536';
+    final rule = HikerRule(
+      raw: <String, dynamic>{
+        'title': '红果畅看',
+        'url': 'hiker://empty',
+        'find_rule': 'js:setResult([])',
+        'pages': jsonEncode(<Map<String, dynamic>>[
+          <String, dynamic>{
+            'name': '详情',
+            'path': 'detail',
+            'rule': 'js:setResult([])',
+            'params': <String, String>{'id': '页面编辑器的默认值'},
+          },
+        ]),
+      },
+    );
+    await store.writeRules([rule]);
+    final runtime = _CaptureRuntime(store);
+    final controller = HikerContentController(rule, store, runtime: runtime);
+    const pageUrl =
+        'hiker://page/detail?rule=红果畅看&id=https%3A%2F%2Fhongguoduanju.com'
+        '%2Fplayer%2F7671966197985856536#immersiveTheme#';
+
+    await controller.openUrl(
+      pageUrl,
+      pageUrl: 'hiker://empty',
+      itemParams: const <String, dynamic>{},
+    );
+
+    expect(runtime.lastContext?.page?.path, 'detail');
+    expect(runtime.lastContext?.params['rule'], '红果畅看');
+    expect(runtime.lastContext?.params['id'], targetUrl);
+    // 883 的临时规则 URL 是完整 page URL；历史恢复即使带着 ruleBaseUrl，
+    // 也不能把父规则首页误塞给 MY_URL。
+    expect(
+      runtime.lastContext?.url,
+      pageUrl.replaceFirst('#immersiveTheme#', ''),
+    );
+  });
+
+  test('从历史或收藏恢复 page 详情时仍使用页面协议参数', () async {
+    const rule = HikerRule(
+      raw: <String, dynamic>{
+        'title': '红果畅看',
+        'url': 'https://example.com/rule-home',
+        'find_rule': 'js:setResult([])',
+        'pages': <Map<String, String>>[
+          <String, String>{
+            'name': '详情',
+            'path': 'detail',
+            'rule': 'js:setResult([])',
+          },
+        ],
+      },
+    );
+    await store.writeRules(const [rule]);
+    final runtime = _CaptureRuntime(store);
+    final controller = HikerContentController(rule, store, runtime: runtime);
+    final now = DateTime(2026, 12, 21);
+    final record = HikerContentRecord(
+      ruleTitle: rule.title,
+      ruleBaseUrl: rule.url,
+      kind: HikerContentRecordKind.detailList,
+      url:
+          'hiker://page/detail?rule=红果畅看&id=7671966197985856536'
+          '#immersiveTheme#',
+      title: '红果详情',
+      createdAt: now,
+      updatedAt: now,
+    );
+
+    await controller.openContentRecord(record);
+
+    expect(runtime.lastContext?.page?.path, 'detail');
+    expect(runtime.lastContext?.params['id'], '7671966197985856536');
+    expect(
+      runtime.lastContext?.url,
+      'hiker://page/detail?rule=红果畅看&id=7671966197985856536',
+    );
+    expect(runtime.lastContext?.url, isNot(rule.url));
   });
 
   test('复制页面链接保留完整的海阔页面标识', () {
