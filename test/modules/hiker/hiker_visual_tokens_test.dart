@@ -5,6 +5,7 @@ import 'package:yuanying/modules/hiker/models/hiker_home_theme.dart';
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
 import 'package:yuanying/modules/hiker/services/hiker_builtin_image_catalog.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_home_renderer.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_home_theme_editor_parts.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_home_theme_preview.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
@@ -13,6 +14,19 @@ import 'package:yuanying/modules/hiker/widgets/hiker_styled_text.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_theme_module_card.dart';
 
 void main() {
+  test('首页快速 @js 求值按 JavaScript 规则解码 HTML 标签转义', () {
+    expect(
+      hikerDecodeSimpleJsLiteral(
+        r"我的收藏\n\n\<small>12条珍藏\</small>",
+      ),
+      '我的收藏\n\n<small>12条珍藏</small>',
+    );
+    expect(hikerDecodeSimpleJsLiteral(r'\0珍藏'), '\u0000珍藏');
+    expect(hikerDecodeSimpleJsLiteral(r'<\/small>'), '</small>');
+    // JS 中双反斜杠代表字面反斜杠，不能再被当作 HTML 标签转义吞掉。
+    expect(hikerDecodeSimpleJsLiteral(r'\\<small>'), r'\<small>');
+  });
+
   test('默认主题收藏图标使用与其他快捷入口一致的圆形 SVG 规格', () {
     expect(
       HikerBuiltinImageCatalog.assets['collection'],

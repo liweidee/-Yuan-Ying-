@@ -19,6 +19,21 @@ const Set<NavigationBarType> persistentMainNavigationTypes =
       NavigationBarType.hiker,
     };
 
+/// 主壳 Scaffold 是否让当前 Tab 的内容从屏幕 y=0 开始绘制。
+///
+/// iOS FlutterViewController 本身覆盖整个屏幕，只要主壳不把 body 排到
+/// 状态栏下方，Hiker 详情背景/毛玻璃就能真实绘制到刘海和电池区域。
+@visibleForTesting
+bool mainPageExtendsBodyBehindAppBar({
+  required bool wallpaperActive,
+  required NavigationBarType selectedBar,
+}) {
+  return selectedBar == NavigationBarType.hiker ||
+      (wallpaperActive &&
+          (selectedBar == NavigationBarType.web ||
+              selectedBar == NavigationBarType.browser));
+}
+
 class MainPage extends StatefulWidget {
   const MainPage({super.key});
   @override
@@ -76,10 +91,10 @@ class _MainPageState extends State<MainPage> {
       final selectedBar = navigationBars[selectedIndex];
       final homeIndex = navigationBars.indexOf(NavigationBarType.home);
       final exitAnchorIndex = homeIndex >= 0 ? homeIndex : 0;
-      final useWebEdgeToEdge =
-          bgActive &&
-          (selectedBar == NavigationBarType.web ||
-              selectedBar == NavigationBarType.browser);
+      final extendBodyBehindAppBar = mainPageExtendsBodyBehindAppBar(
+        wallpaperActive: bgActive,
+        selectedBar: selectedBar,
+      );
 
       return PopScope(
         // 全屏时禁止直接 pop，先由 onPopInvoked 退出全屏
@@ -118,7 +133,7 @@ class _MainPageState extends State<MainPage> {
         child: useBottomNav
             ? Scaffold(
                 extendBody: true,
-                extendBodyBehindAppBar: useWebEdgeToEdge,
+                extendBodyBehindAppBar: extendBodyBehindAppBar,
                 resizeToAvoidBottomInset: false,
                 // backgroundColor: bgActive ? Colors.transparent : colorScheme.surface,
                 appBar: AppBar(
@@ -131,6 +146,9 @@ class _MainPageState extends State<MainPage> {
                         theme.brightness == Brightness.light
                         ? Brightness.dark
                         : Brightness.light,
+                    statusBarBrightness: theme.brightness == Brightness.light
+                        ? Brightness.light
+                        : Brightness.dark,
                   ),
                 ),
                 body: LazyKeepAliveIndexedStack(
@@ -193,6 +211,9 @@ class _MainPageState extends State<MainPage> {
           statusBarIconBrightness: theme.brightness == Brightness.light
               ? Brightness.dark
               : Brightness.light,
+          statusBarBrightness: theme.brightness == Brightness.light
+              ? Brightness.light
+              : Brightness.dark,
         ),
       ),
       body: Row(

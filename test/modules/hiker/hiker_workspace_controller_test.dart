@@ -52,6 +52,39 @@ void main() {
     expect(controller.allRuleTitles, ['番茄听书', '图虫摄影']);
   });
 
+  test('已持久化的旧版收藏标题转义会在启动时迁移为正确默认文案', () async {
+    final defaults = HikerHomeTheme.builtInDefault();
+    const legacyTitle =
+        r"@js:'我的收藏\n\n\<small>'+collection.length+'条珍藏\</small>'";
+    final legacyModules = defaults.modules
+        .map(
+          (module) => module.name == '收藏卡片'
+              ? module.copyWith(title: legacyTitle)
+              : module,
+        )
+        .toList(growable: false);
+    await workspaceStore.upsertTheme(
+      defaults.copyWith(modules: legacyModules),
+    );
+    await Hive.box<dynamic>(HikerStorageKeys.workspaceBox).delete(
+      'builtin_collection_title_escape_v8',
+    );
+    await Hive.close();
+
+    workspaceStore = await HikerWorkspaceStore.open();
+
+    final migratedModule = workspaceStore
+        .theme(HikerHomeTheme.defaultThemeId)!
+        .modules
+        .firstWhere((module) => module.name == '收藏卡片');
+    expect(migratedModule.title, contains('<small>'));
+    expect(migratedModule.title, isNot(contains(r'\<')));
+    expect(migratedModule.title, isNot(contains(r'\</')));
+    // 迁移只去掉多余转义，不能把无颜色的主题标题强行改成带颜色前缀的默认值。
+    expect(migratedModule.title, startsWith("@js:'我的收藏"));
+    expect(migratedModule.title, isNot(contains('““””')));
+  });
+
   test('旧版内置默认主题的小程序与设置按钮迁移时移除且不改自定义主题', () async {
     final defaults = HikerHomeTheme.builtInDefault();
     final legacyModules = <HikerHomeModule>[

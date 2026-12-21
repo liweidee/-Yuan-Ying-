@@ -22,6 +22,7 @@ import 'package:yuanying/modules/hiker/views/hiker_home_theme_manager_page.dart'
 import 'package:yuanying/modules/hiker/widgets/hiker_home_renderer.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_home_theme_preview.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_styled_text.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -36,6 +37,53 @@ void main() {
   tearDown(() async {
     await Hive.close();
     if (temp.existsSync()) await temp.delete(recursive: true);
+  });
+
+  testWidgets('旧版转义收藏标题经首页快速求值后不残留反斜杠', (tester) async {
+    final ruleStore = (await tester.runAsync(
+      () => HikerRuleStore.open(root: Directory('${temp.path}/escape_rules')),
+    ))!;
+    final activity = (await tester.runAsync(
+      HikerContentActivityStore.open,
+    ))!;
+    final theme =
+        HikerHomeTheme.empty(
+          id: 'escaped_collection',
+          name: '转义收藏测试',
+        ).copyWith(
+          modules: const [
+            HikerHomeModule(
+              name: '收藏卡片',
+              title: r"@js:'我的收藏\n\n\<small>'+collection.length+'条珍藏\</small>'",
+              url: 'hiker://collection',
+              type: 'card_pic_2',
+            ),
+          ],
+        );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HikerHomeRenderer(
+            theme: theme,
+            ruleStore: ruleStore,
+            activityStore: activity,
+            onOpenItem: (_) async {},
+            onOpenUrl: (_) async {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+
+    final title = tester.widget<HikerStyledText>(
+      find.byWidgetPredicate(
+        (widget) => widget is HikerStyledText && widget.value.contains('条珍藏'),
+      ),
+    );
+    expect(title.value, contains('\n\n<small>'));
+    expect(title.value, contains('条珍藏</small>'));
+    expect(title.value, isNot(contains(r'\')));
   });
 
   testWidgets('移动端编辑主题可添加书签、分组、组内元素并修改常量', (tester) async {

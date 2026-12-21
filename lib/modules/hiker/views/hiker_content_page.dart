@@ -192,6 +192,12 @@ class _HikerContentPageState extends State<HikerContentPage> {
               systemNavigationBarDividerColor: Colors.transparent,
               systemNavigationBarContrastEnforced: false,
             );
+    // 主壳放行后，普通详情页的 AppBar 也会覆盖到 iOS 状态栏区域。
+    // 壁纸模式下 AppBar 背景为透明，Flutter 会误判成深色背景并把图标
+    // 变白；这里沿用主壳的明暗规则，保证普通详情页状态栏表现不变。
+    final standardAppBarSystemChrome =
+        (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+            .copyWith(statusBarColor: Colors.transparent);
     final content = Obx(() {
       final flags =
           controller.pageFlags.value ??
@@ -240,6 +246,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
             : AppBar(
                 leading: detailLeading,
                 title: Obx(() => Text(controller.displayTitle)),
+                systemOverlayStyle: standardAppBarSystemChrome,
                 actions: secondaryPage
                     ? _detailActions(embedded: widget.embeddedInWorkspace)
                     : _pageActions(),
@@ -270,11 +277,22 @@ class _HikerContentPageState extends State<HikerContentPage> {
               }
               final centerRuleLoadingInViewport =
                   hikerHasOnlyRuleLoadingPlaceholders(controller.items);
+              // 嵌入工作台的普通详情页在改造前拿不到状态栏高度，Web
+              // 视口只扣除了工具栏高度。主壳放行后需继续按原口径计算，
+              // 避免 #auto# / #screen# / #100%# 嵌入网页高度发生变化。
+              final preserveEmbeddedStandardViewport =
+                  widget.embeddedInWorkspace &&
+                  secondaryPage &&
+                  !overlayToolbar &&
+                  !fullBleed;
+              final appBarHeightForViewport = hideAppBar
+                  ? 0.0
+                  : preserveEmbeddedStandardViewport
+                  ? kToolbarHeight
+                  : MediaQuery.paddingOf(context).top + kToolbarHeight;
               final pageViewportHeight =
                   MediaQuery.sizeOf(context).height -
-                  (hideAppBar
-                      ? 0
-                      : MediaQuery.paddingOf(context).top + kToolbarHeight) -
+                  appBarHeightForViewport -
                   MediaQuery.viewPaddingOf(context).bottom;
               final fullPageAutoWebView = hikerUsesFullPageAutoWebView(
                 controller.items,
@@ -457,7 +475,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
           ],
         ),
       );
-      return Stack(
+      final contentStack = Stack(
         fit: StackFit.expand,
         children: [
           if (transparentChrome)
@@ -509,6 +527,25 @@ class _HikerContentPageState extends State<HikerContentPage> {
               ),
             ),
         ],
+      );
+      // 本次刘海适配只覆盖纯 immersiveTheme 的滚动毛玻璃模式，以及带
+      // 右上角退出按钮的 gameTheme 全出血模式。fullTheme/readTheme/
+      // autoReader 虽沿用同一套无顶栏布局，但不是本次目标；主壳统一
+      // 放行后，这里为它们保留改造前的状态栏占位坐标，避免扩大影响面。
+      final preserveLegacyFullBleedStrip =
+          widget.embeddedInWorkspace &&
+          secondaryPage &&
+          fullBleed &&
+          !gameClose;
+      if (!preserveLegacyFullBleedStrip) return contentStack;
+      return Padding(
+        key: const ValueKey('hiker-legacy-fullbleed-status-inset'),
+        padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+        child: MediaQuery.removePadding(
+          context: context,
+          removeTop: true,
+          child: contentStack,
+        ),
       );
     });
     if (widget.embeddedInWorkspace) {

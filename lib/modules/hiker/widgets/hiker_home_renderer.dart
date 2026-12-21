@@ -17,6 +17,48 @@ typedef HikerHomeModuleEvaluator =
       HikerHomeModule module,
     );
 
+/// 解码简单 `@js` 字符串表达式中的 JavaScript 转义。
+///
+/// 首页快速求值不走 JS 引擎，因此 `\<`、`\/` 这类合法的 NonEscapeCharacter
+/// 必须按 JavaScript 规则还原为字符本身；否则 HTML 标签前会残留反斜杠，
+/// 在解析 `<small>` 后恰好表现为“我的收藏”和数量之间多出一个 `\`。
+@visibleForTesting
+String hikerDecodeSimpleJsLiteral(String value) {
+  final escapes = RegExp(
+    r'''\\(u\{[0-9a-fA-F]+\}|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|[\s\S])''',
+  );
+  return value.replaceAllMapped(escapes, (match) {
+    final token = match.group(1)!;
+    if (token.startsWith('u{')) {
+      final codePoint = int.tryParse(
+        token.substring(2, token.length - 1),
+        radix: 16,
+      );
+      return codePoint == null
+          ? match.group(0)!
+          : String.fromCharCode(codePoint);
+    }
+    if (token.startsWith('u') && token.length == 5) {
+      final codeUnit = int.tryParse(token.substring(1), radix: 16);
+      return codeUnit == null ? match.group(0)! : String.fromCharCode(codeUnit);
+    }
+    if (token.startsWith('x') && token.length == 3) {
+      final codeUnit = int.tryParse(token.substring(1), radix: 16);
+      return codeUnit == null ? match.group(0)! : String.fromCharCode(codeUnit);
+    }
+    return switch (token) {
+      'n' => '\n',
+      'r' => '\r',
+      't' => '\t',
+      'b' => '\b',
+      'f' => '\f',
+      'v' => '\v',
+      '0' => '\u0000',
+      _ => token,
+    };
+  });
+}
+
 class _HomeModuleLoadResult {
   const _HomeModuleLoadResult({
     required this.module,
@@ -947,20 +989,15 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
         !simple.contains('[') &&
         !simple.contains('(') &&
         !simple.contains(':')) {
-      return simple
-          .split('+')
-          .map((part) => _stripQuotes(part.trim()))
-          .join()
-          .replaceAll(r'\n', '\n')
-          .replaceAll(r'\t', '\t');
+      return hikerDecodeSimpleJsLiteral(
+        simple.split('+').map((part) => _stripQuotes(part.trim())).join(),
+      );
     }
     if (!simple.contains('.') &&
         !simple.contains('[') &&
         !simple.contains('(') &&
         !simple.contains(':')) {
-      return _stripQuotes(
-        simple,
-      ).replaceAll(r'\n', '\n').replaceAll(r'\t', '\t');
+      return hikerDecodeSimpleJsLiteral(_stripQuotes(simple));
     }
     return fallback;
   }
@@ -983,7 +1020,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
       r'''getItem\s*\(\s*["'][^"']+["']\s*,\s*["']([^"']*)["']\s*\)''',
     ).firstMatch(expression);
     if (getItem != null) suffix = getItem.group(1) ?? '';
-    return '$literal$suffix';
+    return hikerDecodeSimpleJsLiteral('$literal$suffix');
   }
 
   String _resolveIcon(String source) {

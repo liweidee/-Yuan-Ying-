@@ -17,6 +17,8 @@ class HikerWorkspaceStore extends GetxService {
   static const String _homeLayoutMigrationKey = 'builtin_home_layout_v6';
   static const String _legacyMiniProgramButtonMigrationKey =
       'builtin_home_settings_button_v7';
+  static const String _builtinCollectionTitleMigrationKey =
+      'builtin_collection_title_escape_v8';
   static const String _themeOrderMigrationKey = 'theme_order_v2';
 
   final Box<dynamic> _box;
@@ -173,6 +175,31 @@ class HikerWorkspaceStore extends GetxService {
       await _box.put(_legacyMiniProgramButtonMigrationKey, true);
       await _box.flush();
     }
+    if (_box.get(_builtinCollectionTitleMigrationKey) != true) {
+      final builtIn = theme(HikerHomeTheme.defaultThemeId);
+      if (builtIn != null) {
+        var changed = false;
+        final modules = builtIn.modules
+            .map((module) {
+              if (module.name != '收藏卡片') return module;
+              final normalized = _normalizeLegacyCollectionTitle(module.title);
+              if (normalized == module.title) return module;
+              changed = true;
+              return module.copyWith(title: normalized);
+            })
+            .toList(growable: false);
+        if (changed) {
+          await _themes.put(
+            builtIn.id,
+            builtIn.copyWith(modules: modules).toMap(),
+          );
+          await _themes.flush();
+          revision.value++;
+        }
+      }
+      await _box.put(_builtinCollectionTitleMigrationKey, true);
+      await _box.flush();
+    }
     if (_box.get(_themeOrderMigrationKey) != true) {
       final existing =
           <HikerHomeTheme>[
@@ -211,6 +238,41 @@ class HikerWorkspaceStore extends GetxService {
       return rawName == '小程序' || title == '小程序';
     }
     return url == 'hiker://hksetting' && (rawName == '小程序设置' || title == '设置');
+  }
+
+  /// 仅清理旧内置主题在 `<small>` / `</small>` 前多写的一层转义。
+  ///
+  /// JavaScript 字符串里 `\<` 与 `<` 等价，但首页快速求值不会走 JS 引擎。
+  /// 这里按反斜杠奇偶决定是否去掉一个转义，保留主题颜色前缀和其它内容；
+  /// 双反斜杠在 JS 中代表字面反斜杠，因此不能被误删。
+  static String _normalizeLegacyCollectionTitle(String title) {
+    if (!title.contains("@js:'") ||
+        !title.contains('collection.length') ||
+        !title.contains('条珍藏')) {
+      return title;
+    }
+    var result = title;
+    for (final tag in const <String>['<small>', '</small>']) {
+      var searchFrom = 0;
+      while (true) {
+        final tagIndex = result.indexOf(tag, searchFrom);
+        if (tagIndex < 0) break;
+        var backslashCount = 0;
+        var cursor = tagIndex - 1;
+        while (cursor >= 0 && result.codeUnitAt(cursor) == 0x5C) {
+          backslashCount++;
+          cursor--;
+        }
+        if (backslashCount.isOdd) {
+          result =
+              result.substring(0, tagIndex - 1) + result.substring(tagIndex);
+          searchFrom = tagIndex - 1 + tag.length;
+        } else {
+          searchFrom = tagIndex + tag.length;
+        }
+      }
+    }
+    return result;
   }
 
   List<HikerHomeTheme> get allThemes {
