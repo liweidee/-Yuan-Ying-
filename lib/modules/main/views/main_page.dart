@@ -39,6 +39,18 @@ bool mainPageExtendsBodyBehindAppBar({
               selectedBar == NavigationBarType.browser));
 }
 
+@visibleForTesting
+bool mainPageHidesBottomNavigation({
+  required bool webFullscreen,
+  required bool browserFullscreen,
+  required NavigationBarType selectedBar,
+  required bool hikerSecondaryPageVisible,
+}) {
+  return webFullscreen ||
+      browserFullscreen ||
+      (selectedBar == NavigationBarType.hiker && hikerSecondaryPageVisible);
+}
+
 class MainPage extends StatefulWidget {
   const MainPage({super.key});
   @override
@@ -94,6 +106,13 @@ class _MainPageState extends State<MainPage> {
       final isBrowserFullscreen = _controller.isBrowserFullscreen.value;
       final isAnyFullscreen = isWebFullscreen || isBrowserFullscreen;
       final selectedBar = navigationBars[selectedIndex];
+      final hideMainBottomBar = mainPageHidesBottomNavigation(
+        webFullscreen: isWebFullscreen,
+        browserFullscreen: isBrowserFullscreen,
+        selectedBar: selectedBar,
+        hikerSecondaryPageVisible:
+            _controller.isHikerSecondaryPageVisible.value,
+      );
       final liveMobileStage = MediaQuery.sizeOf(context).width <= 800;
       final liveOverBlack =
           selectedBar == NavigationBarType.live &&
@@ -178,7 +197,7 @@ class _MainPageState extends State<MainPage> {
                   ],
                 ),
                 // 全屏时隐藏移动端底部导航栏
-                bottomNavigationBar: isAnyFullscreen
+                bottomNavigationBar: hideMainBottomBar
                     ? null
                     : _buildMobileBottomBar(
                         colorScheme: colorScheme,

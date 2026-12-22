@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/network_media/widgets/server_form_kit.dart';
@@ -35,7 +36,12 @@ class WebDavServerConfigPage extends StatelessWidget {
           return _emptyState(context, cs, () => _openForm(context, c));
         }
         return ListView.separated(
-          padding: const EdgeInsets.all(Style.safeSpace),
+          padding: const EdgeInsets.fromLTRB(
+            Style.safeSpace,
+            Style.safeSpace,
+            Style.safeSpace,
+            MainBottomBarInsets.standaloneContentPadding,
+          ),
           itemCount: c.servers.length,
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (_, i) => _serverCard(context, c, c.servers[i]),
@@ -44,8 +50,7 @@ class WebDavServerConfigPage extends StatelessWidget {
     );
   }
 
-  Widget _emptyState(
-      BuildContext ctx, ColorScheme cs, VoidCallback onAdd) {
+  Widget _emptyState(BuildContext ctx, ColorScheme cs, VoidCallback onAdd) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -65,7 +70,10 @@ class WebDavServerConfigPage extends StatelessWidget {
   }
 
   Widget _serverCard(
-      BuildContext ctx, WebDavServerController c, WebDavServer s) {
+    BuildContext ctx,
+    WebDavServerController c,
+    WebDavServer s,
+  ) {
     final theme = Theme.of(ctx);
     final cs = theme.colorScheme;
     final isCurrent = c.currentId.value == s.id;
@@ -96,8 +104,7 @@ class WebDavServerConfigPage extends StatelessWidget {
             ),
             if (isCurrent)
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: cs.primary,
                   borderRadius: BorderRadius.circular(4),
@@ -149,8 +156,7 @@ class WebDavServerConfigPage extends StatelessWidget {
     return showDialog<bool>(
       context: ctx,
       builder: (c) => AlertDialog(
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('删除服务器'),
         content: Text('确认删除 "${s.name}" 吗？此操作不影响服务器本身。'),
         actions: [
@@ -168,39 +174,43 @@ class WebDavServerConfigPage extends StatelessWidget {
   }
 
   /// 打开添加/编辑表单弹窗
-  void _openForm(BuildContext ctx, WebDavServerController c,
-      {WebDavServer? existing}) {
+  void _openForm(
+    BuildContext ctx,
+    WebDavServerController c, {
+    WebDavServer? existing,
+  }) {
     final isEdit = existing != null;
     showDialog<bool>(
       context: ctx,
       builder: (_) => _ServerFormDialog(
         existing: existing,
-        onSave: ({
-          required name,
-          required url,
-          required username,
-          required password,
-          required allowSelfSigned,
-        }) async {
-          if (isEdit) {
-            await c.updateServer(
-              existing.id,
-              name: name,
-              url: url,
-              username: username,
-              password: password,
-              allowSelfSigned: allowSelfSigned,
-            );
-          } else {
-            await c.addServer(
-              name: name,
-              url: url,
-              username: username,
-              password: password,
-              allowSelfSigned: allowSelfSigned,
-            );
-          }
-        },
+        onSave:
+            ({
+              required name,
+              required url,
+              required username,
+              required password,
+              required allowSelfSigned,
+            }) async {
+              if (isEdit) {
+                await c.updateServer(
+                  existing.id,
+                  name: name,
+                  url: url,
+                  username: username,
+                  password: password,
+                  allowSelfSigned: allowSelfSigned,
+                );
+              } else {
+                await c.addServer(
+                  name: name,
+                  url: url,
+                  username: username,
+                  password: password,
+                  allowSelfSigned: allowSelfSigned,
+                );
+              }
+            },
       ),
     );
   }
@@ -220,7 +230,8 @@ class _ServerFormDialog extends StatefulWidget {
     required String username,
     required String password,
     required bool allowSelfSigned,
-  }) onSave;
+  })
+  onSave;
 
   @override
   State<_ServerFormDialog> createState() => _ServerFormDialogState();
@@ -390,9 +401,7 @@ class _ServerFormDialogState extends State<_ServerFormDialog> {
                     ServerPasswordField(
                       icon: Icons.lock_outline,
                       controller: _password,
-                      label: _isEdit
-                          ? '密码（留空保持不变）'
-                          : '密码',
+                      label: _isEdit ? '密码（留空保持不变）' : '密码',
                       hint: '••••••••',
                     ),
                     SwitchListTile(
@@ -409,8 +418,7 @@ class _ServerFormDialogState extends State<_ServerFormDialog> {
                         style: TextStyle(fontSize: 12),
                       ),
                       value: _allowSelfSigned,
-                      onChanged: (v) =>
-                          setState(() => _allowSelfSigned = v),
+                      onChanged: (v) => setState(() => _allowSelfSigned = v),
                     ),
                   ],
                 ),
@@ -430,7 +438,8 @@ class _ServerFormDialogState extends State<_ServerFormDialog> {
           style: OutlinedButton.styleFrom(
             side: BorderSide(color: theme.colorScheme.outline),
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10)),
+              borderRadius: BorderRadius.circular(10),
+            ),
           ),
           onPressed: _testing || _saving ? null : _test,
           icon: _testing
@@ -449,7 +458,8 @@ class _ServerFormDialogState extends State<_ServerFormDialog> {
         FilledButton.icon(
           style: FilledButton.styleFrom(
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10)),
+              borderRadius: BorderRadius.circular(10),
+            ),
           ),
           onPressed: _testing || _saving ? null : _save,
           icon: _saving

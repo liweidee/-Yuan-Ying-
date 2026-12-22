@@ -116,6 +116,7 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
   HikerCreatedRulePromptStore? _createdRulePromptStore;
   Timer? _createdRuleTimer;
   HikerResultBarNotice? _resultBarNotice;
+  bool? _pendingHikerSecondaryPageVisibility;
 
   @override
   bool get wantKeepAlive => true;
@@ -181,7 +182,26 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
     _createdRulePromptStore?.detachPresentationHost(this);
     _pageController.dispose();
     _cacheRevision.dispose();
+    if (Get.isRegistered<MainController>()) {
+      Get.find<MainController>().setHikerSecondaryPageVisible(false);
+    }
     super.dispose();
+  }
+
+  void _syncHikerSecondaryPageVisibility(bool visible) {
+    if (!Get.isRegistered<MainController>()) return;
+    final mainController = Get.find<MainController>();
+    if (mainController.isHikerSecondaryPageVisible.value == visible) {
+      _pendingHikerSecondaryPageVisibility = null;
+      return;
+    }
+    if (_pendingHikerSecondaryPageVisibility == visible) return;
+    _pendingHikerSecondaryPageVisibility = visible;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pendingHikerSecondaryPageVisibility = null;
+      if (!mounted || !Get.isRegistered<MainController>()) return;
+      mainController.setHikerSecondaryPageVisible(visible);
+    });
   }
 
   @override
@@ -214,6 +234,7 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
             activeTitle != null &&
             allTitles.contains(activeTitle) &&
             (activeSession?.isSecondaryPage ?? false);
+        _syncHikerSecondaryPageVisibility(hideTabBar);
         final tabIds = <String>[
           HikerWorkspaceController.homeTabId,
           for (final title in allTitles) controller.tabIdForRule(title),
@@ -1296,7 +1317,7 @@ class _WorkspaceTabBarState extends State<_WorkspaceTabBar> {
     final entries = _tabEntries();
     _scheduleMeasure();
     return Material(
-      color: colors.surface,
+      color: Colors.transparent,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

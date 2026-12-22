@@ -56,6 +56,10 @@ class MainController extends GetxController {
     if (!useBottomNav.value ||
         isWebFullscreen.value ||
         isBrowserFullscreen.value ||
+        (isHikerSecondaryPageVisible.value &&
+            selectedIndex.value >= 0 &&
+            selectedIndex.value < navigationBars.length &&
+            navigationBars[selectedIndex.value] == NavigationBarType.hiker) ||
         currentNavBarStyle == NavigationBarStyle.floating) {
       return 0.0;
     }
@@ -80,6 +84,7 @@ class MainController extends GetxController {
   // ============================================================
   final RxBool isWebFullscreen = false.obs;
   final RxBool isBrowserFullscreen = false.obs;
+  final RxBool isHikerSecondaryPageVisible = false.obs;
 
   /// 直播 Tab 当前是否显示从屏幕顶部铺底的黑色视频舞台。
   /// 主壳据此把状态栏图标切为浅色，其它直播状态仍跟随应用主题。
@@ -99,6 +104,12 @@ class MainController extends GetxController {
   void setBrowserFullscreen(bool value) {
     if (isBrowserFullscreen.value == value) return;
     isBrowserFullscreen.value = value;
+  }
+
+  /// 小程序二级页/详情页在移动端需要隐藏全局底栏。
+  void setHikerSecondaryPageVisible(bool value) {
+    if (isHikerSecondaryPageVisible.value == value) return;
+    isHikerSecondaryPageVisible.value = value;
   }
 
   // ============================================================

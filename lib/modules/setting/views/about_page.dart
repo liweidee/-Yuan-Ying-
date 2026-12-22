@@ -288,7 +288,7 @@ class _AboutPageState extends State<AboutPage> {
         padding: EdgeInsets.only(
           left: showAppBar ? padding.left : 0,
           right: showAppBar ? padding.right : 0,
-          bottom: MainBottomBarInsets.contentPadding(context),
+          bottom: MainBottomBarInsets.standaloneContentPadding,
         ),
         children: [
           // ===== Logo（隐藏调试入口）=====

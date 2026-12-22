@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
 import 'package:yuanying/modules/webdav/controllers/webdav_controller.dart';
@@ -21,7 +22,9 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
   final _uriCtr = TextEditingController(text: SettingPref.webdavUri);
   final _usernameCtr = TextEditingController(text: SettingPref.webdavUsername);
   final _passwordCtr = TextEditingController(text: SettingPref.webdavPassword);
-  final _directoryCtr = TextEditingController(text: SettingPref.webdavDirectory);
+  final _directoryCtr = TextEditingController(
+    text: SettingPref.webdavDirectory,
+  );
   bool _obscureText = true;
 
   @override
@@ -66,7 +69,10 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
               top: 20,
               left: 20 + (showAppBar ? padding.left : 0),
               right: 20 + (showAppBar ? padding.right : 0),
-              bottom: padding.bottom + 100,
+              bottom:
+                  padding.bottom +
+                  MainBottomBarInsets.standaloneContentPadding +
+                  72,
             ),
             children: [
               // 地址

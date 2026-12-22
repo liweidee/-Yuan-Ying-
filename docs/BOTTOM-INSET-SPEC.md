@@ -16,7 +16,7 @@
 
 | 场景 | 唯一入口 |
 |---|---|
-| 独立设置/管理/帮助路由（非主路由 `/`） | `MainBottomBarInsets.contentPadding(context)` |
+| 独立设置/管理/帮助路由（非主路由 `/`） | `MainBottomBarInsets.standaloneContentPadding` |
 | 主路由上的浮层或页面需要读取真实底栏遮挡 | `MainBottomBarInsets.of(context)` |
 | 主 Shell 内自带第二级底部栏的模块（Emby、Jellyfin、LX、WebDAV 等） | `BottomBarContentInsets(style: ..., child: ...)` 包裹正文，列表用 `BottomBarContentInsets.addToPadding` |
 | Hiker 主壳内嵌页面 | `HikerPageInsets.scrollBottom(context)` / `addToPadding` |
@@ -33,13 +33,17 @@
 
 由 `Get.to` / `Get.toNamed` 打开的设置、关于、帮助、管理、记录等页面，`ModalRoute.settings.name` 不是主路由 `/`。
 
-滚动内容底部统一：
+滚动内容底部统一使用不依赖路由判断的固定常量：
 
 ```dart
-MainBottomBarInsets.contentPadding(context)
+MainBottomBarInsets.standaloneContentPadding
 ```
 
-结果为标准 `12dp`：桌面端和移动端一致，不再叠加 iOS Home Indicator。设置、关于、备份恢复、主题管理、开发者手册等均属于本类。
+结果为标准 `12dp`：桌面端和移动端一致，不再叠加 iOS Home Indicator，也不读取主底栏高度。设置、关于、备份恢复、主题管理、开发者手册等均属于本类。
+
+独立页面禁止使用 `MainBottomBarInsets.contentPadding(context)`。该入口用于主 Shell 栏目并依赖路由与底栏状态判断；匿名跳转或嵌套路由可能让独立页面被误识别为主页面，从而在桌面端或移动端额外叠加底栏高度和 `16dp` 间距。
+
+该 `12dp` 是最后一项内容到可滚动区域底部的最终可见距离。列表不再在最后一个子项后追加 `SizedBox`、卡片底部 margin 或列表项底 padding；项目间距只能加在“非最后一项”，或由 `ListView.separated` 的 `separatorBuilder` 在项目之间生成。禁止用“列表 padding + 尾部子项间距”叠出 `20dp`、`32dp` 等不一致结果。
 
 页面自带全宽固定操作栏时：
 
@@ -79,9 +83,15 @@ HikerPageInsets.scrollBottom(
 |---|---|
 | iOS/Android 固定全局底栏 | 实测底栏高度（含系统安全区）+ 12dp |
 | iOS/Android 悬浮全局底栏 | 仅系统底部安全区，不追加 12dp |
+| 小程序二级页/详情页隐藏全局底栏 | 仅系统底部安全区，不追加 12dp；桌面端为 0 |
 | Windows/macOS 桌面主壳 | 0 |
 | Hiker 固定操作栏且 `extendBody: true` | 操作栏高度 + 系统安全区 + 12dp |
 | Hiker 独立非主路由 | 与设置页一致，固定 12dp |
+
+二级页/详情页隐藏全局底栏后，普通列表由 `HikerPageInsets.scrollBottom`
+只保留系统底部安全区；整页 `x5_webview_single(auto)` 也必须按同一规则
+扣除系统底部安全区，不能只扣除已归零的主底栏高度。固定主底栏仍按其
+实测高度（已含系统安全区）+ 12dp 处理，禁止再叠加一次系统安全区。
 
 ### 3.4 内嵌 WebView
 
@@ -219,6 +229,7 @@ constraints: Style.dialogMaxWidthConstraints
 - 新增页面直接写死 `bottom: 12` 来冒充固定底栏避让；
 - 对所有平台统一追加 `+12`；
 - 桌面端或悬浮底栏读取固定底栏高度；
+- 在独立设置子页使用主栏目动态 `MainBottomBarInsets.contentPadding(context)`；
 - 已经使用 `MainBottomBarInsets.of` / `BottomBarContentInsets.of` 后又叠加 `MediaQuery.padding.bottom`；
 - 弹窗内部再次加上主页面底栏高度；
 - 外层已避让键盘后，内部 `Scaffold` 再按同一 `viewInsets` 收缩；
@@ -242,6 +253,7 @@ constraints: Style.dialogMaxWidthConstraints
 - [ ] iOS 悬浮底栏：未按固定底栏追加高度；
 - [ ] Windows/macOS 桌面端：没有移动底栏高度或多余固定间距；
 - [ ] 独立设置路由：桌面与移动端均为标准 12dp；
+- [ ] 独立设置页最后一项到列表底部总距离为 12dp，末尾没有额外的 `SizedBox` 或列表项底边距；
 - [ ] 固定操作栏页面：内容不会被操作栏或 Home Indicator 遮挡；
 - [ ] 内嵌 WebView：可滚到真正底部，末尾无隐藏区域；
 - [ ] 底部弹窗拖拽条：复用公共组件，40×4dp、顶部 12dp、手柄到标题 12dp；

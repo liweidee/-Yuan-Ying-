@@ -158,17 +158,19 @@ class _HikerDeveloperManualPageState extends State<HikerDeveloperManualPage> {
               : hits.isEmpty
               ? const Center(child: Text('没有匹配内容'))
               : ListView.builder(
-                  padding: EdgeInsets.fromLTRB(
+                  padding: const EdgeInsets.fromLTRB(
                     12,
                     0,
                     12,
-                    MainBottomBarInsets.contentPadding(context),
+                    MainBottomBarInsets.standaloneContentPadding,
                   ),
                   itemCount: hits.length,
                   itemBuilder: (context, index) {
                     final hit = hits[index];
                     return Card(
-                      margin: const EdgeInsets.only(bottom: 10),
+                      margin: EdgeInsets.only(
+                        bottom: index == hits.length - 1 ? 0 : 10,
+                      ),
                       elevation: 0,
                       child: Padding(
                         padding: const EdgeInsets.fromLTRB(14, 10, 8, 12),
@@ -235,18 +237,20 @@ class _ManualCategoryView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView.builder(
-      padding: EdgeInsets.fromLTRB(
+      padding: const EdgeInsets.fromLTRB(
         12,
         10,
         12,
-        MainBottomBarInsets.contentPadding(context),
+        MainBottomBarInsets.standaloneContentPadding,
       ),
       itemCount: category.sections.length,
       itemBuilder: (context, index) {
         final section = category.sections[index];
         final colors = Theme.of(context).colorScheme;
         return Card(
-          margin: const EdgeInsets.only(bottom: 10),
+          margin: EdgeInsets.only(
+            bottom: index == category.sections.length - 1 ? 0 : 10,
+          ),
           elevation: 0,
           color: colors.surfaceContainerHigh.withValues(alpha: .45),
           child: Padding(

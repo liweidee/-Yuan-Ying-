@@ -119,6 +119,15 @@ class _PictureItem extends StatelessWidget {
       );
     }
     if (type == 'pic_1_full') {
+      // 海阔的 item_pic 是 wrap_content ImageView；空图片地址没有固有高度，
+      // 不会占位。Flutter 的 InkWell 默认会套上 48dp 最小点击区，这里必须
+      // 提前收缩，否则详情规则为每个文字段落额外生成的 pic_1_full 空项
+      // 会累积出大块空白并破坏段间距。
+      if (item.pic.trim().isEmpty) {
+        return const SizedBox.shrink(
+          key: ValueKey('hiker-pic-1-full-empty'),
+        );
+      }
       if (hikerIsRuleLoadingPlaceholder(item, type)) {
         if (centerRuleLoadingInViewport) return const SizedBox.shrink();
         return _TapSurface(

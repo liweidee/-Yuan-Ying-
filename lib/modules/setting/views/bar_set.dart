@@ -124,9 +124,9 @@ class _BarSetPageState extends State<BarSetPage> {
           list.insert(newIndex.clamp(0, list.length), item);
           setState(() {});
         },
-        padding: EdgeInsets.only(
+        padding: const EdgeInsets.only(
           top: 8,
-          bottom: MainBottomBarInsets.contentPadding(context),
+          bottom: MainBottomBarInsets.standaloneContentPadding,
         ),
         header: key == SettingBoxKey.navBarSort
             ? Padding(

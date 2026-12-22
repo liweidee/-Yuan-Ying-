@@ -834,7 +834,7 @@ void main() {
     expect(tester.getSize(managerFinder).width, 390);
     expect(
       (managerList.padding! as EdgeInsets).bottom,
-      HikerPageInsets.resolve(mainBarInset: 0, systemBottom: 34),
+      Style.safeSpace,
     );
     expect(
       currentDecoration(light).color,
@@ -931,7 +931,7 @@ void main() {
     expect(tester.getSize(settingsFinder).width, 390);
     expect(
       (settingsList.padding! as EdgeInsets).bottom,
-      HikerPageInsets.resolve(mainBarInset: 0, systemBottom: 34),
+      Style.safeSpace,
     );
     expect(bottomBar, findsNothing);
   });

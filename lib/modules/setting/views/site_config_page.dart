@@ -151,11 +151,11 @@ class SiteConfigPage extends StatelessWidget {
           return _buildEmptyState(context, theme, controller);
         }
         return ListView.separated(
-          padding: EdgeInsets.fromLTRB(
+          padding: const EdgeInsets.fromLTRB(
             Style.safeSpace,
             Style.safeSpace,
             Style.safeSpace,
-            MainBottomBarInsets.contentPadding(context),
+            MainBottomBarInsets.standaloneContentPadding,
           ),
           itemCount: controller.sites.length,
           separatorBuilder: (context, index) =>

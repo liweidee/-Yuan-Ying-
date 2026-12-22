@@ -589,7 +589,16 @@
     DES: JavaDES,
     DESede: JavaDESede
   };
-  if (typeof module !== 'undefined' && module && module.exports) {
+  // getCryptoJS() 的源码会被 eval 到规则/页面模块内，此时 module 指向调用方
+  // 模块，不能覆盖它的 exports；只有作为 crypto-java.js 资产本身被 require
+  // 时才导出 HikerJavaCrypto。
+  var isCryptoAssetModule =
+    typeof module !== 'undefined' &&
+    module &&
+    module.exports &&
+    typeof module.id === 'string' &&
+    module.id.split('?')[0] === 'hiker://assets/crypto-java.js';
+  if (isCryptoAssetModule) {
     module.exports = HikerJavaCrypto;
     if (typeof $ !== 'undefined') $.exports = HikerJavaCrypto;
   }

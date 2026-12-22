@@ -52,11 +52,11 @@ class LiveConfigPage extends StatelessWidget {
           return _buildEmptyState(context, theme, controller);
         }
         return ListView.separated(
-          padding: EdgeInsets.fromLTRB(
+          padding: const EdgeInsets.fromLTRB(
             Style.safeSpace,
             Style.safeSpace,
             Style.safeSpace,
-            MainBottomBarInsets.contentPadding(context),
+            MainBottomBarInsets.standaloneContentPadding,
           ),
           itemCount: controller.configs.length,
           separatorBuilder: (_, __) => const SizedBox(height: Style.cardSpace),

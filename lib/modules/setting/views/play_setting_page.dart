@@ -53,11 +53,11 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
         title: const Text('播放设置'),
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(
+        padding: const EdgeInsets.fromLTRB(
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          MainBottomBarInsets.contentPadding(context),
+          MainBottomBarInsets.standaloneContentPadding,
         ),
         children: [
           // ===== 播放器切换 =====
@@ -390,7 +390,6 @@ class _PlaySettingPageState extends State<PlaySettingPage> {
               _refresh();
             },
           ),
-          const SizedBox(height: 20),
         ],
       ),
     );

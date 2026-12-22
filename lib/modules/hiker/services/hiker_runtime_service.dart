@@ -89,6 +89,7 @@ class HikerRuntimeService {
   String? _javaShimSource;
   String? _cryptoJsSource;
   String? _hikerPopSource;
+  String? _cheerioSource;
   final Map<String, Map<String, List<_HikerListener>>> _listeners = {};
   final Map<String, _HikerTask> _tasks = {};
 
@@ -148,6 +149,7 @@ class HikerRuntimeService {
     }
     final libraryPath = useFlutterJs ? '' : await _resolveLibraryPath();
     final sources = await _loadSources();
+    final cheerioSource = useFlutterJs ? await _loadCheerioSource() : '';
     final program = HikerScriptBuilder.build(context);
     final callbackKey = context.callbackKey.trim();
     final bridge = await HikerHostBridge.open(
@@ -262,6 +264,7 @@ class HikerRuntimeService {
         'hikerUrl': sources.$1,
         'plugin': sources.$2,
         'javaShim': sources.$3,
+        'cheerioSource': cheerioSource,
       });
       final decoded = jsonDecode(result) as Map<String, dynamic>;
       final output = decoded['output'];
@@ -417,7 +420,46 @@ class HikerRuntimeService {
       _hikerPopSource!,
     );
   }
+
+  Future<String> _loadCheerioSource() async {
+    return _cheerioSource ??= await rootBundle.loadString(
+      'assets/js/lib/cheerio.min.js',
+    );
+  }
 }
+
+const _flutterJsDomPrelude = r'''
+(function() {
+  if (typeof globalThis.window === 'undefined') globalThis.window = globalThis;
+  if (typeof globalThis.self === 'undefined') globalThis.self = globalThis;
+  if (typeof globalThis.navigator === 'undefined') {
+    globalThis.navigator = {
+      userAgent: 'Mozilla/5.0 (Linux; Android 11; Pixel 5) AppleWebKit/537.36',
+      platform: 'flutter_js',
+      language: 'zh-CN'
+    };
+  }
+  if (typeof globalThis.document === 'undefined') {
+    globalThis.document = {
+      createElement: function() {
+        return {
+          style: {},
+          setAttribute: function() {},
+          appendChild: function() {},
+          innerHTML: ''
+        };
+      },
+      currentScript: { src: '' },
+      addEventListener: function() {},
+      removeEventListener: function() {},
+      getElementsByTagName: function() { return []; },
+      querySelector: function() { return null; },
+      querySelectorAll: function() { return []; },
+      body: { appendChild: function() {}, removeChild: function() {} }
+    };
+  }
+})();
+''';
 
 const _flutterJsHostBridgePrelude = r'''
 var __hikerTimerSequence = 0;
@@ -558,9 +600,20 @@ Future<String> _runScriptWorker(Map<String, dynamic> payload) async {
     final rulePrelude = payload['rulePrelude'] as String? ?? '';
     final latePrelude = payload['latePrelude'] as String? ?? '';
     final userScript = payload['userScript'] as String? ?? '';
+    final cheerioSource = payload['cheerioSource'] as String? ?? '';
     final hikerUrl = payload['hikerUrl'] as String;
     final plugin = payload['plugin'] as String;
     final javaShim = payload['javaShim'] as String;
+    if (flutterEngine != null && cheerioSource.isNotEmpty) {
+      final domResult = flutterEngine.evaluate(
+        '$_flutterJsDomPrelude\n(function(){\n$cheerioSource\n}).call(globalThis);',
+      );
+      if (domResult.isError) {
+        throw StateError(
+          'flutter_js HTML 解析器初始化失败：${domResult.stringResult}',
+        );
+      }
+    }
     // Hiker 883 counts the main generated script lines before the rule body.
     // Our compatibility prelude is embedded in the same engine script, so
     // count every line which precedes the user body in the final script.
@@ -900,7 +953,16 @@ globalThis.postPC = function(url, options) {
   return __hikerCallHost('postPC', [String(url), options || {}]);
 };
 globalThis.getItem = function(key, fallback) {
-  return __hikerCallHost('getItem', [String(key), fallback]);
+  var value = __hikerCallHost('getItem', [String(key), fallback]);
+  // 多款海阔规则（如聚译的 init）在 preRule 中用
+  // getItem(key) === 'undefined' 判断首次运行并写入默认值。
+  // 从分享口令导入的规则不含 storage，缺失值必须保留该兼容语义，
+  // 否则初始化不会发生，后续 getConfig(undefined, ...) 会报错。
+  if (arguments.length < 2 && value == null &&
+      typeof MY_TYPE !== 'undefined' && MY_TYPE === 'preHome') {
+    return 'undefined';
+  }
+  return value;
 };
 globalThis.setItem = function(key, value) {
   return __hikerCallHost('setItem', [String(key), value]);
@@ -1264,7 +1326,10 @@ globalThis.batchExecute = function(tasks, listener0, success) {
   for (var i = 0; i < tasks.length; i++) {
     var task = tasks[i] || {};
     if (typeof task.func !== 'function') continue;
-    var result = null, error = null;
+    var result = null;
+    // 883 的 batchExecute 成功回调会传入空字符串；规则通常直接写
+    // error.toString()，不能传 null，否则成功任务反而显示 TypeError。
+    var error = '';
     try {
       result = task.func(task.param);
       successCount++;

@@ -74,6 +74,7 @@ class HikerImageSpec {
     } else if (fallbackUserAgent.trim().isNotEmpty) {
       headers['User-Agent'] = fallbackUserAgent.trim();
     }
+    raw = _resolveRelativeUrl(raw, fallbackReferer);
     if (referer.value.isNotEmpty) {
       headers['Referer'] = referer.value;
     } else if (!referer.found) {
@@ -92,6 +93,27 @@ class HikerImageSpec {
       url: normalized,
       headers: headers,
     );
+  }
+
+  /// 海阔详情页会把规则解析出的图片地址交给 `GlideUtil.getGlideUrl`，
+  /// 以规则/页面地址为基准补全 `/...`、`./...` 等相对路径。Flutter 图片
+  /// 加载器只接受绝对 URI，因此必须在进入缓存层前完成同样解析。
+  static String _resolveRelativeUrl(String raw, String pageUrl) {
+    final value = raw.trim();
+    if (value.isEmpty) return raw;
+    final image = Uri.tryParse(value);
+    if (image == null || image.hasScheme) return raw;
+    final page = Uri.tryParse(pageUrl.trim());
+    if (page == null ||
+        !page.hasAuthority ||
+        (page.scheme != 'http' && page.scheme != 'https')) {
+      return raw;
+    }
+    try {
+      return page.resolveUri(image).toString();
+    } on FormatException {
+      return raw;
+    }
   }
 
   static String _sameOriginReferer(String imageUrl, String pageUrl) {

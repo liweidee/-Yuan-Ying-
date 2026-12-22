@@ -102,6 +102,10 @@ class HikerExecutionContext {
         return 'lastChapter';
       case HikerExecutionType.preEngine:
         return 'preEngine';
+      case HikerExecutionType.detail:
+        // 883 的普通详情规则会复制到临时 ArticleListRule.find_rule，
+        // 仍由 parseHome() 执行；脚本看到的 MY_TYPE 是 home，不是 detail。
+        return 'home';
       default:
         return type.name;
     }

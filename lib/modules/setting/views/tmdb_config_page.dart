@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/core/theme/style.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:yuanying/modules/setting/controllers/tmdb_config_controller.dart';
 import 'package:yuanying/modules/setting/views/tmdb_match_page.dart';
@@ -35,7 +36,7 @@ class TmdbConfigPage extends StatelessWidget {
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          Style.safeSpace,
+          MainBottomBarInsets.standaloneContentPadding,
         ),
         children: [
           _buildGlobalSwitch(context, theme, controller),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import '../controllers/alist_server_controller.dart';
@@ -36,7 +37,12 @@ class AlistServerConfigPage extends StatelessWidget {
           return _buildEmptyState(context, theme, controller);
         }
         return ListView.separated(
-          padding: const EdgeInsets.all(Style.safeSpace),
+          padding: const EdgeInsets.fromLTRB(
+            Style.safeSpace,
+            Style.safeSpace,
+            Style.safeSpace,
+            MainBottomBarInsets.standaloneContentPadding,
+          ),
           itemCount: controller.servers.length,
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (context, index) {
@@ -123,8 +129,7 @@ class AlistServerConfigPage extends StatelessWidget {
           children: [
             if (!hasToken)
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: theme.colorScheme.errorContainer,
                   borderRadius: BorderRadius.circular(4),
@@ -141,8 +146,11 @@ class AlistServerConfigPage extends StatelessWidget {
               icon: Icon(Icons.more_vert, color: theme.colorScheme.outline),
               onSelected: (value) async {
                 if (value == 'login') {
-                  final logged =
-                      await _showLoginDialog(context, controller, server);
+                  final logged = await _showLoginDialog(
+                    context,
+                    controller,
+                    server,
+                  );
                   if (logged && context.mounted) {
                     SmartDialog.showToast('登录成功');
                   }
@@ -254,8 +262,9 @@ class AlistServerConfigPage extends StatelessWidget {
       barrierDismissible: false,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setState) => Dialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           backgroundColor: theme.colorScheme.surface,
           child: Container(
             padding: const EdgeInsets.all(24),
@@ -295,12 +304,10 @@ class AlistServerConfigPage extends StatelessWidget {
                   children: [
                     Checkbox(
                       value: ignoreSSL,
-                      onChanged: (v) =>
-                          setState(() => ignoreSSL = v ?? false),
+                      onChanged: (v) => setState(() => ignoreSSL = v ?? false),
                     ),
                     GestureDetector(
-                      onTap: () =>
-                          setState(() => ignoreSSL = !ignoreSSL),
+                      onTap: () => setState(() => ignoreSSL = !ignoreSSL),
                       child: const Text('忽略 SSL 证书错误'),
                     ),
                   ],
@@ -372,8 +379,9 @@ class AlistServerConfigPage extends StatelessWidget {
       barrierDismissible: false,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setState) => Dialog(
-          shape:
-              RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
           backgroundColor: theme.colorScheme.surface,
           child: Container(
             padding: const EdgeInsets.all(24),
@@ -401,8 +409,7 @@ class AlistServerConfigPage extends StatelessWidget {
                 const SizedBox(height: 16),
                 TextField(
                   controller: userCtrl,
-                  decoration:
-                      const InputDecoration(labelText: '用户名'),
+                  decoration: const InputDecoration(labelText: '用户名'),
                   style: TextStyle(color: theme.colorScheme.onSurface),
                 ),
                 const SizedBox(height: 12),
@@ -413,12 +420,9 @@ class AlistServerConfigPage extends StatelessWidget {
                     labelText: '密码',
                     suffixIcon: IconButton(
                       icon: Icon(
-                        obscure
-                            ? Icons.visibility_off
-                            : Icons.visibility,
+                        obscure ? Icons.visibility_off : Icons.visibility,
                       ),
-                      onPressed: () =>
-                          setState(() => obscure = !obscure),
+                      onPressed: () => setState(() => obscure = !obscure),
                     ),
                   ),
                   style: TextStyle(color: theme.colorScheme.onSurface),
@@ -428,12 +432,10 @@ class AlistServerConfigPage extends StatelessWidget {
                   children: [
                     Checkbox(
                       value: ignoreSSL,
-                      onChanged: (v) =>
-                          setState(() => ignoreSSL = v ?? false),
+                      onChanged: (v) => setState(() => ignoreSSL = v ?? false),
                     ),
                     GestureDetector(
-                      onTap: () =>
-                          setState(() => ignoreSSL = !ignoreSSL),
+                      onTap: () => setState(() => ignoreSSL = !ignoreSSL),
                       child: const Text('忽略 SSL 证书错误'),
                     ),
                   ],

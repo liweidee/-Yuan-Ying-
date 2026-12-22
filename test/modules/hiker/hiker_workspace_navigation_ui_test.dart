@@ -153,6 +153,11 @@ Future<void> _verifyDetailBack(
     },
   );
   await tester.runAsync(() => rules.writeRules([rule]));
+  final mainController = MainController();
+  Get.put<MainController>(mainController);
+  mainController.selectedIndex.value = mainController.indexOfNavigationBarType(
+    NavigationBarType.hiker,
+  );
   await tester.pumpWidget(
     MaterialApp(
       home: HikerWorkspacePage(
@@ -172,6 +177,9 @@ Future<void> _verifyDetailBack(
   await _pumpUntil(tester, find.text(entryTitle));
   await tester.tap(find.text(entryTitle));
   await _pumpUntil(tester, find.text(detailTitle));
+  await tester.pump();
+  expect(mainController.isHikerSecondaryPageVisible.value, isTrue);
+  expect(mainController.bottomContentInset, 0);
   expect(
     Get.find<HikerContentActivityStore>().queryHistory(ruleTitle: ruleTitle),
     isEmpty,
@@ -180,6 +188,12 @@ Future<void> _verifyDetailBack(
 
   await tester.tap(find.byTooltip('返回'));
   await _pumpUntil(tester, find.text(entryTitle));
+  await tester.pump();
+  expect(mainController.isHikerSecondaryPageVisible.value, isFalse);
+  expect(
+    mainController.bottomContentInset,
+    mainController.bottomBarHeight.value,
+  );
 
   expect(find.text(detailTitle), findsNothing);
   expect(workspaceController.activeRuleTitle, ruleTitle);

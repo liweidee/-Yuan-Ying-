@@ -207,6 +207,29 @@ List<String> hikerPictureUrls(String value) {
       .toList(growable: false);
 }
 
+@visibleForTesting
+String? hikerRuleUserAgent(HikerRule rule) {
+  final value = rule.ua.trim();
+  if (value.isEmpty) return null;
+  return switch (value.toLowerCase()) {
+    'pc' => HikerScriptBuilder.pcUa,
+    'mobile' || 'mob' => HikerScriptBuilder.mobileUa,
+    _
+        when value.contains(
+          RegExp(r'Mozilla|AppleWebKit', caseSensitive: false),
+        ) =>
+      value,
+    _ => null,
+  };
+}
+
+/// 海阔从 Android WebView 打开规则里的普通网页，未显式声明 UA 时默认使用
+/// 移动端标识；只有规则声明 `pc` 或完整 UA 时才切换。该 UA 必须传给通用
+/// WebView，否则响应式站点会按桌面布局渲染并在窄窗口中横向裁剪。
+@visibleForTesting
+String hikerWebViewUserAgent(HikerRule rule) =>
+    hikerRuleUserAgent(rule) ?? HikerScriptBuilder.mobileUa;
+
 /// 按海阔 883 `PageParser.getNextPage` 解析 `hiker://page/...` 的执行参数。
 ///
 /// 页面 URL 查询参数是普通跳转的 `MY_PARAMS`；点击项带有 `extra` 时，与
@@ -336,6 +359,7 @@ class HikerContentController extends GetxController {
   HikerExecutionType? _activeType;
   String currentUrl = '';
   int runGeneration = 0;
+  HikerItem? _lastClickedItem;
   String keyword = '';
   String className = '';
   String classUrl = '';
@@ -379,6 +403,9 @@ class HikerContentController extends GetxController {
     if (restoredRecord.kind == HikerContentRecordKind.webView) {
       final extra = HikerItemExtra(restoredRecord.params['extra']);
       final restoredFlags = HikerUrlFlags.parse(restoredRecord.url);
+      final restoredUserAgent = extra.ua.trim().isNotEmpty
+          ? extra.ua.trim()
+          : _hikerWebViewUserAgent;
       await _rememberContentVisit(
         url: restoredRecord.url,
         title: restoredRecord.title,
@@ -393,7 +420,7 @@ class HikerContentController extends GetxController {
           'title': restoredRecord.title,
           'fullscreen': restoredFlags.immersivePage,
           if (extra.headers.isNotEmpty) 'headers': extra.headers,
-          if (extra.ua.isNotEmpty) 'userAgent': extra.ua,
+          'userAgent': restoredUserAgent,
         },
       );
       return;
@@ -642,6 +669,30 @@ class HikerContentController extends GetxController {
     return _enqueueInteraction(() => _openItem(item));
   }
 
+  void _rememberLastClickedItem(HikerItem item) {
+    final index = items.indexWhere((candidate) => identical(candidate, item));
+    if (index < 0) return;
+    final previous = _lastClickedItem;
+    if (previous != null && !identical(previous, item)) {
+      final previousIndex = items.indexWhere(
+        (candidate) => identical(candidate, previous),
+      );
+      if (previousIndex >= 0 && previous.selected) {
+        items[previousIndex] = previous.copyWith({
+          'isSel': false,
+          'selected': false,
+          'select': false,
+        });
+      }
+    }
+    final current = items[index];
+    final selected = current.selected
+        ? current
+        : current.copyWith({'isSel': true});
+    if (!identical(selected, current)) items[index] = selected;
+    _lastClickedItem = selected;
+  }
+
   Future<void> _openItem(HikerItem item) async {
     final target = item.url.trim();
     if (target.toLowerCase().startsWith('pics://')) {
@@ -708,6 +759,9 @@ class HikerContentController extends GetxController {
     if (item.pic.trim().isNotEmpty && item.pic.trim() != '*') {
       _pendingMediaArtwork = item.pic.trim();
     }
+    // 883 普通点击后会调用 memoryPosition -> refreshLastClick0，把最后点击
+    // 项标为 isSel。文字链接返回详情后保持绿色选中态，即来自这里。
+    _rememberLastClickedItem(item);
     try {
       await openUrl(
         target,
@@ -1211,7 +1265,13 @@ class HikerContentController extends GetxController {
       return;
     }
 
-    if (rule.detailFindRule.trim().isNotEmpty &&
+    // 海阔进入普通详情后会用临时规则承载页面内容，该临时规则没有
+    // detail_find_rule；因此详情/子页中的普通 HTTP 链接直接交给 WebView。
+    // 只有首页分类或搜索结果等一级页面才继续用详情规则解析普通链接。
+    final canEnterDetail =
+        pageRule == null && _activeType != HikerExecutionType.detail;
+    if (canEnterDetail &&
+        rule.detailFindRule.trim().isNotEmpty &&
         !url.startsWith('video://') &&
         (url.startsWith('http://') || url.startsWith('https://'))) {
       if (rememberCurrent) _rememberCurrent();
@@ -1305,6 +1365,7 @@ class HikerContentController extends GetxController {
             'url': target,
             'title': itemTitle,
             'fullscreen': flags.immersivePage,
+            'userAgent': _hikerWebViewUserAgent,
           },
         );
         return;
@@ -1328,6 +1389,7 @@ class HikerContentController extends GetxController {
           'url': url,
           'title': itemTitle,
           'fullscreen': flags.immersivePage,
+          'userAgent': _hikerWebViewUserAgent,
         },
       );
       return;
@@ -2267,7 +2329,7 @@ return __handler(MY_PARAMS);
       params: <String, dynamic>{
         'extra': <String, dynamic>{
           'headers': request.headers,
-          if (_playbackUserAgent != null) 'ua': _playbackUserAgent,
+          'ua': _hikerWebViewUserAgent,
         },
       },
       flags: sourceFlags,
@@ -2281,7 +2343,7 @@ return __handler(MY_PARAMS);
         'autoSniffMedia': true,
         'fullscreen': sourceFlags.immersivePage,
         'headers': request.headers,
-        if (_playbackUserAgent != null) 'userAgent': _playbackUserAgent,
+        'userAgent': _hikerWebViewUserAgent,
       },
     );
   }
@@ -2527,19 +2589,60 @@ return __handler(MY_PARAMS);
       return (images: [fallback], initialIndex: 0);
     }
 
-    // 883 ArticleListFragment 只聚合相邻同类型图片：向前最多 8 张，
-    // 向后最多 15 张，遇到类型或资源边界立即停止。
     var start = selectedIndex;
     var end = selectedIndex;
-    for (var count = 0; start > 0 && count < 8; count++) {
-      final candidate = items[start - 1];
-      if (candidate.colType != selectedType || !isPicture(candidate)) break;
-      start--;
-    }
-    for (var count = 0; end + 1 < items.length && count < 15; count++) {
-      final candidate = items[end + 1];
-      if (candidate.colType != selectedType || !isPicture(candidate)) break;
-      end++;
+    final inlineDetailGallery =
+        isSecondaryPage &&
+        (selectedType == 'pic_1_full' || selectedType == 'pic_1_center');
+    if (inlineDetailGallery) {
+      // 图文详情规则常按“图片 + 正文”逐段产出；分享迷还会给每个段落额外
+      // 生成一个空 pic_1_full。这里只在二级详情里跨过正文与同类型空占位，
+      // 把当前正文组内的图片都交给大图查看；遇到按钮、卡片、分割线等
+      // 结构项立即停止，不能把页面其它区域的内容混进来。
+      bool isInlineBridge(HikerItem candidate) {
+        if (candidate.colType == selectedType && !isPicture(candidate)) {
+          return true;
+        }
+        if (candidate.colType != 'rich_text' &&
+            candidate.colType != 'long_text') {
+          return false;
+        }
+        final target = candidate.url.trim().toLowerCase();
+        return target.isEmpty || target == 'hiker://empty';
+      }
+
+      for (var index = selectedIndex - 1; index >= 0; index--) {
+        final candidate = items[index];
+        if (candidate.colType == selectedType && isPicture(candidate)) {
+          start = index;
+          continue;
+        }
+        if (isInlineBridge(candidate)) continue;
+        break;
+      }
+      for (var index = selectedIndex + 1; index < items.length; index++) {
+        final candidate = items[index];
+        if (candidate.colType == selectedType && isPicture(candidate)) {
+          end = index;
+          continue;
+        }
+        if (isInlineBridge(candidate)) continue;
+        break;
+      }
+    } else {
+      // 883 ArticleListFragment 只聚合相邻同类型图片：向前最多 8 张，
+      // 向后最多 15 张，遇到类型或资源边界立即停止。根页与图库列表保持
+      // 这一原始边界，不扫描正文。
+      for (var count = 0; start > 0 && count < 8; count++) {
+        final candidate = items[start - 1];
+        if (candidate.colType != selectedType || !isPicture(candidate)) break;
+        start--;
+      }
+      for (var count = 0; end + 1 < items.length && count < 15; count++) {
+        final candidate = items[end + 1];
+        if (candidate.colType != selectedType || !isPicture(candidate)) break;
+        end++;
+      }
     }
 
     final values = <String>[];
@@ -3043,17 +3146,10 @@ return __handler(MY_PARAMS);
         value.trim().isNotEmpty &&
         value.trim() != 'false' &&
         value.trim() != 'null') {
-      final candidate = value.trim();
-      if (candidate.startsWith('(') ||
-          candidate.startsWith('function') ||
-          candidate.startsWith('async ')) {
-        // 部分规则把第二段网页桥代码作为字符串返回。该代码依赖
-        // WebView 内部的 fy_bridge_app 生命周期，不能安全地放到宿主
-        // QJS isolate 再执行。放行原始导航比等待 90 秒或把 JS 当 URL
-        // 打开更稳健。
-        return null;
-      }
-      return candidate;
+      // 883 会把非 "true" 的拦截结果交给 webView.evaluateJavascript()；
+      // 规则常返回一段立即执行的桥接 JS，必须原样交给 WebView 执行，
+      // 不能当作 URL 交给 openUrl，也不能误判成普通导航直接放行。
+      return value.trim();
     }
     return null;
   }
@@ -3852,20 +3948,9 @@ return __handler(MY_PARAMS);
     };
   }
 
-  String? get _playbackUserAgent {
-    final value = rule.ua.trim();
-    if (value.isEmpty) return null;
-    return switch (value.toLowerCase()) {
-      'pc' => HikerScriptBuilder.pcUa,
-      'mobile' || 'mob' => HikerScriptBuilder.mobileUa,
-      _
-          when value.contains(
-            RegExp(r'Mozilla|AppleWebKit', caseSensitive: false),
-          ) =>
-        value,
-      _ => null,
-    };
-  }
+  String? get _playbackUserAgent => hikerRuleUserAgent(rule);
+
+  String get _hikerWebViewUserAgent => hikerWebViewUserAgent(rule);
 
   static String? _firstValidHttpUrl(Iterable<String> values) {
     for (final value in values) {

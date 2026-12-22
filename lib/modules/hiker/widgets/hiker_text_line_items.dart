@@ -91,6 +91,7 @@ class _TextItem extends StatelessWidget {
     final explicitColor = item.extra.textColor == 0
         ? null
         : Color(item.extra.textColor);
+    final selectedColor = item.selected ? HikerStyleTokens.selectedText : null;
     final compactColor =
         explicitColor ??
         (item.selected
@@ -146,19 +147,20 @@ class _TextItem extends StatelessWidget {
     }
     final hasDesc =
         item.desc.isNotEmpty && item.desc != '*' && item.desc != 'null';
+    final centered = type == 'text_center_1';
     return _TapSurface(
       onTap: onTap,
       child: Padding(
         key: ValueKey('hiker-text-spacing-$type'),
         padding: const EdgeInsets.fromLTRB(10, 12, 10, 1.2),
         child: Column(
-          crossAxisAlignment: alignment == TextAlign.center
+          crossAxisAlignment: centered
               ? CrossAxisAlignment.center
               : CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
             Padding(
-              padding: const EdgeInsets.only(bottom: 4),
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 4),
               child: HikerStyledText(
                 item.title,
                 key: const ValueKey('hiker-text-title'),
@@ -167,7 +169,7 @@ class _TextItem extends StatelessWidget {
                 style: TextStyle(
                   fontSize: HikerStyleTokens.textOneFontSize,
                   fontWeight: FontWeight.w500,
-                  color: explicitColor,
+                  color: explicitColor ?? selectedColor,
                 ),
               ),
             ),

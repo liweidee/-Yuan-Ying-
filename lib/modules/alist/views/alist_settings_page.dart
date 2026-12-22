@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import '../controllers/alist_server_controller.dart';
 import '../models/alist_server.dart';
@@ -19,7 +20,12 @@ class AlistSettingsPage extends StatelessWidget {
         title: const Text('设置'),
       ),
       body: ListView(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.fromLTRB(
+          10,
+          6,
+          10,
+          MainBottomBarInsets.standaloneContentPadding,
+        ),
         children: [
           // ==================== 当前账户 ====================
           _sectionHeader(theme, '当前账户'),
@@ -66,7 +72,6 @@ class AlistSettingsPage extends StatelessWidget {
                 ? null
                 : () => _confirmLogout(context, serverCtrl, server),
           ),
-          const SizedBox(height: 24),
         ],
       ),
     );

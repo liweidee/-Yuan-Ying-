@@ -42,10 +42,10 @@ class _AvSettingPageState extends State<AvSettingPage> {
         title: const Text('音视频设置'),
       ),
       body: ListView(
-        padding: EdgeInsets.only(
+        padding: const EdgeInsets.only(
           left: Style.safeSpace,
           right: Style.safeSpace,
-          bottom: MainBottomBarInsets.contentPadding(context),
+          bottom: MainBottomBarInsets.standaloneContentPadding,
         ),
         children: [
           // ===== 顶部内核横幅 =====

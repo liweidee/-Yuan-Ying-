@@ -11,6 +11,7 @@ import 'package:get/get.dart';
 
 import 'package:yuanying/common/widgets/adaptive_bottom_sheet_size.dart';
 import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
@@ -348,7 +349,12 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
 
       if (!_ctrl.canReorder) {
         return ListView.separated(
-          padding: const EdgeInsets.all(Style.safeSpace),
+          padding: const EdgeInsets.fromLTRB(
+            Style.safeSpace,
+            Style.safeSpace,
+            Style.safeSpace,
+            MainBottomBarInsets.standaloneContentPadding,
+          ),
           itemCount: list.length,
           separatorBuilder: (_, __) => const SizedBox(height: Style.cardSpace),
           itemBuilder: (context, i) => _buildCard(context, list[i]),
@@ -356,7 +362,12 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
       }
 
       return ReorderableListView.builder(
-        padding: const EdgeInsets.all(Style.safeSpace),
+        padding: const EdgeInsets.fromLTRB(
+          Style.safeSpace,
+          Style.safeSpace,
+          Style.safeSpace,
+          MainBottomBarInsets.standaloneContentPadding,
+        ),
         buildDefaultDragHandles: false,
         itemCount: list.length,
         onReorder: (oldIndex, newIndex) => _ctrl.reorder(oldIndex, newIndex),
@@ -364,7 +375,9 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
           final item = list[i];
           return Padding(
             key: ValueKey(item.id),
-            padding: const EdgeInsets.only(bottom: Style.cardSpace),
+            padding: EdgeInsets.only(
+              bottom: i == list.length - 1 ? 0 : Style.cardSpace,
+            ),
             child: _buildCard(context, item, dragIndex: i),
           );
         },

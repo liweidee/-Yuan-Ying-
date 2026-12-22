@@ -108,11 +108,11 @@ class _TmdbMatchPageState extends State<TmdbMatchPage> {
           ),
           Expanded(
             child: ListView.separated(
-              padding: EdgeInsets.fromLTRB(
+              padding: const EdgeInsets.fromLTRB(
                 Style.safeSpace,
                 0,
                 Style.safeSpace,
-                MainBottomBarInsets.contentPadding(context),
+                MainBottomBarInsets.standaloneContentPadding,
               ),
               itemCount: _filteredSites.length,
               separatorBuilder: (_, __) =>

@@ -91,16 +91,19 @@ bool hikerUsesFullPageAutoWebView(List<HikerItem> items) {
 }
 
 /// 单个 auto WebView 的最终高度必须取父布局给出的真实可用高度，并扣除
-/// 主壳叠在 Hiker 内容之上的底部导航高度。超出的高度会被父级直接裁掉，
-/// 网页自身滚动到底时末尾仍不可见。
+/// 主壳叠在 Hiker 内容之上的底部遮挡。固定底栏高度已包含系统安全区；
+/// 二级页隐藏主底栏后，固定底栏为 0，此时只扣除系统底部安全区。超出的
+/// 高度会被父级直接裁掉，网页自身滚动到底时末尾仍不可见。
 @visibleForTesting
 double hikerFullPageAutoWebViewHeight({
   required double availableHeight,
   required double bottomBarInset,
+  double systemBottomInset = 0,
 }) {
-  return (availableHeight - bottomBarInset)
-      .clamp(0.0, double.infinity)
-      .toDouble();
+  final obstruction = bottomBarInset > 0
+      ? bottomBarInset
+      : systemBottomInset.clamp(0.0, double.infinity).toDouble();
+  return (availableHeight - obstruction).clamp(0.0, double.infinity).toDouble();
 }
 
 @visibleForTesting
@@ -254,6 +257,7 @@ class HikerListRenderer extends StatelessWidget {
               ? hikerFullPageAutoWebViewHeight(
                   availableHeight: constraints.maxHeight,
                   bottomBarInset: MainBottomBarInsets.of(context),
+                  systemBottomInset: MediaQuery.viewPaddingOf(context).bottom,
                 )
               : pageViewportHeight;
           Widget buildItem(

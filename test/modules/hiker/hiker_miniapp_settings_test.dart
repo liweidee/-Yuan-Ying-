@@ -9,12 +9,14 @@ import 'package:hive_ce/hive.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_controller.dart';
+import 'package:yuanying/modules/hiker/models/hiker_content_record.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_system_navigator.dart';
 import 'package:yuanying/modules/hiker/services/hiker_workspace_store.dart';
 import 'package:yuanying/modules/hiker/views/hiker_miniapp_settings_page.dart';
+import 'package:yuanying/modules/hiker/views/hiker_content_records_page.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -60,7 +62,16 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
-      const GetMaterialApp(home: HikerMiniProgramSettingsPage()),
+      GetMaterialApp(
+        home: const HikerMiniProgramSettingsPage(),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            padding: const EdgeInsets.only(bottom: 34),
+            viewPadding: const EdgeInsets.only(bottom: 34),
+          ),
+          child: child!,
+        ),
+      ),
     );
     await tester.pumpAndSettle();
 
@@ -87,6 +98,55 @@ void main() {
     expect(roundedCards, isNotEmpty);
     for (final card in roundedCards) {
       expect(card.borderRadius, Style.mdRadius);
+    }
+    final settingsList = tester.widget<ListView>(find.byType(ListView));
+    // 独立设置类页面：移动端也不叠加系统安全区，统一 12dp。
+    expect(
+      (settingsList.padding! as EdgeInsets).bottom,
+      Style.safeSpace,
+    );
+  });
+
+  testWidgets('小程序内容收藏与历史页底部统一为标准 12dp', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final now = DateTime(2026, 1, 1);
+    final record = HikerContentRecord(
+      ruleTitle: '甲',
+      ruleGroup: '测试组',
+      kind: HikerContentRecordKind.detailList,
+      url: 'https://example.com/collection',
+      title: '收藏内容',
+      group: '测试组',
+      createdAt: now,
+      updatedAt: now,
+      lastViewedAt: now,
+    );
+    await tester.runAsync(() async {
+      await activity.saveCollection(record);
+      await activity.recordHistory(record);
+    });
+    for (final mode in HikerContentRecordsMode.values) {
+      await tester.pumpWidget(
+        GetMaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: Size(390, 844),
+              padding: EdgeInsets.only(bottom: 34),
+              viewPadding: EdgeInsets.only(bottom: 34),
+            ),
+            child: HikerContentRecordsPage(
+              mode: mode,
+              store: activity,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final list = tester.widget<ListView>(find.byType(ListView));
+      expect((list.padding! as EdgeInsets).bottom, Style.safeSpace);
     }
   });
 

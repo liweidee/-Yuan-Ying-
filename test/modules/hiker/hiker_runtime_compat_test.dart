@@ -397,7 +397,13 @@ void main() {
       itemTitle: '第一条详情',
       itemParams: const {'id': 1},
     );
-    await controller.openUrl(
+    final duplicateController = HikerContentController(
+      rule,
+      store,
+      runtime: _CaptureRuntime(store),
+      activityStore: activityStore,
+    );
+    await duplicateController.openUrl(
       'https://example.com/detail/1',
       itemTitle: '第一条详情',
       itemParams: const {'id': 1},
@@ -406,13 +412,27 @@ void main() {
     expect(activityStore.history.single.ruleTitle, '记录测试');
     expect(activityStore.history.single.title, '第一条详情');
 
-    await controller.openUrl(
+    // 历史/收藏重新进入具体内容时会打开新的内容会话；普通二级页里的 HTTP
+    // 链接则留在当前会话并进入 WebView，不再二次套用 detail_find_rule。
+    final noHistoryController = HikerContentController(
+      rule,
+      store,
+      runtime: _CaptureRuntime(store),
+      activityStore: activityStore,
+    );
+    await noHistoryController.openUrl(
       'https://example.com/detail/2#noHistory#',
       itemTitle: '不记录',
     );
     expect(activityStore.history, hasLength(1));
 
-    await controller.openUrl(
+    final inlineController = HikerContentController(
+      rule,
+      store,
+      runtime: _CaptureRuntime(store),
+      activityStore: activityStore,
+    );
+    await inlineController.openUrl(
       'hiker://empty@rule=js:setResult([])',
       itemTitle: '内联规则详情',
     );
@@ -421,9 +441,9 @@ void main() {
     );
     expect(inlineRecord.url, contains('@rule='));
 
-    expect(await controller.toggleCurrentCollection(), isTrue);
+    expect(await inlineController.toggleCurrentCollection(), isTrue);
     expect(activityStore.collections, hasLength(1));
-    expect(await controller.toggleCurrentCollection(), isFalse);
+    expect(await inlineController.toggleCurrentCollection(), isFalse);
     expect(activityStore.collections, isEmpty);
   });
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/network_media/widgets/server_form_kit.dart';
@@ -36,7 +37,12 @@ class FtpServerConfigPage extends StatelessWidget {
           return _emptyState(context, cs, () => _openForm(context, c));
         }
         return ListView.separated(
-          padding: const EdgeInsets.all(Style.safeSpace),
+          padding: const EdgeInsets.fromLTRB(
+            Style.safeSpace,
+            Style.safeSpace,
+            Style.safeSpace,
+            MainBottomBarInsets.standaloneContentPadding,
+          ),
           itemCount: c.servers.length,
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (_, i) => _serverCard(context, c, c.servers[i]),
@@ -45,8 +51,7 @@ class FtpServerConfigPage extends StatelessWidget {
     );
   }
 
-  Widget _emptyState(
-      BuildContext ctx, ColorScheme cs, VoidCallback onAdd) {
+  Widget _emptyState(BuildContext ctx, ColorScheme cs, VoidCallback onAdd) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -65,8 +70,7 @@ class FtpServerConfigPage extends StatelessWidget {
     );
   }
 
-  Widget _serverCard(
-      BuildContext ctx, FtpServerController c, FtpServer s) {
+  Widget _serverCard(BuildContext ctx, FtpServerController c, FtpServer s) {
     final theme = Theme.of(ctx);
     final cs = theme.colorScheme;
     final isCurrent = c.currentId.value == s.id;
@@ -101,8 +105,7 @@ class FtpServerConfigPage extends StatelessWidget {
             ),
             if (isCurrent)
               Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(
                   color: cs.primary,
                   borderRadius: BorderRadius.circular(4),
@@ -154,8 +157,7 @@ class FtpServerConfigPage extends StatelessWidget {
     return showDialog<bool>(
       context: ctx,
       builder: (c) => AlertDialog(
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('删除服务器'),
         content: Text('确认删除 "${s.name}" 吗？'),
         actions: [
@@ -172,8 +174,11 @@ class FtpServerConfigPage extends StatelessWidget {
     );
   }
 
-  void _openForm(BuildContext ctx, FtpServerController c,
-      {FtpServer? existing}) {
+  void _openForm(
+    BuildContext ctx,
+    FtpServerController c, {
+    FtpServer? existing,
+  }) {
     final isEdit = existing != null;
     showDialog<bool>(
       context: ctx,
@@ -252,9 +257,7 @@ class _ServerFormDialogState extends State<_ServerFormDialog> {
     final port = int.tryParse(_port.text.trim()) ?? (_isSftp ? 22 : 21);
     return FtpServer(
       id: widget.existing?.id ?? widget.newId(),
-      name: _name.text.trim().isEmpty
-          ? _host.text.trim()
-          : _name.text.trim(),
+      name: _name.text.trim().isEmpty ? _host.text.trim() : _name.text.trim(),
       host: _host.text.trim(),
       port: port,
       protocol: _protocol,
@@ -466,7 +469,8 @@ class _ServerFormDialogState extends State<_ServerFormDialog> {
           style: OutlinedButton.styleFrom(
             side: BorderSide(color: theme.colorScheme.outline),
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10)),
+              borderRadius: BorderRadius.circular(10),
+            ),
           ),
           onPressed: _testing || _saving ? null : _test,
           icon: _testing
@@ -485,7 +489,8 @@ class _ServerFormDialogState extends State<_ServerFormDialog> {
         FilledButton.icon(
           style: FilledButton.styleFrom(
             shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10)),
+              borderRadius: BorderRadius.circular(10),
+            ),
           ),
           onPressed: _testing || _saving ? null : _save,
           icon: _saving

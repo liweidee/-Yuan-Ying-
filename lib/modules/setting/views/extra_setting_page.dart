@@ -35,10 +35,10 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
             )
           : null,
       body: ListView(
-        padding: EdgeInsets.only(
+        padding: const EdgeInsets.only(
           left: Style.safeSpace,
           right: Style.safeSpace,
-          bottom: MainBottomBarInsets.contentPadding(context),
+          bottom: MainBottomBarInsets.standaloneContentPadding,
         ),
         children: [
           const SizedBox(height: 8),
@@ -182,7 +182,6 @@ class _ExtraSettingPageState extends State<ExtraSettingPage> {
               setState(() {});
             },
           ),
-          const SizedBox(height: 8),
         ],
       ),
     );

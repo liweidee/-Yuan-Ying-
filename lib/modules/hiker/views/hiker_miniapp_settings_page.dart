@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_controller.dart';
@@ -235,148 +236,145 @@ class _HikerMiniProgramSettingsPageState
     final rootPath = _controller.store.paths.root.path;
     return Scaffold(
       appBar: AppBar(title: const Text('小程序设置')),
-      body: SafeArea(
-        top: false,
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            0,
-            16,
-            12 + MediaQuery.paddingOf(context).bottom,
-          ),
-          children: [
-            const _SectionTitle(
-              '导入与更新',
-              first: true,
-              trailing: '管理弹窗顶部保留剪贴板与文件快捷入口',
-            ),
-            _SettingsCard(
-              child: Column(
-                children: [
-                  _SettingTile(
-                    icon: Icons.content_paste_go_outlined,
-                    color: colors.primary,
-                    title: '从剪贴板导入',
-                    subtitle: '粘贴小程序口令或 JSON 合集',
-                    onTap: () => _runImport(HikerImportSource.clipboard),
-                  ),
-                  _SettingTile(
-                    icon: Icons.file_open_outlined,
-                    color: const Color(0xFFBA6B2B),
-                    title: '从文件导入',
-                    subtitle: '支持 JSON、ZIP、hkzip 格式',
-                    onTap: () => _runImport(HikerImportSource.file),
-                  ),
-                  _SettingTile(
-                    icon: Icons.link_rounded,
-                    color: const Color(0xFF2D806A),
-                    title: '从链接导入合集',
-                    subtitle: '下载 JSON/ZIP 合集并单次导入',
-                    onTap: () => _runImport(HikerImportSource.link),
-                  ),
-                  _SettingTile(
-                    icon: Icons.refresh_rounded,
-                    color: const Color(0xFF6853A7),
-                    title: '刷新规则库',
-                    subtitle: '重新载入本地规则与分组数据',
-                    trailing: _refreshing
-                        ? const SizedBox.square(
-                            dimension: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : null,
-                    onTap: _refreshRules,
-                  ),
-                ],
-              ),
-            ),
-            const _SectionTitle('首页与外观', trailing: '沿用首页主题能力'),
-            _SettingsCard(
-              child: Column(
-                children: [
-                  _SettingTile(
-                    icon: Icons.palette_outlined,
-                    color: colors.primary,
-                    title: '首页主题管理',
-                    subtitle:
-                        '当前：${Get.isRegistered<HikerWorkspaceController>() ? Get.find<HikerWorkspaceController>().activeTheme.value.name : '默认主题'}',
-                    onTap: _openThemeManager,
-                  ),
-                  _SettingTile(
-                    icon: Icons.edit_outlined,
-                    color: const Color(0xFFBA6B2B),
-                    title: '编辑当前主题',
-                    subtitle: '调整页面模块、标签组与全局变量',
-                    onTap: _editCurrentTheme,
-                  ),
-                ],
-              ),
-            ),
-            const _SectionTitle('存储与维护', trailing: 'Hiker 沙盒目录'),
-            _SettingsCard(
-              child: Column(
-                children: [
-                  _SettingTile(
-                    icon: Icons.folder_open_outlined,
-                    color: const Color(0xFF2D806A),
-                    title: 'Hiker 本地目录',
-                    subtitle: rootPath,
-                    trailing: const Text(
-                      '复制',
-                      style: TextStyle(
-                        color: Color(0xFF2F6D9D),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    onTap: _copyHikerDirectory,
-                  ),
-                  _SettingTile(
-                    icon: Icons.delete_outline_rounded,
-                    color: colors.error,
-                    title: '清理缓存',
-                    subtitle: '运行数据与图片缓存，不删除规则',
-                    onTap: _clearCaches,
-                  ),
-                ],
-              ),
-            ),
-            const _SectionTitle('开发者与帮助'),
-            _SettingsCard(
-              child: Column(
-                children: [
-                  _SettingTile(
-                    icon: Icons.menu_book_outlined,
-                    color: const Color(0xFF6853A7),
-                    title: '开发者手册',
-                    subtitle: '海阔视界规则语法与 JS API',
-                    onTap: () => Get.toNamed(AppPages.hikerDeveloperManual),
-                  ),
-                  _SettingTile(
-                    icon: Icons.info_outline_rounded,
-                    color: colors.primary,
-                    title: '小程序模块信息',
-                    subtitle: '运行内核 qjs / flutter_js · 兼容版本 883',
-                    onTap: _showModuleInfo,
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.only(top: 14),
-              child: Text(
-                PlatformUtils.isDesktop
-                    ? 'hiker://hksetting 进入本页 · setting / settingMore 进入应用设置'
-                    : '支持 hiker://hksetting · setting / settingMore 进入应用设置',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: colors.onSurfaceVariant,
-                  fontSize: 11,
-                ),
-              ),
-            ),
-          ],
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(
+          16,
+          0,
+          16,
+          MainBottomBarInsets.standaloneContentPadding,
         ),
+        children: [
+          const _SectionTitle(
+            '导入与更新',
+            first: true,
+            trailing: '管理弹窗顶部保留剪贴板与文件快捷入口',
+          ),
+          _SettingsCard(
+            child: Column(
+              children: [
+                _SettingTile(
+                  icon: Icons.content_paste_go_outlined,
+                  color: colors.primary,
+                  title: '从剪贴板导入',
+                  subtitle: '粘贴小程序口令或 JSON 合集',
+                  onTap: () => _runImport(HikerImportSource.clipboard),
+                ),
+                _SettingTile(
+                  icon: Icons.file_open_outlined,
+                  color: const Color(0xFFBA6B2B),
+                  title: '从文件导入',
+                  subtitle: '支持 JSON、ZIP、hkzip 格式',
+                  onTap: () => _runImport(HikerImportSource.file),
+                ),
+                _SettingTile(
+                  icon: Icons.link_rounded,
+                  color: const Color(0xFF2D806A),
+                  title: '从链接导入合集',
+                  subtitle: '下载 JSON/ZIP 合集并单次导入',
+                  onTap: () => _runImport(HikerImportSource.link),
+                ),
+                _SettingTile(
+                  icon: Icons.refresh_rounded,
+                  color: const Color(0xFF6853A7),
+                  title: '刷新规则库',
+                  subtitle: '重新载入本地规则与分组数据',
+                  trailing: _refreshing
+                      ? const SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : null,
+                  onTap: _refreshRules,
+                ),
+              ],
+            ),
+          ),
+          const _SectionTitle('首页与外观', trailing: '沿用首页主题能力'),
+          _SettingsCard(
+            child: Column(
+              children: [
+                _SettingTile(
+                  icon: Icons.palette_outlined,
+                  color: colors.primary,
+                  title: '首页主题管理',
+                  subtitle:
+                      '当前：${Get.isRegistered<HikerWorkspaceController>() ? Get.find<HikerWorkspaceController>().activeTheme.value.name : '默认主题'}',
+                  onTap: _openThemeManager,
+                ),
+                _SettingTile(
+                  icon: Icons.edit_outlined,
+                  color: const Color(0xFFBA6B2B),
+                  title: '编辑当前主题',
+                  subtitle: '调整页面模块、标签组与全局变量',
+                  onTap: _editCurrentTheme,
+                ),
+              ],
+            ),
+          ),
+          const _SectionTitle('存储与维护', trailing: 'Hiker 沙盒目录'),
+          _SettingsCard(
+            child: Column(
+              children: [
+                _SettingTile(
+                  icon: Icons.folder_open_outlined,
+                  color: const Color(0xFF2D806A),
+                  title: 'Hiker 本地目录',
+                  subtitle: rootPath,
+                  trailing: const Text(
+                    '复制',
+                    style: TextStyle(
+                      color: Color(0xFF2F6D9D),
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: _copyHikerDirectory,
+                ),
+                _SettingTile(
+                  icon: Icons.delete_outline_rounded,
+                  color: colors.error,
+                  title: '清理缓存',
+                  subtitle: '运行数据与图片缓存，不删除规则',
+                  onTap: _clearCaches,
+                ),
+              ],
+            ),
+          ),
+          const _SectionTitle('开发者与帮助'),
+          _SettingsCard(
+            child: Column(
+              children: [
+                _SettingTile(
+                  icon: Icons.menu_book_outlined,
+                  color: const Color(0xFF6853A7),
+                  title: '开发者手册',
+                  subtitle: '海阔视界规则语法与 JS API',
+                  onTap: () => Get.toNamed(AppPages.hikerDeveloperManual),
+                ),
+                _SettingTile(
+                  icon: Icons.info_outline_rounded,
+                  color: colors.primary,
+                  title: '小程序模块信息',
+                  subtitle: '运行内核 qjs / flutter_js · 兼容版本 883',
+                  onTap: _showModuleInfo,
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: Text(
+              PlatformUtils.isDesktop
+                  ? 'hiker://hksetting 进入本页 · setting / settingMore 进入应用设置'
+                  : '支持 hiker://hksetting · setting / settingMore 进入应用设置',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: colors.onSurfaceVariant,
+                fontSize: 11,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

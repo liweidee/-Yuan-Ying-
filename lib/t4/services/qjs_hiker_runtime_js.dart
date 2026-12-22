@@ -423,7 +423,10 @@ const qjsHikerHtmlParserJs = r'''
     value = removals[0];
     var text = '';
     if (value === 'Text') {
-      text = element.text ? element.text() : '';
+      // 883 CommonParser 走 Jsoup Element.text()：连续空白折叠为单个空格并
+      // 去掉首尾空白。Cheerio 的 text() 会保留制表符和换行，直接用于富文本
+      // 会把“标签：\t\tmyMusic”这类结构撑出巨大的假间距和空行。
+      text = normalizeCommonText(element.text ? element.text() : '');
     } else if (value === 'Html') {
       text = element.html ? element.html() : '';
     } else if (value.indexOf('Attr') >= 0) {
@@ -436,6 +439,36 @@ const qjsHikerHtmlParserJs = r'''
       text = text.replace(removals[ri], '');
     }
     return evalJsRule(jsCode, text);
+  }
+
+  function normalizeCommonText(value) {
+    var source = String(value == null ? '' : value);
+    var output = '';
+    var pendingSpace = false;
+    for (var i = 0; i < source.length; i++) {
+      var code = source.charCodeAt(i);
+      var whitespace =
+        (code >= 9 && code <= 13) ||
+        code === 32 ||
+        (code >= 0x1c && code <= 0x1f) ||
+        code === 0x1680 ||
+        (code >= 0x2000 && code <= 0x2006) ||
+        (code >= 0x2008 && code <= 0x200a) ||
+        code === 0x2028 ||
+        code === 0x2029 ||
+        code === 0x205f ||
+        code === 0x3000;
+      if (whitespace) {
+        if (output.length > 0) pendingSpace = true;
+      } else {
+        if (pendingSpace) {
+          output += ' ';
+          pendingSpace = false;
+        }
+        output += source.charAt(i);
+      }
+    }
+    return output;
   }
 
   function commonGetText(element, rule) {
@@ -514,7 +547,9 @@ const qjsHikerHtmlParserJs = r'''
     }
     var text = '';
     if (value.indexOf('Text') === 0) {
-      text = element.text ? element.text() : '';
+      // 883 pdfh=CommonParser.parseDomForUrl，最终仍走 getUrl 的 Text
+      // 分支；Jsoup 的 Element.text() 会折叠连续空白并裁剪首尾空白。
+      text = normalizeCommonText(element.text ? element.text() : '');
     } else if (value === 'Html') {
       text = element.html ? element.html() : '';
     } else if (value.indexOf('AttrNo') === 0) {

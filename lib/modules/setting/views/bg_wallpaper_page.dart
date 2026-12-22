@@ -61,9 +61,9 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
             : rawType;
 
         return ListView(
-          padding: EdgeInsets.only(
+          padding: const EdgeInsets.only(
             top: 8,
-            bottom: MainBottomBarInsets.contentPadding(context),
+            bottom: MainBottomBarInsets.standaloneContentPadding,
           ),
           children: [
             // ==========================================

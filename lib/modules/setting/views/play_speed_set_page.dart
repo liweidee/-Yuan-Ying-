@@ -177,11 +177,11 @@ class _PlaySpeedSetPageState extends State<PlaySpeedSetPage> {
         ],
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(
+        padding: const EdgeInsets.fromLTRB(
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          MainBottomBarInsets.contentPadding(context),
+          MainBottomBarInsets.standaloneContentPadding,
         ),
         children: [
           // 1. 默认倍速（仅显示）
@@ -246,7 +246,6 @@ class _PlaySpeedSetPageState extends State<PlaySpeedSetPage> {
               );
             }).toList(),
           ),
-          const SizedBox(height: 20),
         ],
       ),
     );

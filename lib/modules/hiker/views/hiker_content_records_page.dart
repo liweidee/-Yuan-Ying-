@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/common/widgets/clearable_text_field.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/models/hiker_content_record.dart';
 import 'package:yuanying/modules/hiker/models/hiker_image_spec.dart';
@@ -14,7 +15,6 @@ import 'package:yuanying/modules/hiker/services/hiker_text_sanitizer.dart';
 import 'package:yuanying/modules/hiker/views/hiker_content_page.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_interaction_theme.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_network_image.dart';
-import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_rule_icon.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_style_tokens.dart';
 
@@ -163,11 +163,11 @@ class _HikerContentRecordsPageState extends State<HikerContentRecordsPage> {
                           ),
                         )
                       : ListView.separated(
-                          padding: EdgeInsets.fromLTRB(
+                          padding: const EdgeInsets.fromLTRB(
                             12,
                             0,
                             12,
-                            HikerPageInsets.scrollBottom(context),
+                            MainBottomBarInsets.standaloneContentPadding,
                           ),
                           itemCount: records.length,
                           separatorBuilder: (_, _) => const SizedBox(height: 8),

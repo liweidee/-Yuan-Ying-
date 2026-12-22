@@ -63,6 +63,7 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
 ''';
 
   bool _loaded = false;
+  bool _initialLoadCompleted = false;
   bool _blankDocumentInjected = false;
   bool _sniffOpened = false;
   String _error = '';
@@ -103,6 +104,7 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
     _userAgent = widget.item.extra.ua;
     _sniffOpened = false;
     _loaded = false;
+    _initialLoadCompleted = false;
     _blankDocumentInjected = false;
     _error = '';
     _prepareInitialWebView();
@@ -397,6 +399,7 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
                       // 晚到的加载回调不应反向污染控制台。
                     }
                     if (!mounted || !_isCurrentWebView(controller)) return;
+                    _initialLoadCompleted = true;
                     setState(() {
                       _loaded = true;
                     });
@@ -424,17 +427,28 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
                         ),
                       );
                     }
-                    if (widget.item.extra.urlInterceptor.trim().isNotEmpty &&
+                    // Hiker 的 urlInterceptor 处理页面内点击/后续跳转，不拦截
+                    // WebView 自己发起的首屏加载；否则 x5 首屏规则会先被
+                    // 转成 hiker://page/ysfx，形成空白或循环。
+                    if (_initialLoadCompleted &&
+                        widget.item.extra.urlInterceptor.trim().isNotEmpty &&
                         widget.onUrlInterceptor != null) {
                       final target = await widget.onUrlInterceptor!(
                         widget.item,
                         value,
                       );
                       if (target != null) {
-                        if (target.isNotEmpty &&
-                            target != 'false' &&
-                            target != 'hiker://empty') {
-                          await widget.onOpenUrl(target);
+                        final trimmed = target.trim();
+                        final isJsSource =
+                            trimmed.startsWith('(') ||
+                            trimmed.startsWith('function') ||
+                            trimmed.startsWith('async ');
+                        if (isJsSource) {
+                          await _evaluateJavascriptSafely(trimmed);
+                        } else if (trimmed.isNotEmpty &&
+                            trimmed != 'false' &&
+                            trimmed != 'hiker://empty') {
+                          await widget.onOpenUrl(trimmed);
                         }
                         return NavigationActionPolicy.CANCEL;
                       }

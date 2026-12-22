@@ -15,6 +15,8 @@ abstract final class HikerPageInsets {
   /// - 独立设置类路由：与设置/关于页一致，固定 12dp。
   /// - 主壳内固定底栏：使用 MainController 实测底栏高度 + 12dp。
   /// - 主壳内悬浮底栏：只保留系统底部安全区，不追加 12dp。
+  /// - 主壳内小程序二级页/详情页隐藏全局底栏：只保留系统底部安全区，
+  ///   不追加 12dp；桌面端为 0。
   /// - 桌面端主壳：没有底栏与安全区，为 0。
   /// - 自带固定操作栏并使用 `Scaffold(extendBody: true)` 的页面：
   ///   使用操作栏基础高度 + 系统安全区 + 12dp。
@@ -24,9 +26,9 @@ abstract final class HikerPageInsets {
   }) {
     // 独立设置类路由没有主壳底部导航，沿用设置页/关于页的全局规范：
     // 桌面与移动端都只保留 12dp 标准尾部间距，不再叠加系统安全区。
-    final routeName = ModalRoute.of(context)?.settings.name;
-    if (fixedBarHeight <= 0 && routeName != null && routeName != '/') {
-      return MainBottomBarInsets.contentPadding(context);
+    final route = ModalRoute.of(context);
+    if (fixedBarHeight <= 0 && route != null && !route.isFirst) {
+      return MainBottomBarInsets.standaloneContentPadding;
     }
     return resolve(
       mainBarInset: MainBottomBarInsets.of(context),

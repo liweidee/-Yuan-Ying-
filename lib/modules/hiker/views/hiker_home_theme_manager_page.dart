@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/models/hiker_home_theme.dart';
 import 'package:yuanying/modules/hiker/services/hiker_cloud_paste_service.dart';
@@ -14,7 +15,6 @@ import 'package:yuanying/modules/hiker/services/hiker_workspace_store.dart';
 import 'package:yuanying/modules/hiker/views/hiker_home_theme_edit_page.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_home_theme_preview.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_interaction_theme.dart';
-import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_theme_share_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_theme_module_card.dart';
 import 'package:yuanying/utils/platform_utils.dart';
@@ -85,11 +85,11 @@ class _HikerHomeThemeManagerPageState extends State<HikerHomeThemeManagerPage> {
                 : list.where((theme) => theme.id != active.id).toList();
             return ListView(
               key: const PageStorageKey('hiker-home-theme-manager'),
-              padding: EdgeInsets.fromLTRB(
+              padding: const EdgeInsets.fromLTRB(
                 12,
                 6,
                 12,
-                HikerPageInsets.scrollBottom(context),
+                MainBottomBarInsets.standaloneContentPadding,
               ),
               children: [
                 if (active != null)

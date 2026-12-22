@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_context.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_result.dart';
@@ -13,7 +14,6 @@ import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_text_sanitizer.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_home_search_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_network_image.dart';
-import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_rule_icon.dart';
 import 'package:yuanying/modules/hiker/views/hiker_content_page.dart';
 
@@ -538,11 +538,11 @@ class _HikerSearchResultsPageState extends State<HikerSearchResultsPage> {
                       child: ListView.separated(
                         key: const PageStorageKey('hiker-search-results'),
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(
+                        padding: const EdgeInsets.fromLTRB(
                           12,
                           6,
                           12,
-                          HikerPageInsets.scrollBottom(context),
+                          MainBottomBarInsets.standaloneContentPadding,
                         ),
                         itemCount: hits.length + 1,
                         separatorBuilder: (_, _) => const SizedBox(height: 8),

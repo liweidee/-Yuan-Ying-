@@ -111,11 +111,11 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
         title: const Text('字幕翻译'),
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(
+        padding: const EdgeInsets.fromLTRB(
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          MainBottomBarInsets.contentPadding(context),
+          MainBottomBarInsets.standaloneContentPadding,
         ),
         children: [
           // ============================================================
@@ -226,8 +226,6 @@ class _SubtitleTranslationPageState extends State<SubtitleTranslationPage> {
               onTap: _clearCache,
             ),
           ],
-
-          const SizedBox(height: 20),
         ],
       ),
     );

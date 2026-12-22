@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/models/hiker_home_theme.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
@@ -298,11 +299,11 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
     return ListView(
       key: const PageStorageKey('hiker-home-theme-settings'),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: EdgeInsets.fromLTRB(
+      padding: const EdgeInsets.fromLTRB(
         0,
         10,
         0,
-        HikerPageInsets.scrollBottom(context),
+        MainBottomBarInsets.standaloneContentPadding,
       ),
       children: [
         _buildEditorChrome(colors),

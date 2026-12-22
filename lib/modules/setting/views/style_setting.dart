@@ -78,11 +78,11 @@ class _StyleSettingState extends State<StyleSetting> {
         title: const Text('外观设置'),
       ),
       body: ListView(
-        padding: EdgeInsets.fromLTRB(
+        padding: const EdgeInsets.fromLTRB(
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          MainBottomBarInsets.contentPadding(context),
+          MainBottomBarInsets.standaloneContentPadding,
         ),
         children: [
           // ===== 原有功能：主题模式 =====
@@ -298,7 +298,6 @@ class _StyleSettingState extends State<StyleSetting> {
             value: SettingPref.directExitOnBack,
             onChanged: _onDirectExitOnBackChanged,
           ),
-          const SizedBox(height: 8),
         ],
       ),
     );

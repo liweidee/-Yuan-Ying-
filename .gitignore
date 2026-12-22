@@ -172,8 +172,10 @@ pili_release.json
 !/test/modules/hiker/hiker_content_activity_store_test.dart
 !/test/modules/hiker/hiker_content_open_regression_test.dart
 !/test/modules/hiker/hiker_created_rule_prompt_test.dart
+!/test/modules/hiker/hiker_detail_link_routing_test.dart
 !/test/modules/hiker/hiker_editor_rounding_test.dart
 !/test/modules/hiker/hiker_favorite_bridge_test.dart
+!/test/modules/hiker/hiker_flutter_js_dom_test.dart
 !/test/modules/hiker/hiker_home_theme_codec_test.dart
 !/test/modules/hiker/hiker_home_theme_editor_test.dart
 !/test/modules/hiker/hiker_legacy_file_repair_test.dart
@@ -192,6 +194,9 @@ pili_release.json
 !/test/modules/hiker/hiker_workspace_ui_test.dart
 !/test/modules/hiker/goldens/
 !/test/modules/hiker/goldens/**
+!/test/modules/main/
+/test/modules/main/*
+!/test/modules/main/main_page_bottom_nav_test.dart
 
 # Local Hiker diagnostics and screenshot artifacts
 /hiker-screenshots/

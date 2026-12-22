@@ -407,11 +407,11 @@ class _StorageManagementPageState extends State<StorageManagementPage> {
             ],
           ),
           body: ListView(
-            padding: EdgeInsets.fromLTRB(
+            padding: const EdgeInsets.fromLTRB(
               Style.safeSpace,
               Style.safeSpace,
               Style.safeSpace,
-              MainBottomBarInsets.contentPadding(context),
+              MainBottomBarInsets.standaloneContentPadding,
             ),
             children: [
               if (_error != null) ...[
