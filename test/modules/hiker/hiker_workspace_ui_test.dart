@@ -119,14 +119,18 @@ void main() {
     expect(find.text('EDIT_RULE_MARKER'), findsOneWidget);
   });
 
-  test('小程序滚动底部统一保留实际底栏或系统安全区再加 12dp', () {
+  test('小程序滚动底部仅固定底栏追加 12dp，桌面与悬浮底栏不追加', () {
     expect(
       HikerPageInsets.resolve(mainBarInset: 80, systemBottom: 34),
       92,
     );
     expect(
       HikerPageInsets.resolve(mainBarInset: 0, systemBottom: 34),
-      46,
+      34,
+    );
+    expect(
+      HikerPageInsets.resolve(mainBarInset: 0, systemBottom: 0),
+      0,
     );
     expect(
       HikerPageInsets.resolve(

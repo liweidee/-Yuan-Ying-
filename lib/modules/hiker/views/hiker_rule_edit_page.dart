@@ -22,6 +22,15 @@ import 'package:yuanying/modules/hiker/widgets/hiker_rule_edit_fields.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_runtime_plugin_guide.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_rule_template_sheet.dart';
 
+const ButtonStyle _updateDialogActionStyle = ButtonStyle(
+  minimumSize: WidgetStatePropertyAll<Size>(Size(44, 40)),
+  padding: WidgetStatePropertyAll<EdgeInsetsGeometry>(
+    EdgeInsets.symmetric(horizontal: 8),
+  ),
+  visualDensity: VisualDensity(horizontal: -2, vertical: -1),
+  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+);
+
 class HikerRuleEditPage extends StatefulWidget {
   const HikerRuleEditPage({
     super.key,
@@ -1051,6 +1060,8 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
               : '';
           return AlertDialog(
             constraints: Style.dialogMaxWidthConstraints,
+            actionsPadding: const EdgeInsets.fromLTRB(8, 0, 8, 16),
+            actionsOverflowButtonSpacing: 2,
             title: const Text('温馨提示'),
             content: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1076,10 +1087,12 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
             ),
             actions: [
               TextButton(
+                style: _updateDialogActionStyle,
                 onPressed: () => Navigator.pop(context),
                 child: const Text('取消'),
               ),
               TextButton(
+                style: _updateDialogActionStyle,
                 onPressed: () => Navigator.pop(
                   context,
                   _HikerUpdateChoice(
@@ -1091,6 +1104,7 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
                 child: const Text('版本+1更新'),
               ),
               FilledButton(
+                style: _updateDialogActionStyle,
                 onPressed: () => Navigator.pop(
                   context,
                   _HikerUpdateChoice(

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/common/widgets/clearable_text_field.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_content_controller.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_workspace_controller.dart';
@@ -41,6 +42,29 @@ bool _hikerWallpaperActive() {
     // Widget tests and early bootstrap may render before settings storage opens.
     return false;
   }
+}
+
+/// 计算页面内嵌 WebView 可使用的真实高度。
+///
+/// [layoutHeight] 是 HikerContentPage 在当前工作台/路由中实际拿到的约束，
+/// 不再直接使用整屏高度。固定底栏存在时扣除底栏高度（已含系统安全区）；
+/// 没有固定底栏时才仅扣除系统底部安全区。
+@visibleForTesting
+double hikerPageViewportHeight({
+  required double layoutHeight,
+  required double appBarHeight,
+  required double mainBarInset,
+  required double systemBottom,
+}) {
+  // 固定底栏的可滚动页面还会由 HikerPageInsets 追加 12dp 尾部间距；
+  // WebView 自身高度要把这 12dp 一并预留，否则外层仍会多出十几像素
+  // 只能靠嵌套滚动看到，而 iOS 平台视图会吞掉这最后一段拖动。
+  final bottomObstruction = mainBarInset > 0
+      ? mainBarInset + HikerPageInsets.contentSpacing
+      : systemBottom;
+  return (layoutHeight - appBarHeight - bottomObstruction)
+      .clamp(0.0, double.infinity)
+      .toDouble();
 }
 
 class HikerContentPage extends StatefulWidget {
@@ -198,356 +222,376 @@ class _HikerContentPageState extends State<HikerContentPage> {
     final standardAppBarSystemChrome =
         (dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
             .copyWith(statusBarColor: Colors.transparent);
-    final content = Obx(() {
-      final flags =
-          controller.pageFlags.value ??
-          HikerUrlFlags.parse(controller.currentUrl);
-      final secondaryPage = controller.isSecondaryPage;
-      final overlayToolbar = secondaryPage && flags.usesOverlayToolbar;
-      final fullBleed = secondaryPage && flags.usesFullBleed;
-      final gameClose = flags.usesGameCloseButton;
-      final hideAppBar =
-          overlayToolbar ||
-          fullBleed ||
-          (widget.hideRootAppBar && !secondaryPage);
-      final detailLeading =
-          widget.embeddedInWorkspace && secondaryPage && !gameClose
-          ? IconButton(
-              tooltip: '返回',
-              onPressed: _handleEmbeddedBack,
-              icon: const Icon(Icons.arrow_back),
-            )
-          : null;
-      final transparentChrome = secondaryPage && (overlayToolbar || fullBleed);
-      final scaffold = Scaffold(
-        // 壁纸模式与 Web 顶部保持一致：页面不画整块不透明 surface，让
-        // AppBackgroundLayer 从状态栏一直连续到内容区。
-        backgroundColor: wallpaperActive ? Colors.transparent : colors.surface,
-        extendBodyBehindAppBar: overlayToolbar,
-        bottomNavigationBar: const _HikerInlineAudioBar(),
-        appBar: hideAppBar
-            ? overlayToolbar
-                  ? AppBar(
-                      leading: detailLeading,
-                      backgroundColor: Colors.transparent,
-                      elevation: 0,
-                      scrolledUnderElevation: 0,
-                      surfaceTintColor: Colors.transparent,
-                      flexibleSpace: _ImmersiveToolbarBackground(
-                        visible: _immersiveToolbarScrolled,
-                        wallpaperActive: wallpaperActive,
-                      ),
-                      title: Obx(() => Text(controller.displayTitle)),
-                      actions: _detailActions(
-                        embedded: widget.embeddedInWorkspace,
-                      ),
-                    )
-                  : null
-            : AppBar(
-                leading: detailLeading,
-                title: Obx(() => Text(controller.displayTitle)),
-                systemOverlayStyle: standardAppBarSystemChrome,
-                actions: secondaryPage
-                    ? _detailActions(embedded: widget.embeddedInWorkspace)
-                    : _pageActions(),
-              ),
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            Obx(() {
-              final showHostProgress =
-                  controller.showTopPageProgress.value &&
-                  controller.loading.value &&
-                  !controller.ruleLoading.value &&
-                  !controller.hasProgressivePreview;
-              if ((controller.loading.value || controller.ruleLoading.value) &&
-                  controller.items.isEmpty &&
-                  !showHostProgress) {
-                return const Center(
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                );
-              }
-              if (controller.error.value.isNotEmpty &&
-                  controller.items.isEmpty) {
-                return _HikerError(
-                  message: controller.error.value,
-                  warnings: controller.warnings,
-                  onRetry: _refreshContent,
-                );
-              }
-              final centerRuleLoadingInViewport =
-                  hikerHasOnlyRuleLoadingPlaceholders(controller.items);
-              // 嵌入工作台的普通详情页在改造前拿不到状态栏高度，Web
-              // 视口只扣除了工具栏高度。主壳放行后需继续按原口径计算，
-              // 避免 #auto# / #screen# / #100%# 嵌入网页高度发生变化。
-              final preserveEmbeddedStandardViewport =
-                  widget.embeddedInWorkspace &&
-                  secondaryPage &&
-                  !overlayToolbar &&
-                  !fullBleed;
-              final appBarHeightForViewport = hideAppBar
-                  ? 0.0
-                  : preserveEmbeddedStandardViewport
-                  ? kToolbarHeight
-                  : MediaQuery.paddingOf(context).top + kToolbarHeight;
-              final pageViewportHeight =
-                  MediaQuery.sizeOf(context).height -
-                  appBarHeightForViewport -
-                  MediaQuery.viewPaddingOf(context).bottom;
-              final fullPageAutoWebView = hikerUsesFullPageAutoWebView(
-                controller.items,
-              );
-              final currentUri = Uri.tryParse(controller.currentUrl);
-              final ruleUri = Uri.tryParse(controller.rule.url);
-              final imagePageUrl =
-                  currentUri != null &&
-                      (currentUri.scheme == 'http' ||
-                          currentUri.scheme == 'https')
-                  ? controller.currentUrl
-                  : ruleUri != null &&
-                        (ruleUri.scheme == 'http' || ruleUri.scheme == 'https')
-                  ? controller.rule.url
-                  : '';
-              Widget buildListRenderer() {
-                return HikerListRenderer(
-                  items: controller.items,
-                  onOpen: controller.openItem,
-                  onInput: controller.executeInput,
-                  onInputChange: controller.executeInputChange,
-                  onLoadMore: controller.loadNextPage,
-                  onLongAction: controller.executeLongAction,
-                  onEditRule: _editRule,
-                  onOpenUrl: (url) => controller.openUrl(url),
-                  onOpenWebsiteHome: (item) =>
-                      controller.openWebsiteHome(itemUrl: item.url),
-                  onWebPlayback: (payload) =>
-                      controller.openWebPlayback(payload),
-                  onWebRule: (payload) => controller.openWebRule(payload),
-                  onWebUrlInterceptor: controller.evaluateWebUrlInterceptor,
-                  pageHorizontalInset: 0,
-                  immersiveTheme:
-                      secondaryPage && (overlayToolbar || fullBleed),
-                  pageViewportHeight: pageViewportHeight,
-                  imagePageUrl: imagePageUrl,
-                  imageUserAgent: HikerScriptBuilder.mobileUa,
-                  revision: controller.pageRevision.value,
-                  forceSyncRevision: controller.inputCommitRevision.value,
-                  centerRuleLoadingInViewport: centerRuleLoadingInViewport,
-                );
-              }
-
-              if (fullPageAutoWebView) {
-                return buildListRenderer();
-              }
-              final scrollView = NotificationListener<ScrollNotification>(
-                onNotification: (notification) {
-                  if (notification.metrics.axis == Axis.vertical) {
-                    _setImmersiveToolbarScrolled(
-                      notification.metrics.pixels > 0,
+    final content = LayoutBuilder(
+      builder: (context, constraints) {
+        final layoutHeight = constraints.hasBoundedHeight
+            ? constraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
+        return Obx(() {
+          final flags =
+              controller.pageFlags.value ??
+              HikerUrlFlags.parse(controller.currentUrl);
+          final secondaryPage = controller.isSecondaryPage;
+          final overlayToolbar = secondaryPage && flags.usesOverlayToolbar;
+          final fullBleed = secondaryPage && flags.usesFullBleed;
+          final gameClose = flags.usesGameCloseButton;
+          final hideAppBar =
+              overlayToolbar ||
+              fullBleed ||
+              (widget.hideRootAppBar && !secondaryPage);
+          final detailLeading =
+              widget.embeddedInWorkspace && secondaryPage && !gameClose
+              ? IconButton(
+                  tooltip: '返回',
+                  onPressed: _handleEmbeddedBack,
+                  icon: const Icon(Icons.arrow_back),
+                )
+              : null;
+          final transparentChrome =
+              secondaryPage && (overlayToolbar || fullBleed);
+          final scaffold = Scaffold(
+            // 壁纸模式与 Web 顶部保持一致：页面不画整块不透明 surface，让
+            // AppBackgroundLayer 从状态栏一直连续到内容区。
+            backgroundColor: wallpaperActive
+                ? Colors.transparent
+                : colors.surface,
+            extendBodyBehindAppBar: overlayToolbar,
+            bottomNavigationBar: const _HikerInlineAudioBar(),
+            appBar: hideAppBar
+                ? overlayToolbar
+                      ? AppBar(
+                          leading: detailLeading,
+                          backgroundColor: Colors.transparent,
+                          elevation: 0,
+                          scrolledUnderElevation: 0,
+                          surfaceTintColor: Colors.transparent,
+                          flexibleSpace: _ImmersiveToolbarBackground(
+                            visible: _immersiveToolbarScrolled,
+                            wallpaperActive: wallpaperActive,
+                          ),
+                          title: Obx(() => Text(controller.displayTitle)),
+                          actions: _detailActions(
+                            embedded: widget.embeddedInWorkspace,
+                          ),
+                        )
+                      : null
+                : AppBar(
+                    leading: detailLeading,
+                    title: Obx(() => Text(controller.displayTitle)),
+                    systemOverlayStyle: standardAppBarSystemChrome,
+                    actions: secondaryPage
+                        ? _detailActions(embedded: widget.embeddedInWorkspace)
+                        : _pageActions(),
+                  ),
+            body: Stack(
+              fit: StackFit.expand,
+              children: [
+                Obx(() {
+                  final showHostProgress =
+                      controller.showTopPageProgress.value &&
+                      controller.loading.value &&
+                      !controller.ruleLoading.value &&
+                      !controller.hasProgressivePreview;
+                  if ((controller.loading.value ||
+                          controller.ruleLoading.value) &&
+                      controller.items.isEmpty &&
+                      !showHostProgress) {
+                    return const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     );
-                    if (notification.metrics.extentAfter < 320) {
-                      _scheduleNextPage();
-                    }
                   }
-                  return false;
-                },
-                child: CustomScrollView(
-                  controller: _scrollController,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: [
-                    if (controller.history.isEmpty)
-                      SliverToBoxAdapter(
-                        child: _HeaderFilters(controller: controller),
-                      ),
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(0, 2, 0, 0),
-                      sliver: SliverToBoxAdapter(
-                        child: controller.items.isEmpty
-                            ? controller.loading.value
-                                  ? const SizedBox.shrink()
-                                  : Padding(
-                                      padding: const EdgeInsets.only(top: 80),
-                                      child: Center(
-                                        child: Text(
-                                          '这个页面没有返回内容',
-                                          style: TextStyle(
-                                            color: colors.onSurfaceVariant,
+                  if (controller.error.value.isNotEmpty &&
+                      controller.items.isEmpty) {
+                    return _HikerError(
+                      message: controller.error.value,
+                      warnings: controller.warnings,
+                      onRetry: _refreshContent,
+                    );
+                  }
+                  final centerRuleLoadingInViewport =
+                      hikerHasOnlyRuleLoadingPlaceholders(controller.items);
+                  // 嵌入工作台的普通详情页在改造前拿不到状态栏高度，Web
+                  // 视口只扣除了工具栏高度。主壳放行后需继续按原口径计算，
+                  // 避免 #auto# / #screen# / #100%# 嵌入网页高度发生变化。
+                  final preserveEmbeddedStandardViewport =
+                      widget.embeddedInWorkspace &&
+                      secondaryPage &&
+                      !overlayToolbar &&
+                      !fullBleed;
+                  final appBarHeightForViewport = hideAppBar
+                      ? 0.0
+                      : preserveEmbeddedStandardViewport
+                      ? kToolbarHeight
+                      : MediaQuery.paddingOf(context).top + kToolbarHeight;
+                  final pageViewportHeight = hikerPageViewportHeight(
+                    layoutHeight: layoutHeight,
+                    appBarHeight: appBarHeightForViewport,
+                    mainBarInset: widget.embeddedInWorkspace
+                        ? MainBottomBarInsets.of(context)
+                        : 0,
+                    systemBottom: MediaQuery.viewPaddingOf(context).bottom,
+                  );
+                  final fullPageAutoWebView = hikerUsesFullPageAutoWebView(
+                    controller.items,
+                  );
+                  final currentUri = Uri.tryParse(controller.currentUrl);
+                  final ruleUri = Uri.tryParse(controller.rule.url);
+                  final imagePageUrl =
+                      currentUri != null &&
+                          (currentUri.scheme == 'http' ||
+                              currentUri.scheme == 'https')
+                      ? controller.currentUrl
+                      : ruleUri != null &&
+                            (ruleUri.scheme == 'http' ||
+                                ruleUri.scheme == 'https')
+                      ? controller.rule.url
+                      : '';
+                  Widget buildListRenderer() {
+                    return HikerListRenderer(
+                      items: controller.items,
+                      onOpen: controller.openItem,
+                      onInput: controller.executeInput,
+                      onInputChange: controller.executeInputChange,
+                      onLoadMore: controller.loadNextPage,
+                      onLongAction: controller.executeLongAction,
+                      onEditRule: _editRule,
+                      onOpenUrl: (url) => controller.openUrl(url),
+                      onOpenWebsiteHome: (item) =>
+                          controller.openWebsiteHome(itemUrl: item.url),
+                      onWebPlayback: (payload) =>
+                          controller.openWebPlayback(payload),
+                      onWebRule: (payload) => controller.openWebRule(payload),
+                      onWebUrlInterceptor: controller.evaluateWebUrlInterceptor,
+                      pageHorizontalInset: 0,
+                      immersiveTheme:
+                          secondaryPage && (overlayToolbar || fullBleed),
+                      pageViewportHeight: pageViewportHeight,
+                      imagePageUrl: imagePageUrl,
+                      imageUserAgent: HikerScriptBuilder.mobileUa,
+                      revision: controller.pageRevision.value,
+                      forceSyncRevision: controller.inputCommitRevision.value,
+                      centerRuleLoadingInViewport: centerRuleLoadingInViewport,
+                    );
+                  }
+
+                  if (fullPageAutoWebView) {
+                    return buildListRenderer();
+                  }
+                  final scrollView = NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification.metrics.axis == Axis.vertical) {
+                        _setImmersiveToolbarScrolled(
+                          notification.metrics.pixels > 0,
+                        );
+                        if (notification.metrics.extentAfter < 320) {
+                          _scheduleNextPage();
+                        }
+                      }
+                      return false;
+                    },
+                    child: CustomScrollView(
+                      controller: _scrollController,
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      slivers: [
+                        if (controller.history.isEmpty)
+                          SliverToBoxAdapter(
+                            child: _HeaderFilters(controller: controller),
+                          ),
+                        SliverPadding(
+                          padding: const EdgeInsets.fromLTRB(0, 2, 0, 0),
+                          sliver: SliverToBoxAdapter(
+                            child: controller.items.isEmpty
+                                ? controller.loading.value
+                                      ? const SizedBox.shrink()
+                                      : Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 80,
                                           ),
-                                        ),
-                                      ),
-                                    )
-                            : buildListRenderer(),
-                      ),
-                    ),
-                    if (controller.loadingNext.value)
-                      const SliverToBoxAdapter(
-                        child: Padding(
-                          padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
-                          child: Center(
-                            child: SizedBox.square(
-                              dimension: 22,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
+                                          child: Center(
+                                            child: Text(
+                                              '这个页面没有返回内容',
+                                              style: TextStyle(
+                                                color: colors.onSurfaceVariant,
+                                              ),
+                                            ),
+                                          ),
+                                        )
+                                : buildListRenderer(),
                           ),
                         ),
-                      ),
-                    if (controller.noMore.value)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          key: const ValueKey('hiker-no-more'),
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                          child: Center(
-                            child: Text(
-                              '没有更多了',
-                              style: TextStyle(
-                                color: colors.onSurfaceVariant,
-                                fontSize: 13,
+                        if (controller.loadingNext.value)
+                          const SliverToBoxAdapter(
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(16, 4, 16, 8),
+                              child: Center(
+                                child: SizedBox.square(
+                                  dimension: 22,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                ),
                               ),
                             ),
                           ),
+                        if (controller.noMore.value)
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              key: const ValueKey('hiker-no-more'),
+                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                              child: Center(
+                                child: Text(
+                                  '没有更多了',
+                                  style: TextStyle(
+                                    color: colors.onSurfaceVariant,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        SliverToBoxAdapter(
+                          child: SizedBox(
+                            key: const ValueKey('hiker-content-bottom-inset'),
+                            height: HikerPageInsets.scrollBottom(context),
+                          ),
                         ),
-                      ),
-                    SliverToBoxAdapter(
-                      child: SizedBox(
-                        key: const ValueKey('hiker-content-bottom-inset'),
-                        height: HikerPageInsets.scrollBottom(context),
-                      ),
+                      ],
                     ),
-                  ],
-                ),
-              );
-              final pageContent = flags.noRefresh
-                  ? scrollView
-                  : RefreshIndicator(
-                      onRefresh: _refreshContent,
-                      child: scrollView,
-                    );
-              if (!controller.ruleLoading.value ||
-                  controller.hasProgressivePreview ||
-                  controller.items.isEmpty) {
-                return pageContent;
-              }
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  pageContent,
-                  _HikerLocalLoadingOverlay(
-                    message: controller.ruleLoadingMessage.value,
-                  ),
-                ],
-              );
-            }),
-            Positioned(
-              left: 0,
-              right: 0,
-              top: 0,
-              child: Obx(() {
-                final visible =
-                    controller.showTopPageProgress.value &&
-                    controller.loading.value &&
-                    !controller.ruleLoading.value &&
-                    !controller.hasProgressivePreview;
-                if (!visible) {
-                  return const SizedBox.shrink(
-                    key: ValueKey('hiker-top-page-progress-hidden'),
                   );
-                }
-                return const HikerTopPageProgress();
-              }),
-            ),
-            Positioned.fill(
-              child: IgnorePointer(
-                child: Obx(() {
-                  if (!hikerHasOnlyRuleLoadingPlaceholders(
-                    controller.items,
-                  )) {
-                    return const SizedBox.shrink(
-                      key: ValueKey('hiker-rule-loading-viewport-hidden'),
-                    );
+                  final pageContent = flags.noRefresh
+                      ? scrollView
+                      : RefreshIndicator(
+                          onRefresh: _refreshContent,
+                          child: scrollView,
+                        );
+                  if (!controller.ruleLoading.value ||
+                      controller.hasProgressivePreview ||
+                      controller.items.isEmpty) {
+                    return pageContent;
                   }
-                  return const HikerRuleLoadingIndicator(
-                    key: ValueKey('hiker-rule-loading-viewport'),
-                    fillAvailableArea: true,
+                  return Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      pageContent,
+                      _HikerLocalLoadingOverlay(
+                        message: controller.ruleLoadingMessage.value,
+                      ),
+                    ],
                   );
                 }),
-              ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: 0,
+                  child: Obx(() {
+                    final visible =
+                        controller.showTopPageProgress.value &&
+                        controller.loading.value &&
+                        !controller.ruleLoading.value &&
+                        !controller.hasProgressivePreview;
+                    if (!visible) {
+                      return const SizedBox.shrink(
+                        key: ValueKey('hiker-top-page-progress-hidden'),
+                      );
+                    }
+                    return const HikerTopPageProgress();
+                  }),
+                ),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Obx(() {
+                      if (!hikerHasOnlyRuleLoadingPlaceholders(
+                        controller.items,
+                      )) {
+                        return const SizedBox.shrink(
+                          key: ValueKey('hiker-rule-loading-viewport-hidden'),
+                        );
+                      }
+                      return const HikerRuleLoadingIndicator(
+                        key: ValueKey('hiker-rule-loading-viewport'),
+                        fillAvailableArea: true,
+                      );
+                    }),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-      );
-      final contentStack = Stack(
-        fit: StackFit.expand,
-        children: [
-          if (transparentChrome)
-            AnnotatedRegion<SystemUiOverlayStyle>(
-              value: transparentSystemChrome,
-              child: scaffold,
-            )
-          else
-            scaffold,
-          Obx(() {
-            if (!controller.loadingOverlayEnabled.value ||
-                !controller.loading.value ||
-                controller.items.isEmpty) {
-              return const SizedBox.shrink();
-            }
-            return _HikerLoadingOverlay(
-              message: controller.loadingMessage.value,
-            );
-          }),
-          if (gameClose)
-            Positioned(
-              top: MediaQuery.paddingOf(context).top + 15,
-              right: 15,
-              child: KeyedSubtree(
-                key: _gameCloseAnchorKey,
-                child: Semantics(
-                  button: true,
-                  label: '退出页面',
-                  child: Material(
-                    key: const ValueKey('hiker-game-close'),
-                    color: const Color(0x80FFFFFF),
-                    shape: const CircleBorder(),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () =>
-                          _showPageMenu(anchorKey: _gameCloseAnchorKey),
-                      child: const SizedBox.square(
-                        dimension: 24,
-                        child: Icon(
-                          Icons.adjust_rounded,
-                          size: 18,
-                          color: Color(0xFF4A4A4A),
+          );
+          final contentStack = Stack(
+            fit: StackFit.expand,
+            children: [
+              if (transparentChrome)
+                AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: transparentSystemChrome,
+                  child: scaffold,
+                )
+              else
+                scaffold,
+              Obx(() {
+                if (!controller.loadingOverlayEnabled.value ||
+                    !controller.loading.value ||
+                    controller.items.isEmpty) {
+                  return const SizedBox.shrink();
+                }
+                return _HikerLoadingOverlay(
+                  message: controller.loadingMessage.value,
+                );
+              }),
+              if (gameClose)
+                Positioned(
+                  top: MediaQuery.paddingOf(context).top + 15,
+                  right: 15,
+                  child: KeyedSubtree(
+                    key: _gameCloseAnchorKey,
+                    child: Semantics(
+                      button: true,
+                      label: '退出页面',
+                      child: Material(
+                        key: const ValueKey('hiker-game-close'),
+                        color: const Color(0x80FFFFFF),
+                        shape: const CircleBorder(),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: () =>
+                              _showPageMenu(anchorKey: _gameCloseAnchorKey),
+                          child: const SizedBox.square(
+                            dimension: 24,
+                            child: Icon(
+                              Icons.adjust_rounded,
+                              size: 18,
+                              color: Color(0xFF4A4A4A),
+                            ),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
+            ],
+          );
+          // 本次刘海适配只覆盖纯 immersiveTheme 的滚动毛玻璃模式，以及带
+          // 右上角退出按钮的 gameTheme 全出血模式。fullTheme/readTheme/
+          // autoReader 虽沿用同一套无顶栏布局，但不是本次目标；主壳统一
+          // 放行后，这里为它们保留改造前的状态栏占位坐标，避免扩大影响面。
+          final preserveLegacyFullBleedStrip =
+              widget.embeddedInWorkspace &&
+              secondaryPage &&
+              fullBleed &&
+              !gameClose;
+          if (!preserveLegacyFullBleedStrip) return contentStack;
+          return Padding(
+            key: const ValueKey('hiker-legacy-fullbleed-status-inset'),
+            padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: contentStack,
             ),
-        ],
-      );
-      // 本次刘海适配只覆盖纯 immersiveTheme 的滚动毛玻璃模式，以及带
-      // 右上角退出按钮的 gameTheme 全出血模式。fullTheme/readTheme/
-      // autoReader 虽沿用同一套无顶栏布局，但不是本次目标；主壳统一
-      // 放行后，这里为它们保留改造前的状态栏占位坐标，避免扩大影响面。
-      final preserveLegacyFullBleedStrip =
-          widget.embeddedInWorkspace &&
-          secondaryPage &&
-          fullBleed &&
-          !gameClose;
-      if (!preserveLegacyFullBleedStrip) return contentStack;
-      return Padding(
-        key: const ValueKey('hiker-legacy-fullbleed-status-inset'),
-        padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
-        child: MediaQuery.removePadding(
-          context: context,
-          removeTop: true,
-          child: contentStack,
-        ),
-      );
-    });
+          );
+        });
+      },
+    );
     if (widget.embeddedInWorkspace) {
       return HikerInteractionTheme(child: content);
     }
