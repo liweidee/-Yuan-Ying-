@@ -177,13 +177,20 @@ Future<T?> showHikerDraggableBottomSheet<T>({
       );
       if (!resizable) return sheet;
       // 可拖拽面板默认会聚焦输入框，跟随键盘收缩并把操作区留在键盘上方。
+      // 外层已经用 AnimatedPadding 避让键盘，必须同时移除子树里的
+      // viewInsets，否则嵌入的 HikerPage Scaffold 会再次按键盘高度收缩，
+      // iOS 上会出现整个面板被压成空白。
       return AnimatedPadding(
         duration: const Duration(milliseconds: 160),
         curve: Curves.easeOut,
         padding: EdgeInsets.only(
           bottom: MediaQuery.viewInsetsOf(context).bottom,
         ),
-        child: sheet,
+        child: MediaQuery.removeViewInsets(
+          context: context,
+          removeBottom: true,
+          child: sheet,
+        ),
       );
     },
   );

@@ -17,6 +17,7 @@ class ClearableTextField extends StatefulWidget {
     this.textInputAction,
     this.style,
     this.focusNode,
+    this.textAlignVertical,
     this.maxLines = 1,
     this.minLines,
   });
@@ -31,6 +32,7 @@ class ClearableTextField extends StatefulWidget {
   final TextInputAction? textInputAction;
   final TextStyle? style;
   final FocusNode? focusNode;
+  final TextAlignVertical? textAlignVertical;
   final int maxLines;
   final int? minLines;
 
@@ -81,6 +83,7 @@ class _ClearableTextFieldState extends State<ClearableTextField> {
       keyboardType: widget.keyboardType,
       textInputAction: widget.textInputAction,
       style: widget.style,
+      textAlignVertical: widget.textAlignVertical,
       maxLines: widget.maxLines,
       minLines: widget.minLines,
       onChanged: widget.onChanged,

@@ -465,9 +465,10 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
 
   Future<void> _selectType() async {
     final current = controller.draft.type;
-    final selected = await showHikerDraggableBottomSheet<String>(
+    final selected = await showHikerAdaptiveBottomSheet<String>(
       context: context,
-      builder: (context, scrollController) => Column(
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
@@ -481,10 +482,10 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
               ),
             ),
           ),
-          Expanded(
+          Flexible(
             child: GridView.builder(
               key: const ValueKey('hiker-type-picker-grid'),
-              controller: scrollController,
+              shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 3,
@@ -526,9 +527,10 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
 
   Future<void> _selectDisplayStyle(String key) async {
     final current = controller.draft.text(key);
-    final selected = await showHikerDraggableBottomSheet<String>(
+    final selected = await showHikerAdaptiveBottomSheet<String>(
       context: context,
-      builder: (context, scrollController) => Column(
+      builder: (context) => Column(
+        mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
@@ -542,10 +544,10 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
               ),
             ),
           ),
-          Expanded(
+          Flexible(
             child: GridView.builder(
               key: const ValueKey('hiker-style-picker-grid'),
-              controller: scrollController,
+              shrinkWrap: true,
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
               gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                 crossAxisCount: 2,
@@ -615,14 +617,15 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
 
   Future<void> _selectGroup() async {
     final groups = Get.find<HikerRuleStore>().groups;
-    final value = await showHikerDraggableBottomSheet<String>(
+    final value = await showHikerAdaptiveBottomSheet<String>(
       context: context,
-      builder: (context, scrollController) {
+      builder: (context) {
         final values = <({String label, String value})>[
           (label: '不分组', value: ''),
           for (final group in groups) (label: group, value: group),
         ];
         return Column(
+          mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
@@ -636,10 +639,10 @@ class _HikerRuleEditPageState extends State<HikerRuleEditPage> {
                 ),
               ),
             ),
-            Expanded(
+            Flexible(
               child: GridView.builder(
                 key: const ValueKey('hiker-group-picker-grid'),
-                controller: scrollController,
+                shrinkWrap: true,
                 padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
                 gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 2,

@@ -236,7 +236,8 @@ class _HikerHomeSearchSheetState extends State<HikerHomeSearchSheet> {
       builder: (context, constraints) {
         final compact = constraints.maxHeight < 390;
         final selectedRules = _selectedRules;
-        final fieldHeight = compact ? 32.0 : 34.0;
+        final fieldHeight = compact ? 38.0 : 44.0;
+        final groupRowHeight = compact ? 42.0 : 46.0;
         return SafeArea(
           top: false,
           minimum: const EdgeInsets.only(bottom: 12),
@@ -270,56 +271,61 @@ class _HikerHomeSearchSheetState extends State<HikerHomeSearchSheet> {
                         child: SizedBox(
                           key: const ValueKey('hiker-home-search-input-frame'),
                           height: fieldHeight,
-                          child: ClearableTextField(
-                            key: const ValueKey('hiker-home-search-keyword'),
-                            controller: _keyword,
-                            autofocus: true,
-                            textInputAction: TextInputAction.search,
-                            onChanged: (_) => setState(() {}),
-                            onSubmitted: (_) => _submit(),
-                            style: const TextStyle(
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w500,
-                            ),
-                            decoration: InputDecoration(
-                              hintText: '搜索影视、短剧、小说或工具',
-                              hintStyle: TextStyle(
-                                color: colors.onSurfaceVariant.withValues(
-                                  alpha: 0.8,
+                          child: Center(
+                            child: ClearableTextField(
+                              key: const ValueKey(
+                                'hiker-home-search-keyword',
+                              ),
+                              controller: _keyword,
+                              autofocus: true,
+                              textAlignVertical: TextAlignVertical.center,
+                              textInputAction: TextInputAction.search,
+                              onChanged: (_) => setState(() {}),
+                              onSubmitted: (_) => _submit(),
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w500,
+                              ),
+                              decoration: InputDecoration(
+                                hintText: '搜索影视、短剧、小说或工具',
+                                hintStyle: TextStyle(
+                                  color: colors.onSurfaceVariant.withValues(
+                                    alpha: 0.8,
+                                  ),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w400,
                                 ),
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w400,
-                              ),
-                              prefixIcon: Icon(
-                                Icons.search_rounded,
-                                size: 18,
-                                color: colors.primary,
-                              ),
-                              prefixIconConstraints: const BoxConstraints(
-                                minWidth: 32,
-                                minHeight: 32,
-                              ),
-                              filled: true,
-                              fillColor: colors.surface,
-                              isDense: true,
-                              contentPadding: EdgeInsets.symmetric(
-                                vertical: compact ? 4 : 5,
-                              ),
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: Style.mdRadius,
-                                borderSide: BorderSide(
-                                  color: colors.outlineVariant,
-                                ),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: Style.mdRadius,
-                                borderSide: BorderSide(
+                                prefixIcon: Icon(
+                                  Icons.search_rounded,
+                                  size: 20,
                                   color: colors.primary,
-                                  width: 1.5,
                                 ),
-                              ),
-                              border: const OutlineInputBorder(
-                                borderRadius: Style.mdRadius,
+                                prefixIconConstraints: const BoxConstraints(
+                                  minWidth: 38,
+                                  minHeight: 38,
+                                ),
+                                filled: true,
+                                fillColor: colors.surface,
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  vertical: 4,
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: Style.mdRadius,
+                                  borderSide: BorderSide(
+                                    color: colors.outlineVariant,
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: Style.mdRadius,
+                                  borderSide: BorderSide(
+                                    color: colors.primary,
+                                    width: 1.5,
+                                  ),
+                                ),
+                                border: const OutlineInputBorder(
+                                  borderRadius: Style.mdRadius,
+                                ),
                               ),
                             ),
                           ),
@@ -328,24 +334,37 @@ class _HikerHomeSearchSheetState extends State<HikerHomeSearchSheet> {
                       const SizedBox(width: 8),
                       SizedBox(
                         key: const ValueKey('hiker-home-search-submit'),
+                        width: compact ? 64 : 74,
                         height: fieldHeight,
-                        child: FilledButton(
-                          onPressed: _submit,
-                          style: FilledButton.styleFrom(
-                            fixedSize: Size(compact ? 60 : 68, fieldHeight),
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            shape: const RoundedRectangleBorder(
-                              borderRadius: Style.mdRadius,
+                        child: Semantics(
+                          button: true,
+                          enabled: true,
+                          label: _mode == HikerHomeSearchMode.single
+                              ? '搜索'
+                              : '聚合',
+                          child: Material(
+                            key: const ValueKey(
+                              'hiker-home-search-submit-surface',
                             ),
-                            elevation: 0,
-                            visualDensity: VisualDensity.compact,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: Text(
-                            _mode == HikerHomeSearchMode.single ? '搜索' : '聚合',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
+                            color: colors.primary,
+                            borderRadius: Style.mdRadius,
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: _submit,
+                              child: SizedBox.expand(
+                                child: Center(
+                                  child: Text(
+                                    _mode == HikerHomeSearchMode.single
+                                        ? '搜索'
+                                        : '聚合',
+                                    style: TextStyle(
+                                      color: colors.onPrimary,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
@@ -355,14 +374,15 @@ class _HikerHomeSearchSheetState extends State<HikerHomeSearchSheet> {
                 ),
               ),
               Padding(
-                padding: EdgeInsets.only(top: compact ? 7 : 9),
+                padding: EdgeInsets.only(top: compact ? 6 : 9),
                 child: SizedBox(
-                  height: 38,
+                  height: groupRowHeight,
                   child: Row(
                     children: [
                       Padding(
                         padding: const EdgeInsets.only(left: 16),
                         child: _SearchModeToggleButton(
+                          compact: compact,
                           mode: _mode,
                           onTap: _toggleMode,
                         ),
@@ -379,6 +399,7 @@ class _HikerHomeSearchSheetState extends State<HikerHomeSearchSheet> {
                               KeyedSubtree(
                                 key: _groupTabKey(_allGroupTabKey),
                                 child: _SearchGroupTab(
+                                  compact: compact,
                                   tabKey: 'all',
                                   label: '全部',
                                   selected: _selectedGroup == null,
@@ -389,6 +410,7 @@ class _HikerHomeSearchSheetState extends State<HikerHomeSearchSheet> {
                                 KeyedSubtree(
                                   key: _groupTabKey(group.key),
                                   child: _SearchGroupTab(
+                                    compact: compact,
                                     tabKey: group.key.isEmpty
                                         ? 'ungrouped'
                                         : group.key,
@@ -465,13 +487,12 @@ class _HikerHomeSearchSheetState extends State<HikerHomeSearchSheet> {
                           16,
                           10,
                         ),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 2,
-                              mainAxisExtent: 40,
-                              crossAxisSpacing: 8,
-                              mainAxisSpacing: 8,
-                            ),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          mainAxisExtent: compact ? 46 : 52,
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                        ),
                         itemCount: visible.length,
                         itemBuilder: (context, index) {
                           final rule = visible[index];
@@ -520,9 +541,14 @@ class _SearchCountPill extends StatelessWidget {
 }
 
 class _SearchModeToggleButton extends StatelessWidget {
-  const _SearchModeToggleButton({required this.mode, required this.onTap});
+  const _SearchModeToggleButton({
+    required this.mode,
+    required this.compact,
+    required this.onTap,
+  });
 
   final HikerHomeSearchMode mode;
+  final bool compact;
   final VoidCallback onTap;
 
   @override
@@ -540,15 +566,15 @@ class _SearchModeToggleButton extends StatelessWidget {
           borderRadius: Style.mdRadius,
           onTap: onTap,
           child: SizedBox(
-            height: 34,
+            height: compact ? 36 : 40,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 9),
+              padding: EdgeInsets.symmetric(horizontal: compact ? 10 : 12),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     aggregate ? Icons.hub_outlined : Icons.search_rounded,
-                    size: 15,
+                    size: 16,
                     color: colors.onPrimaryContainer,
                   ),
                   const SizedBox(width: 4),
@@ -556,14 +582,14 @@ class _SearchModeToggleButton extends StatelessWidget {
                     label,
                     style: TextStyle(
                       color: colors.onPrimaryContainer,
-                      fontSize: 11.5,
+                      fontSize: compact ? 12 : 12.5,
                       fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(width: 2),
                   Icon(
                     Icons.swap_horiz_rounded,
-                    size: 14,
+                    size: 15,
                     color: colors.onPrimaryContainer.withValues(alpha: 0.72),
                   ),
                 ],
@@ -578,12 +604,14 @@ class _SearchModeToggleButton extends StatelessWidget {
 
 class _SearchGroupTab extends StatelessWidget {
   const _SearchGroupTab({
+    required this.compact,
     required this.tabKey,
     required this.label,
     required this.selected,
     required this.onTap,
   });
 
+  final bool compact;
   final String tabKey;
   final String label;
   final bool selected;
@@ -605,9 +633,9 @@ class _SearchGroupTab extends StatelessWidget {
           borderRadius: Style.mdRadius,
           onTap: onTap,
           child: SizedBox(
-            height: 32,
+            height: compact ? 36 : 38,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 11),
+              padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Center(
                 child: Text(
                   label,
@@ -615,7 +643,7 @@ class _SearchGroupTab extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: foreground,
-                    fontSize: 12,
+                    fontSize: compact ? 12.5 : 13,
                     fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
                   ),
                 ),
@@ -648,7 +676,7 @@ class _SheetTextAction extends StatelessWidget {
             color: onTap == null
                 ? colors.onSurfaceVariant.withValues(alpha: 0.45)
                 : colors.primary,
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -666,7 +694,7 @@ class _SelectedSourcesBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Container(
-      height: 35,
+      height: 38,
       margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -773,8 +801,8 @@ class _SourceCard extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8),
           child: Row(
             children: [
-              HikerRuleIcon(icon: rule.icon, size: compact ? 28 : 30),
-              const SizedBox(width: 7),
+              HikerRuleIcon(icon: rule.icon, size: compact ? 30 : 34),
+              SizedBox(width: compact ? 7 : 9),
               Expanded(
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -786,7 +814,7 @@ class _SourceCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.onSurface,
-                        fontSize: 11.2,
+                        fontSize: compact ? 12.5 : 13.5,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -797,14 +825,18 @@ class _SourceCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: colors.onSurfaceVariant,
-                        fontSize: 8.5,
+                        fontSize: compact ? 9.5 : 10,
                       ),
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: 4),
-              _SelectionBadge(selected: selected, aggregate: aggregate),
+              _SelectionBadge(
+                selected: selected,
+                aggregate: aggregate,
+                compact: compact,
+              ),
             ],
           ),
         ),
@@ -817,17 +849,19 @@ class _SelectionBadge extends StatelessWidget {
   const _SelectionBadge({
     required this.selected,
     required this.aggregate,
+    required this.compact,
   });
 
   final bool selected;
   final bool aggregate;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Container(
-      width: 18,
-      height: 18,
+      width: compact ? 18 : 20,
+      height: compact ? 18 : 20,
       decoration: BoxDecoration(
         color: selected ? colors.primary : colors.surface,
         borderRadius: BorderRadius.circular(aggregate ? 5 : 99),

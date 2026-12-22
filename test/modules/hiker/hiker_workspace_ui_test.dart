@@ -555,6 +555,16 @@ void main() {
           .bottom,
       lessThanOrEqualTo(844),
     );
+    final compactInput = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey('hiker-home-search-input-frame')),
+        matching: find.byType(InputDecorator),
+      ),
+    );
+    final compactSubmit = tester.getRect(
+      find.byKey(const ValueKey('hiker-home-search-submit-surface')),
+    );
+    expect(compactSubmit.center.dy, closeTo(compactInput.center.dy, 0.01));
 
     await tester.tap(
       find.byKey(const ValueKey('hiker-home-search-mode-toggle')),

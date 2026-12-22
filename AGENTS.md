@@ -266,6 +266,7 @@ lib/
 
 - 主题只从 `ThemeUtils` / `Theme.of(context)` 获取；页面不得另造全局 ThemeData。
 - 颜色、间距、圆角、动画时长优先复用 `Style`、主题 `ColorScheme` 和现有设计令牌。
+- 任何涉及页面布局、滚动列表、底部留白、底栏、系统安全区、内嵌 WebView、底部弹窗、可拖拽弹窗、中央弹窗或键盘避让的改动，开始前必须完整阅读 `docs/BOTTOM-INSET-SPEC.md`，按规范选择唯一对应 API、拖拽条样式、高度比例与中央弹窗最大宽度，并在交付说明中确认检查清单。该规范全局生效，不限于 Hiker 小程序。
 - 亮色与暗色、手机与桌面、窄窗与宽屏都要有合理布局，不假设固定宽度。
 - 对话框优先复用 `lib/common/widgets/dialog/` 的公共能力；底部面板使用
   `showModalBottomSheet`，不要凭空调用 GetX fork 不支持的 `Get.dialog`。

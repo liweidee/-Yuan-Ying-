@@ -164,7 +164,10 @@ abstract final class BackupService {
         final hikerDir = await _hikerDir();
         var hikerCount = 0;
         var hikerBytes = 0;
-        for (final name in const ['libs', 'data', 'data2']) {
+        // rules/ 存放随小程序导入的本地页面、脚本和资源包，和 libs/data
+        // 一样属于规则运行所需数据；cache/downloads/temp 是可重建内容，
+        // 不进入备份。
+        for (final name in const ['rules', 'libs', 'data', 'data2']) {
           final packed = await _packDirectory(
             archive,
             Directory(p.join(hikerDir.path, name)),

@@ -242,7 +242,7 @@ class _HikerMiniProgramSettingsPageState
             16,
             0,
             16,
-            24 + MediaQuery.paddingOf(context).bottom,
+            12 + MediaQuery.paddingOf(context).bottom,
           ),
           children: [
             const _SectionTitle(

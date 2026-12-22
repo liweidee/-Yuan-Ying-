@@ -5,10 +5,10 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html_parser;
 import 'package:url_launcher/url_launcher.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/models/hiker_manual.dart';
 import 'package:yuanying/modules/hiker/services/hiker_manual_service.dart';
-import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
 
 class HikerDeveloperManualPage extends StatefulWidget {
   const HikerDeveloperManualPage({super.key, this.service});
@@ -162,7 +162,7 @@ class _HikerDeveloperManualPageState extends State<HikerDeveloperManualPage> {
                     12,
                     0,
                     12,
-                    HikerPageInsets.scrollBottom(context),
+                    MainBottomBarInsets.contentPadding(context),
                   ),
                   itemCount: hits.length,
                   itemBuilder: (context, index) {
@@ -239,7 +239,7 @@ class _ManualCategoryView extends StatelessWidget {
         12,
         10,
         12,
-        HikerPageInsets.scrollBottom(context),
+        MainBottomBarInsets.contentPadding(context),
       ),
       itemCount: category.sections.length,
       itemBuilder: (context, index) {

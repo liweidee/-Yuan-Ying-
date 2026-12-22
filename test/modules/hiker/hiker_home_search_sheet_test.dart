@@ -65,8 +65,43 @@ void main() {
     final input = find.byKey(const ValueKey('hiker-home-search-input-frame'));
     final close = find.byKey(const ValueKey('hiker-home-search-close'));
     expect(tester.getSize(submit).height, tester.getSize(input).height);
-    expect(tester.getSize(submit).height, 34);
+    expect(tester.getSize(submit).height, 44);
+    final inputSurface = find.descendant(
+      of: input,
+      matching: find.byType(InputDecorator),
+    );
+    final submitSurface = find.byKey(
+      const ValueKey('hiker-home-search-submit-surface'),
+    );
+    final inputRect = tester.getRect(inputSurface);
+    final submitRect = tester.getRect(submitSurface);
+    // 输入框允许按自身自然高度绘制，但中心线必须与右侧按钮中心严格一致。
+    expect(submitRect.center.dy, closeTo(inputRect.center.dy, 0.01));
+    final hintRect = tester.getRect(
+      find.descendant(
+        of: inputSurface,
+        matching: find.text('搜索影视、短剧、小说或工具'),
+      ),
+    );
+    expect(hintRect.center.dy, closeTo(inputRect.center.dy, 3));
+    await tester.enterText(
+      find.byKey(const ValueKey('hiker-home-search-keyword')),
+      '测试输入',
+    );
+    await tester.pump();
+    final editableRect = tester.getRect(
+      find.descendant(
+        of: inputSurface,
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(editableRect.center.dy, closeTo(inputRect.center.dy, 3));
     expect(tester.getSize(close), const Size.square(44));
+    expect(tester.getSize(modeToggle).height, 40);
+    final allGroupTab = find.byKey(
+      const ValueKey('hiker-home-search-group-all'),
+    );
+    expect(tester.getSize(allGroupTab).height, 38);
     expect(
       find.descendant(of: submit, matching: find.byIcon(Icons.search_rounded)),
       findsNothing,
@@ -85,7 +120,7 @@ void main() {
     final sourceDelegate =
         sourceGrid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
     expect(sourceDelegate.crossAxisCount, 2);
-    expect(sourceDelegate.mainAxisExtent, 40);
+    expect(sourceDelegate.mainAxisExtent, 52);
     final modeRect = tester.getRect(modeToggle);
     final allGroupsRect = tester.getRect(allGroups);
     final scrollRect = tester.getRect(groupScroll);
