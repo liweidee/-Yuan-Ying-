@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>播放条 · 流程与显隐规则</title>
+  <style>
+    :root{
+      color-scheme:dark;--bg:#0a110f;--panel:#111d18;--line:rgba(231,244,236,.12);
+      --text:#f4f7f1;--muted:#a9b8ae;--green:#009b63;--green2:#28d491;
+      --amber:#ffc56b;--blue:#75b9ff;
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;background:var(--bg)}
+    body{font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+    .canvas{
+      width:1600px;height:1270px;padding:56px 66px 48px;position:relative;overflow:hidden;
+      background:
+        radial-gradient(circle at 85% 6%,rgba(19,170,111,.17),transparent 24%),
+        radial-gradient(circle at 8% 90%,rgba(117,185,255,.07),transparent 25%),
+        linear-gradient(145deg,#0a110f,#0d1713 52%,#09100e);
+    }
+    .canvas::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.22;background-image:radial-gradient(rgba(255,255,255,.16) .7px,transparent .8px);background-size:18px 18px;mask-image:linear-gradient(to bottom,black,transparent 76%)}
+    .topline{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:15px;letter-spacing:.08em}
+    .brand{display:flex;align-items:center;gap:12px}.brand-mark{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:#05150e;background:var(--green2);font-weight:900;font-size:18px}
+    .hero{display:flex;justify-content:space-between;align-items:end;margin-top:35px}
+    .eyebrow{color:var(--green2);font-size:14px;font-weight:700;letter-spacing:.16em;margin-bottom:11px}
+    h1{margin:0;font-size:50px;line-height:1.05;letter-spacing:-.045em}
+    .sub{margin:15px 0 0;color:var(--muted);font-size:18px;line-height:1.55;max-width:900px}
+    .legend{display:flex;gap:9px;flex-wrap:wrap;justify-content:flex-end}
+    .legend span{border:1px solid var(--line);background:rgba(17,29,24,.78);border-radius:999px;padding:8px 12px;font-size:12px;color:#d6e2da}
+    .rule{height:1px;margin:28px 0 25px;background:linear-gradient(90deg,rgba(40,212,145,.55),var(--line) 30%,transparent)}
+    .layout{display:grid;grid-template-columns:978px 1fr;gap:30px;align-items:start}
+    .lanes{border:1px solid var(--line);border-radius:22px;background:rgba(17,29,24,.74);overflow:hidden}
+    .lane-head,.lane{display:grid;grid-template-columns:176px 246px 238px 1fr;align-items:stretch}
+    .lane-head{background:rgba(255,255,255,.035);color:#91a399;font-size:12px;font-weight:700;letter-spacing:.09em}
+    .lane-head>div,.lane>div{padding:13px 15px;border-right:1px solid rgba(255,255,255,.055);min-width:0}
+    .lane-head>div:last-child,.lane>div:last-child{border-right:0}
+    .lane{border-top:1px solid var(--line);min-height:171px}
+    .entry{display:flex;flex-direction:column;justify-content:center}
+    .channel{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15px}
+    .channel mark{font-style:normal;font-size:10px;letter-spacing:.08em;padding:4px 6px;border-radius:6px;color:#06160f;background:var(--green2)}
+    .channel.lx mark{background:#b9efc0;color:#14361e}.channel.hiker mark{background:var(--amber);color:#3e2810}
+    .entry small{display:block;color:var(--muted);font-size:12px;line-height:1.55;margin-top:8px}
+    .step{display:flex;align-items:center;gap:10px;font-size:13px;line-height:1.55;color:#e3ece6}
+    .step + .step{margin-top:10px}.step .arrow{color:var(--green2);font-weight:900;font-size:17px}
+    .lane.lx-row .step .arrow{color:#9fddab}.lane.hiker-row .step .arrow{color:var(--amber)}
+    .result{display:flex;flex-direction:column;justify-content:center;gap:7px}
+    .pill{display:inline-flex;align-items:center;gap:7px;align-self:flex-start;border-radius:999px;padding:6px 9px;font-size:11px;font-weight:700;background:rgba(40,212,145,.12);color:#7ee6bc;border:1px solid rgba(40,212,145,.2)}
+    .pill.amber{background:rgba(255,197,107,.1);color:#ffd28a;border-color:rgba(255,197,107,.2)}
+    .result p{margin:0;color:var(--muted);font-size:12px;line-height:1.58}
+    .visual{display:flex;align-items:center;justify-content:center;gap:12px;position:relative}
+    .mini-shot{height:145px;width:auto;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.32);border:1px solid rgba(255,255,255,.1)}
+    .catch{position:absolute;right:11px;top:10px;background:var(--amber);color:#3e2810;font-size:9px;font-weight:800;padding:4px 6px;border-radius:6px}
+    .side{display:grid;gap:16px}
+    .side-card{border:1px solid var(--line);border-radius:22px;background:linear-gradient(160deg,rgba(22,38,31,.94),rgba(13,25,20,.94));padding:20px 20px 18px;box-shadow:0 20px 55px rgba(0,0,0,.2)}
+    .side-label{color:var(--green2);font-size:11px;font-weight:800;letter-spacing:.14em}
+    .side h2{margin:8px 0 0;font-size:22px;letter-spacing:-.02em}
+    .rules{display:grid;gap:9px;margin-top:17px}
+    .rule-row{display:grid;grid-template-columns:38px 1fr auto;align-items:center;gap:10px;border-radius:12px;padding:9px 10px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.055)}
+    .r-ico{width:38px;height:38px;border-radius:11px;display:grid;place-items:center;background:rgba(40,212,145,.1);color:#77e5b9;font-weight:800}
+    .rule-row.hide .r-ico{background:rgba(255,197,107,.1);color:var(--amber)}
+    .rule-row strong{display:block;font-size:13px}.rule-row small{display:block;color:var(--muted);font-size:11px;margin-top:2px}
+    .tag{font-size:10px;font-weight:800;border-radius:7px;padding:5px 7px;background:rgba(40,212,145,.12);color:#7ee6bc}
+    .rule-row.hide .tag{background:rgba(255,197,107,.1);color:#ffd28a}
+    .close-card{border-color:rgba(255,197,107,.16);background:linear-gradient(155deg,rgba(45,34,20,.74),rgba(22,28,22,.9))}
+    .close-flow{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:15px;font-size:12px;color:#e7ece7}
+    .close-node{padding:7px 9px;border-radius:9px;background:rgba(255,255,255,.055);border:1px solid var(--line)}
+    .close-node.end{color:#ffd28a;border-color:rgba(255,197,107,.22);background:rgba(255,197,107,.08)}
+    .close-arrow{color:#ffc56b;font-weight:900}
+    .bottom-note{display:flex;justify-content:space-between;margin-top:22px;color:#809087;font-size:13px}.bottom-note strong{color:#c9d7ce;font-weight:600}
+  </style>
+</head>
+<body>
+  <main class="canvas">
+    <div class="topline">
+      <div class="brand"><span class="brand-mark">影</span><span>YUANYING · 源影 / GLOBAL PLAYER</span></div>
+      <span>INTERACTION FLOW · V1</span>
+    </div>
+    <section class="hero">
+      <div>
+        <div class="eyebrow">ONE PLAYBACK SESSION · THREE ENTRY PATHS</div>
+        <h1>播放与选歌分离</h1>
+        <p class="sub">三套入口不再复制三套播放条。目录页负责选歌，全局会话负责持续播放，悬浮胶囊负责快速控制，大屏播放页只负责展开当前歌曲。</p>
+      </div>
+      <div class="legend"><span>无设置开关</span><span>单一悬浮胶囊</span><span>视频独占暂停</span><span>退出不自动恢复</span></div>
+    </section>
+    <div class="rule"></div>
+
+    <div class="layout">
+      <section class="lanes">
+        <div class="lane-head"><div>来源入口</div><div>用户动作</div><div>系统反馈</div><div>真实界面 / 导航结果</div></div>
+        <div class="lane">
+          <div class="entry"><div class="channel"><mark>T4</mark>通用音乐详情</div><small>首页 / 收藏 / 历史进入歌曲目录</small></div>
+          <div>
+            <div class="step"><span class="arrow">→</span><span>打开详情：<b>不自动播放</b></span></div>
+            <div class="step"><span class="arrow">→</span><span>点歌曲 / 播放全部：建立队列并播放</span></div>
+          </div>
+          <div class="result"><span class="pill">停留目录</span><p>悬浮胶囊出现，正文不重排；可继续浏览，不离开歌单。</p></div>
+          <div class="visual"><span class="pill">点胶囊</span><span class="arrow" style="color:var(--green2);font-size:20px;font-weight:900">→</span><span class="pill">大屏播放页</span></div>
+        </div>
+        <div class="lane lx-row">
+          <div class="entry"><div class="channel lx"><mark>LX</mark>洛雪榜单</div><small>榜单即目录；详情改为显式入口</small></div>
+          <div>
+            <div class="step"><span class="arrow">→</span><span>点歌曲：原地播放</span></div>
+            <div class="step"><span class="arrow">→</span><span>点标题 / 更多：才查看榜单详情</span></div>
+          </div>
+          <div class="result"><span class="pill">不再强制跳页</span><p>播放后留在榜单；下一首直接连续选歌。</p></div>
+          <div class="visual"><img class="mini-shot" src="assets/lx-list-nobar-narrow.png" alt="真实洛雪榜单"><span class="catch">真实底图</span></div>
+        </div>
+        <div class="lane hiker-row">
+          <div class="entry"><div class="channel hiker"><mark>DIRECT</mark>小程序音频</div><small>单曲直连与多首目录分开处理</small></div>
+          <div>
+            <div class="step"><span class="arrow">→</span><span>单曲 / 外部单曲链接：直接进入大屏页</span></div>
+            <div class="step"><span class="arrow">→</span><span>多首音频：点击后停留列表 + 全局条</span></div>
+          </div>
+          <div class="result"><span class="pill amber">快速路径保留</span><p>没有目录价值时跳过中转；有目录时不再丢掉返回现场。</p></div>
+          <div class="visual"><img class="mini-shot" src="assets/full-player-narrow.png" alt="真实大屏播放页"><span class="catch">真实底图</span></div>
+        </div>
+      </section>
+
+      <aside class="side">
+        <div class="side-card">
+          <div class="side-label">VISIBILITY RULES</div><h2>页面显隐</h2>
+          <div class="rules">
+            <div class="rule-row"><span class="r-ico">▤</span><div><strong>普通页面 / 详情 / 榜单</strong><small>自由悬浮，随播放会话出现</small></div><span class="tag">显示</span></div>
+            <div class="rule-row hide"><span class="r-ico">♫</span><div><strong>大屏音乐播放页</strong><small>页面本身就是当前歌曲，不重复显示</small></div><span class="tag">隐藏</span></div>
+            <div class="rule-row hide"><span class="r-ico">◉</span><div><strong>视频详情 / 短剧 / 直播 / 沉浸页</strong><small>隐藏胶囊并暂停音乐；退出后保持暂停</small></div><span class="tag">暂停</span></div>
+            <div class="rule-row"><span class="r-ico">▣</span><div><strong>弹窗 / 底部面板</strong><small>位于模态层下方，不抢操作</small></div><span class="tag">让位</span></div>
+            <div class="rule-row hide"><span class="r-ico">⌨</span><div><strong>软键盘打开</strong><small>暂隐，关闭后恢复上次位置</small></div><span class="tag">暂隐</span></div>
+          </div>
+        </div>
+        <div class="side-card close-card">
+          <div class="side-label" style="color:#ffc56b">EXCLUSIVE MEDIA</div><h2>视频出现，音乐让位</h2>
+          <div class="close-flow"><span class="close-node">进入视频/短剧</span><span class="close-arrow">→</span><span class="close-node">隐藏胶囊</span><span class="close-arrow">→</span><span class="close-node end">暂停音乐</span></div>
+          <div class="close-flow"><span class="close-node">退出视频</span><span class="close-arrow">→</span><span class="close-node">胶囊恢复原位置</span><span class="close-arrow">→</span><span class="close-node end">保持暂停</span></div>
+        </div>
+        <div class="side-card close-card">
+          <div class="side-label" style="color:#ffc56b">ONE CLOSE SEMANTIC</div><h2>关闭 ≠ 删除</h2>
+          <div class="close-flow"><span class="close-node">点 ×</span><span class="close-arrow">→</span><span class="close-node">停止音频</span><span class="close-arrow">→</span><span class="close-node">结束会话</span><span class="close-arrow">→</span><span class="close-node end">隐藏播放条</span></div>
+          <div class="close-flow"><span class="close-arrow">→</span><span class="close-node">收藏保留</span><span class="close-node">历史保留</span><span class="close-node">歌单保留</span></div>
+        </div>
+      </aside>
+    </div>
+
+    <div class="bottom-note">
+      <span><strong>底图说明：</strong>实际洛雪与大屏播放页截图；不增加用户设置开关，三套页面内固定播放条由唯一全局胶囊替换。</span>
+      <span>源影 · 全局播放条交互设计 / 流程与显隐板</span>
+    </div>
+  </main>
+</body>
+</html>

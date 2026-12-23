@@ -30,6 +30,7 @@ import 'package:yuanying/utils/image_utils.dart';
 
 import 'package:yuanying/plugin/pl_player/models/video_fit_type.dart';
 import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart';
+import 'package:yuanying/modules/music/overlay/global_player_overlay_controller.dart';
 
 class LiveController extends GetxController {
   static LiveController get to => Get.find<LiveController>(tag: 'live');
@@ -1152,6 +1153,11 @@ class LiveController extends GetxController {
 
     // ===== 先更新状态，再 push =====
     enterAppFullscreen(FullscreenOwner.live);
+    if (Get.isRegistered<GlobalPlayerOverlayController>()) {
+      Get.find<GlobalPlayerOverlayController>().enterExclusiveMedia(
+        'live-fullscreen',
+      );
+    }
     // 全屏页里的 LivePlayerView 读取 isFullScreen.value 判断
     // 是否显示锁屏/截图/旋转按钮，所以必须在 push 前设置
     isFullScreen.value = true;
@@ -1193,6 +1199,11 @@ class LiveController extends GetxController {
   ///   2. 恢复系统状态（系统栏 / 方向 / 桌面窗口）
   void onFullScreenPopped() {
     exitAppFullscreen(FullscreenOwner.live);
+    if (Get.isRegistered<GlobalPlayerOverlayController>()) {
+      Get.find<GlobalPlayerOverlayController>().leaveExclusiveMedia(
+        'live-fullscreen',
+      );
+    }
     if (!isFullScreen.value) return;
 
     // 立即置位，防止 exitFullScreen 重入造成二次 pop

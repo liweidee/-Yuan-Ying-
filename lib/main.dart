@@ -9,6 +9,8 @@ import 'package:hive_ce/hive.dart';
 import 'package:media_kit/media_kit.dart' as media_kit;
 import 'package:fvp/fvp.dart' as fvp;
 import 'package:just_audio_media_kit/just_audio_media_kit.dart';
+import 'package:yuanying/modules/music/overlay/global_player_overlay_controller.dart';
+import 'package:yuanying/modules/music/overlay/global_player_overlay_host.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:window_manager/window_manager.dart';
 import 'package:permission_handler_platform_interface/permission_handler_platform_interface.dart';
@@ -564,6 +566,7 @@ void main() async {
   // 音乐播放器初始化
   final musicController = Get.put(MusicPlayerController(), permanent: true);
   await musicController.init();
+  Get.put(GlobalPlayerOverlayController(), permanent: true);
 
   // 初始化智能广告过滤代理
   await AdBlockProxyService.instance.init(
@@ -716,6 +719,8 @@ Future<bool> _restoreIosPipPage(Map<String, dynamic> arguments) async {
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
+  static final GlobalPlayerRouteObserver _playerRouteObserver =
+      GlobalPlayerRouteObserver();
 
   static void _onBack() {
     if (Get.isRegistered<GestureLockController>() &&
@@ -747,7 +752,9 @@ class MyApp extends StatelessWidget {
       themeMode: ThemeUtils.themeMode,
 
       // ===== 滚动行为 =====
-      scrollBehavior: PlatformUtils.isDesktop ? const AppScrollBehavior() : null,
+      scrollBehavior: PlatformUtils.isDesktop
+          ? const AppScrollBehavior()
+          : null,
 
       // ===== 路由 =====
       initialRoute: '/',
@@ -762,13 +769,19 @@ class MyApp extends StatelessWidget {
         final textScale = SettingPref.defaultTextScale;
         // 获取界面缩放设置
 
+        final baseContent = Stack(
+          children: [
+            Positioned.fill(child: child ?? const SizedBox.shrink()),
+            const GlobalPlayerOverlayHost(),
+          ],
+        );
         Widget app = FlutterSmartDialog.init(
           toastBuilder: CustomToast.new,
           loadingBuilder: LoadingWidget.new,
           notifyStyle: const FlutterSmartNotifyStyle(
             warningBuilder: NotifyWarning.new,
           ),
-        )(context, child);
+        )(context, baseContent);
 
         // 应用字体大小；悬浮日志必须位于本层 MediaQuery 覆盖之内。
         app = MediaQuery(
@@ -793,6 +806,7 @@ class MyApp extends StatelessWidget {
 
       navigatorObservers: [
         routeObserver,
+        _playerRouteObserver,
         FlutterSmartDialog.observer,
       ],
 

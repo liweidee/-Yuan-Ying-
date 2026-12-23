@@ -2,11 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
 import 'package:yuanying/modules/lx_music/controllers/lx_board_controller.dart';
-import 'package:yuanying/modules/lx_music/models/lx_board_model.dart';
 import 'package:yuanying/modules/lx_music/models/lx_music_model.dart';
 import 'package:yuanying/modules/lx_music/services/lx_board_service.dart';
 import 'package:yuanying/modules/lx_music/utils/lx_player_helper.dart';
 import 'package:yuanying/common/widgets/bottom_bar_content_insets.dart';
+import 'package:yuanying/core/routes/app_pages.dart';
 
 /// 洛雪音乐榜单 Tab
 ///
@@ -60,6 +60,28 @@ class _LxBoardTabState extends State<LxBoardTab> {
         _buildSourceBar(colorScheme),
         // ===== 第二行：榜单分类 =====
         _buildBoardBar(colorScheme),
+        Obx(() {
+          if (_controller.songs.isEmpty) return const SizedBox.shrink();
+          return Align(
+            alignment: Alignment.centerRight,
+            child: Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: TextButton.icon(
+                onPressed: () {
+                  Get.toNamed(
+                    AppPages.lxMusicDetail,
+                    arguments: {
+                      'musics': List<LxMusic>.of(_controller.songs),
+                      'index': 0,
+                    },
+                  );
+                },
+                icon: const Icon(Icons.queue_music_rounded, size: 18),
+                label: const Text('查看完整榜单'),
+              ),
+            ),
+          );
+        }),
         // ===== 歌曲列表 =====
         Expanded(child: _buildContent(colorScheme)),
       ],
@@ -103,8 +125,7 @@ class _LxBoardTabState extends State<LxBoardTab> {
                         ? colorScheme.onPrimary
                         : colorScheme.onSurfaceVariant,
                     fontSize: 13,
-                    fontWeight:
-                        selected ? FontWeight.w600 : FontWeight.normal,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
                   ),
                 ),
               ),
@@ -149,11 +170,12 @@ class _LxBoardTabState extends State<LxBoardTab> {
                 child: AnimatedContainer(
                   duration: const Duration(milliseconds: 200),
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 12, vertical: 5),
+                    horizontal: 12,
+                    vertical: 5,
+                  ),
                   decoration: BoxDecoration(
                     color: selected
-                        ? colorScheme.primaryContainer
-                            .withValues(alpha: 0.6)
+                        ? colorScheme.primaryContainer.withValues(alpha: 0.6)
                         : Colors.transparent,
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(
@@ -170,8 +192,9 @@ class _LxBoardTabState extends State<LxBoardTab> {
                           ? colorScheme.primary
                           : colorScheme.onSurfaceVariant,
                       fontSize: 11.5,
-                      fontWeight:
-                          selected ? FontWeight.w600 : FontWeight.normal,
+                      fontWeight: selected
+                          ? FontWeight.w600
+                          : FontWeight.normal,
                     ),
                   ),
                 ),
@@ -193,8 +216,7 @@ class _LxBoardTabState extends State<LxBoardTab> {
       }
 
       // 错误
-      if (_controller.error.value.isNotEmpty &&
-          _controller.songs.isEmpty) {
+      if (_controller.error.value.isNotEmpty && _controller.songs.isEmpty) {
         return _buildError(colorScheme);
       }
 
@@ -218,13 +240,14 @@ class _LxBoardTabState extends State<LxBoardTab> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.error_outline_rounded,
-              size: 48, color: colorScheme.error),
+          Icon(Icons.error_outline_rounded, size: 48, color: colorScheme.error),
           const SizedBox(height: 12),
-          Obx(() => Text(
-                _controller.error.value,
-                style: TextStyle(color: colorScheme.onSurfaceVariant),
-              )),
+          Obx(
+            () => Text(
+              _controller.error.value,
+              style: TextStyle(color: colorScheme.onSurfaceVariant),
+            ),
+          ),
           const SizedBox(height: 12),
           TextButton(
             onPressed: () => _controller.refresh(),
@@ -254,7 +277,11 @@ class _LxBoardTabState extends State<LxBoardTab> {
           itemBuilder: (context, index) {
             if (index == songs.length) {
               return _buildFooter(
-                  colorScheme, loadingMore, hasMore, songs.length);
+                colorScheme,
+                loadingMore,
+                hasMore,
+                songs.length,
+              );
             }
 
             final music = songs[index];
@@ -265,8 +292,12 @@ class _LxBoardTabState extends State<LxBoardTab> {
     });
   }
 
-  Widget _buildFooter(ColorScheme colorScheme, bool loadingMore, bool hasMore,
-      int songCount) {
+  Widget _buildFooter(
+    ColorScheme colorScheme,
+    bool loadingMore,
+    bool hasMore,
+    int songCount,
+  ) {
     if (loadingMore) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 16),
@@ -409,15 +440,16 @@ class _LxBoardTabState extends State<LxBoardTab> {
                 // ===== 菜单 =====
                 PopupMenuButton<String>(
                   tooltip: '',
-                  icon: Icon(Icons.more_vert_rounded,
-                      color: colorScheme.outline, size: 20),
+                  icon: Icon(
+                    Icons.more_vert_rounded,
+                    color: colorScheme.outline,
+                    size: 20,
+                  ),
                   onSelected: (v) =>
                       _handleMenuAction(v, music, playlist, index),
                   itemBuilder: (context) => [
-                    const PopupMenuItem(
-                        value: 'play', child: Text('播放')),
-                    const PopupMenuItem(
-                        value: 'next', child: Text('下一首播放')),
+                    const PopupMenuItem(value: 'play', child: Text('播放')),
+                    const PopupMenuItem(value: 'next', child: Text('下一首播放')),
                   ],
                 ),
               ],

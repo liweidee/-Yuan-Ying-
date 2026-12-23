@@ -2,15 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
-import '../../../t4/models/play_url.dart';
 import '../../music/controllers/music_player_controller.dart';
-import '../../music/views/music_player_view.dart';
 import '../models/lx_music_model.dart';
-import '../services/lx_lyric_api_service.dart';
 import '../services/lx_music_url_service.dart';
 import '../storage/lx_storage.dart';
-import '../utils/lx_logger.dart';
-import 'package:yuanying/modules/lx_music/storage/lx_settings_storage.dart';
 import 'package:yuanying/modules/lx_music/utils/lx_playlist_helper.dart';
 import 'package:yuanying/modules/lx_music/utils/lx_player_helper.dart';
 import 'package:yuanying/modules/lx_music/controllers/lx_download_controller.dart';
@@ -41,12 +36,6 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
   @override
   void initState() {
     super.initState();
-
-    // 延后到首帧后置位，避免 build 期改 Rx
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      LxPlayerHelper.hasPlayedInSession.value = true;
-    });
 
     final args = Get.arguments as Map?;
     final rawMusics = args?['musics'];
@@ -105,84 +94,7 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
   /// 播放列表第 index 首
   Future<void> _playSong(int index) async {
     if (index < 0 || index >= _musics.length) return;
-
-    final music = _musics[index];
-    LxPlayerHelper.currentLxMusic = music;
-    LxLogger.info('洛雪详情页切歌: ${music.name} - ${music.singer}');
-
-    _controller.currentIndex.value = index;
-
-    _controller.updateSongInfo(
-      cover: music.imgUrl,
-      author: music.singer,
-      album: music.album,
-    );
-
-    final url = await _fetchUrl(music);
-    if (url == null || url.isEmpty) {
-      SmartDialog.showToast('无法获取播放地址');
-      return;
-    }
-
-    final playUrl = PlayUrl(
-      parse: 0,
-      qualities: [PlayQuality(label: '洛雪', url: url)],
-    );
-
-    final episodeKey = _controller.episodeKeyAt(index);
-    _controller.setLyricForEpisode(episodeKey, '');
-    _fetchLyric(music, episodeKey);
-
-    await _controller.playWithUrl(playUrl, index: index);
-    if (_controller.currentTrackId == music.id &&
-        _controller.lastPlaybackSucceeded) {
-      _saveToLxHistory(music);
-    }
-  }
-
-  Future<String?> _fetchUrl(LxMusic music) async {
-    try {
-      final quality = await LxSettingsStorage.instance.getQuality();
-      return await LxMusicUrlService.instance.getMusicUrl(
-        music: music,
-        quality: quality,
-      );
-    } catch (e) {
-      LxLogger.error('取 URL 失败: $e');
-      return null;
-    }
-  }
-
-  void _fetchLyric(LxMusic music, String? episodeKey) {
-    LxLyricApiService.instance
-        .getLyric(music)
-        .then((lyricData) {
-          if (lyricData == null) return;
-          final lrc = lyricData['lyric'];
-          if (lrc != null && lrc.isNotEmpty) {
-            _controller.setLyricForEpisode(episodeKey, lrc);
-          }
-        })
-        .catchError((_) {});
-  }
-
-  Future<void> _saveToLxHistory(LxMusic music) async {
-    try {
-      await LxStorage.instance.addPlayHistory({
-        'id': music.id,
-        'name': music.name,
-        'singer': music.singer,
-        'album': music.album,
-        'imgUrl': music.imgUrl,
-        'source': music.source,
-        'songId': music.songId,
-        'songmid': music.songmid,
-        'hash': music.hash,
-        'songUrl': music.songUrl,
-        'duration': music.duration,
-        'playTime': DateTime.now().millisecondsSinceEpoch,
-      });
-    } catch (_) {}
+    await LxPlayerHelper.playList(_musics, index);
   }
 
   Future<void> _refreshFavCache() async {
@@ -333,13 +245,18 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
     }
 
     setState(() {
-      final localIndex = originalIndex < _musics.length && _musics[originalIndex].id == music.id
+      final localIndex =
+          originalIndex < _musics.length &&
+              _musics[originalIndex].id == music.id
           ? originalIndex
           : _musics.indexWhere((m) => m.id == music.id);
       if (localIndex >= 0) _musics.removeAt(localIndex);
     });
     final currentIndex = _controller.currentIndex.value;
-    LxPlayerHelper.currentLxMusic = currentIndex >= 0 && currentIndex < _musics.length ? _musics[currentIndex] : null;
+    LxPlayerHelper.currentLxMusic =
+        currentIndex >= 0 && currentIndex < _musics.length
+        ? _musics[currentIndex]
+        : null;
     SmartDialog.showToast('已移除');
   }
 
@@ -354,7 +271,10 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
           Obx(() {
             final _ = _controller.favoriteVersion.value;
             final trackId = _controller.currentTrackId;
-            final isFav = trackId != null && trackId.isNotEmpty && _favCache.contains(trackId);
+            final isFav =
+                trackId != null &&
+                trackId.isNotEmpty &&
+                _favCache.contains(trackId);
             return IconButton(
               icon: Icon(
                 isFav ? Icons.favorite : Icons.favorite_border,
@@ -374,12 +294,6 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
               _buildListHeader(colorScheme),
               Expanded(child: _buildPlaylist(colorScheme)),
             ],
-          ),
-          Positioned(
-            bottom: 0,
-            left: 0,
-            right: 0,
-            child: const MusicPlayerView(cancelMargin: true),
           ),
         ],
       ),
@@ -405,7 +319,8 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
                       width: 80,
                       height: 80,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => _coverPlaceholder(colorScheme),
+                      errorBuilder: (_, __, ___) =>
+                          _coverPlaceholder(colorScheme),
                     )
                   : _coverPlaceholder(colorScheme),
             ),
@@ -531,13 +446,17 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
             mainAxisSize: MainAxisSize.min,
             children: [
               _CatalogIconButton(
-                icon: _desc ? Icons.vertical_align_top : Icons.vertical_align_bottom,
+                icon: _desc
+                    ? Icons.vertical_align_top
+                    : Icons.vertical_align_bottom,
                 tooltip: _desc ? '正序' : '倒序',
                 isActive: _desc,
                 onTap: () => setState(() => _desc = !_desc),
               ),
               _CatalogIconButton(
-                icon: _isGrid ? Icons.grid_view_rounded : Icons.view_list_rounded,
+                icon: _isGrid
+                    ? Icons.grid_view_rounded
+                    : Icons.view_list_rounded,
                 tooltip: _isGrid ? '网格' : '列表',
                 isActive: _isGrid,
                 onTap: () => setState(() => _isGrid = !_isGrid),
@@ -591,7 +510,9 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
                           alpha: 0.5,
                         ),
                   borderRadius: BorderRadius.circular(8),
-                  border: isCurrent ? Border.all(color: colorScheme.primary, width: 1.5) : null,
+                  border: isCurrent
+                      ? Border.all(color: colorScheme.primary, width: 1.5)
+                      : null,
                 ),
                 child: Text(
                   '${i + 1}. ${music.name}',
@@ -599,7 +520,9 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11,
-                    color: isCurrent ? colorScheme.primary : colorScheme.onSurface,
+                    color: isCurrent
+                        ? colorScheme.primary
+                        : colorScheme.onSurface,
                     fontWeight: isCurrent ? FontWeight.w600 : FontWeight.normal,
                   ),
                 ),
@@ -622,7 +545,9 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
           return Padding(
             padding: const EdgeInsets.only(bottom: 6),
             child: Material(
-              color: isCurrent ? colorScheme.primaryContainer.withValues(alpha: 0.3) : colorScheme.surfaceContainerLow,
+              color: isCurrent
+                  ? colorScheme.primaryContainer.withValues(alpha: 0.3)
+                  : colorScheme.surfaceContainerLow,
               borderRadius: BorderRadius.circular(12),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
@@ -639,7 +564,9 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
                         child: Center(
                           child: isCurrent
                               ? Icon(
-                                  isPlaying ? Icons.equalizer_rounded : Icons.pause_rounded,
+                                  isPlaying
+                                      ? Icons.equalizer_rounded
+                                      : Icons.pause_rounded,
                                   color: colorScheme.primary,
                                   size: 18,
                                 )
@@ -662,9 +589,13 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: isCurrent ? colorScheme.primary : colorScheme.onSurface,
+                                color: isCurrent
+                                    ? colorScheme.primary
+                                    : colorScheme.onSurface,
                                 fontSize: 14,
-                                fontWeight: isCurrent ? FontWeight.w600 : FontWeight.normal,
+                                fontWeight: isCurrent
+                                    ? FontWeight.w600
+                                    : FontWeight.normal,
                               ),
                             ),
                             const SizedBox(height: 2),
@@ -687,7 +618,8 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
                           size: 20,
                         ),
                         tooltip: '',
-                        onSelected: (v) => _handleSongMenu(v, music, originalIndex),
+                        onSelected: (v) =>
+                            _handleSongMenu(v, music, originalIndex),
                         itemBuilder: (context) => [
                           const PopupMenuItem(value: 'play', child: Text('播放')),
                           const PopupMenuItem(
@@ -747,13 +679,17 @@ class _CatalogIconButton extends StatelessWidget {
           padding: const EdgeInsets.all(6),
           margin: const EdgeInsets.only(right: 4),
           decoration: BoxDecoration(
-            color: isActive ? colorScheme.primary.withValues(alpha: 0.12) : Colors.transparent,
+            color: isActive
+                ? colorScheme.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(
             icon,
             size: 20,
-            color: isActive ? colorScheme.primary : colorScheme.onSurface.withValues(alpha: 0.6),
+            color: isActive
+                ? colorScheme.primary
+                : colorScheme.onSurface.withValues(alpha: 0.6),
           ),
         ),
       ),
@@ -818,7 +754,8 @@ class _CatalogGroupButton extends StatelessWidget {
       child: InkWell(
         onTap: () async {
           final RenderBox button = context.findRenderObject() as RenderBox;
-          final RenderBox overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+          final RenderBox overlay =
+              Overlay.of(context).context.findRenderObject() as RenderBox;
           final Rect rect = Rect.fromPoints(
             button.localToGlobal(Offset.zero, ancestor: overlay),
             button.localToGlobal(
@@ -838,13 +775,17 @@ class _CatalogGroupButton extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(6),
           decoration: BoxDecoration(
-            color: selectedGroup != null ? colorScheme.primary.withValues(alpha: 0.12) : Colors.transparent,
+            color: selectedGroup != null
+                ? colorScheme.primary.withValues(alpha: 0.12)
+                : Colors.transparent,
             borderRadius: BorderRadius.circular(8),
           ),
           child: Icon(
             Icons.segment_rounded,
             size: 20,
-            color: selectedGroup != null ? colorScheme.primary : colorScheme.onSurface.withValues(alpha: 0.6),
+            color: selectedGroup != null
+                ? colorScheme.primary
+                : colorScheme.onSurface.withValues(alpha: 0.6),
           ),
         ),
       ),

@@ -8,8 +8,8 @@ import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
 import 'package:yuanying/modules/music/widgets/music_list_tile.dart';
-import 'package:yuanying/modules/music/views/music_player_view.dart';
 import 'package:yuanying/core/theme/style.dart';
+import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/utils/toast_utils.dart';
 import 'package:yuanying/common/widgets/image_viewer/gallery_viewer.dart';
 import 'package:yuanying/common/widgets/image_viewer/hero.dart';
@@ -125,8 +125,6 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
       final sourceManager = Get.find<SourceManager>();
       final currentSite = sourceManager.currentSite.value;
       _currentSiteName = currentSite?['name']?.toString() ?? '未知源';
-      _controller.setPlaybackSite(_site ?? currentSite);
-
       if (!_controller.isLxChannel &&
           _controller.currentVodId == _vodId &&
           _controller.playlist.isNotEmpty) {
@@ -141,27 +139,7 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
             _playSourceName = detail.playSources.first.name;
             _loading = false;
           });
-          _controller.updateSongInfo(
-            cover: detail.vodPic,
-            author: detail.vodActor ?? '',
-            album: detail.vodName,
-          );
           _loadFavoriteStatus();
-
-          if (_resumeEpisodeIndex != null ||
-              (_resumeEpisodeName != null && _resumeEpisodeName!.isNotEmpty)) {
-            final episodes = _controller.playlist;
-            var targetIndex = _resumeEpisodeIndex ?? -1;
-            if (_resumeEpisodeName != null && _resumeEpisodeName!.isNotEmpty) {
-              final namedIndex = episodes.indexWhere(
-                (e) => e.name == _resumeEpisodeName,
-              );
-              if (namedIndex >= 0) targetIndex = namedIndex;
-            }
-            if (targetIndex >= 0 && targetIndex < episodes.length) {
-              await _playSong(targetIndex);
-            }
-          }
         } else {
           setState(() {
             _error = '未获取到歌曲列表';
@@ -184,15 +162,7 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
           _loading = false;
         });
 
-        _configurePlaybackQueue(applyResume: true);
-
-        _controller.updateSongInfo(
-          cover: detail.vodPic,
-          author: detail.vodActor ?? '',
-          album: detail.vodName,
-        );
         _loadFavoriteStatus();
-        _playSong(_controller.currentIndex.value);
       } else {
         setState(() {
           _error = '未获取到歌曲列表';
@@ -239,15 +209,7 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
         _loading = false;
         _error = null;
       });
-      _controller.setPlaybackSite(_directSite);
-      _configurePlaybackQueue();
-      _controller.updateSongInfo(
-        cover: _directPic,
-        author: '',
-        album: title,
-      );
       _loadFavoriteStatus();
-      await _playSong(0);
     } catch (error) {
       if (!mounted) return;
       setState(() {
@@ -272,6 +234,12 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
     if (!_hasCurrentQueue(episodes)) {
       _configurePlaybackQueue(initialIndex: index);
     }
+    final detail = _detail!;
+    _controller.updateSongInfo(
+      cover: detail.vodPic,
+      author: detail.vodActor ?? '',
+      album: detail.vodName,
+    );
     // 在开始网络请求前切换渠道，避免请求期间短暂按洛雪逻辑收藏。
     _controller.setChannel('t4');
 
@@ -299,6 +267,21 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
     } catch (e) {
       ToastUtils.show('播放失败: $e');
     }
+  }
+
+  Future<void> _playAll() async {
+    final episodes = _episodes;
+    if (episodes.isEmpty) return;
+    if (_hasCurrentQueue(episodes)) {
+      if (_controller.playing.value) {
+        Get.toNamed(AppPages.musicPlayer);
+      } else {
+        await _controller.togglePlay();
+      }
+      return;
+    }
+    _configurePlaybackQueue(applyResume: true);
+    await _playSong(_controller.currentIndex.value);
   }
 
   PlayUrl _directPlayUrl(String url) {
@@ -389,8 +372,6 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
       },
     );
   }
-
-  Future<void> _closePlayback() => _controller.dismissPlayback();
 
   static List<_DirectMusicTrack> _parseDirectTracks(Map? args) {
     if (args == null) return const [];
@@ -629,15 +610,6 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
                     ),
                   ],
                 ),
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  child: MusicPlayerView(
-                    cancelMargin: true,
-                    onClose: _closePlayback,
-                  ),
-                ),
               ],
             ),
     );
@@ -757,6 +729,42 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
                     ),
                   ),
                 ),
+                const SizedBox(height: 10),
+                Obx(() {
+                  final sameQueue = _hasCurrentQueue(_episodes);
+                  final isPlaying = sameQueue && _controller.playing.value;
+                  return FilledButton.tonalIcon(
+                    onPressed: _playAll,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 34),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 7,
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    icon: Icon(
+                      isPlaying
+                          ? Icons.open_in_full_rounded
+                          : Icons.play_arrow_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      isPlaying
+                          ? '正在播放 · 展开'
+                          : sameQueue
+                          ? '继续播放'
+                          : _resumeEpisodeIndex != null ||
+                                (_resumeEpisodeName?.isNotEmpty ?? false)
+                          ? '继续播放历史'
+                          : '播放全部',
+                    ),
+                  );
+                }),
               ],
             ),
           ),

@@ -26,8 +26,6 @@ import 'package:yuanying/modules/hiker/widgets/hiker_network_image.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_styled_text.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_top_page_progress.dart';
-import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
-import 'package:yuanying/modules/music/views/music_player_view.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
 
 @visibleForTesting
@@ -256,7 +254,6 @@ class _HikerContentPageState extends State<HikerContentPage> {
                 ? Colors.transparent
                 : colors.surface,
             extendBodyBehindAppBar: overlayToolbar,
-            bottomNavigationBar: const _HikerInlineAudioBar(),
             appBar: hideAppBar
                 ? overlayToolbar
                       ? AppBar(
@@ -881,31 +878,6 @@ class _HikerContentPageState extends State<HikerContentPage> {
     // setPreResult 提交的临时内容；普通分类 lazyRule 内调用 refreshPage
     // 则仍保持默认值 false，只显示顶部宿主进度条。
     return controller.refreshPage(showRulePreview: true);
-  }
-}
-
-class _HikerInlineAudioBar extends StatelessWidget {
-  const _HikerInlineAudioBar();
-
-  @override
-  Widget build(BuildContext context) {
-    if (!Get.isRegistered<MusicPlayerController>()) {
-      return const SizedBox.shrink();
-    }
-    final controller = Get.find<MusicPlayerController>();
-    return Obx(() {
-      if (!hikerShouldShowAudioBar(
-        sourceKind: controller.currentSourceKind.value,
-      )) {
-        return const SizedBox.shrink();
-      }
-      return MusicPlayerView(
-        cancelMargin: true,
-        onClose: () async {
-          await controller.dismissPlayback();
-        },
-      );
-    });
   }
 }
 

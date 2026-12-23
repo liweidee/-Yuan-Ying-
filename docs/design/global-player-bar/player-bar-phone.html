@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>悬浮唱片坞 · 移动端</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b1210;
+      --panel: #111c18;
+      --panel-2: #16251f;
+      --line: rgba(231, 244, 236, .12);
+      --text: #f4f7f1;
+      --muted: #a9b8ae;
+      --green: #009b63;
+      --green-bright: #28d491;
+      --green-soft: rgba(40, 212, 145, .13);
+      --amber: #ffc56b;
+      --surface: #f4f8f2;
+      --ink: #1c2721;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; width: 100%; background: var(--bg); }
+    body {
+      font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      -webkit-font-smoothing: antialiased;
+    }
+    .canvas {
+      width: 1600px;
+      min-height: 1120px;
+      padding: 58px 68px 54px;
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 78% 5%, rgba(17, 166, 108, .18), transparent 28%),
+        radial-gradient(circle at 7% 92%, rgba(255, 197, 107, .08), transparent 27%),
+        linear-gradient(145deg, #0a110f 0%, #0d1713 52%, #09100e 100%);
+    }
+    .canvas::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: .25;
+      background-image: radial-gradient(rgba(255,255,255,.16) .7px, transparent .8px);
+      background-size: 18px 18px;
+      mask-image: linear-gradient(to bottom, black, transparent 70%);
+    }
+    .topline {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--muted);
+      font-size: 15px;
+      letter-spacing: .08em;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 32px; height: 32px; border-radius: 9px;
+      display: grid; place-items: center;
+      color: #05150e; background: var(--green-bright);
+      font-weight: 900; font-size: 18px;
+    }
+    .hero {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 40px;
+      align-items: end;
+      margin-top: 44px;
+    }
+    .eyebrow {
+      color: var(--green-bright);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: .16em;
+      text-transform: uppercase;
+      margin-bottom: 12px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 58px;
+      line-height: 1.05;
+      letter-spacing: -.045em;
+      font-weight: 760;
+    }
+    .subtitle {
+      margin: 19px 0 0;
+      font-size: 21px;
+      line-height: 1.55;
+      color: var(--muted);
+      max-width: 830px;
+    }
+    .chips { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+    .chip {
+      border: 1px solid var(--line);
+      color: #dce8df;
+      background: rgba(18, 32, 26, .8);
+      border-radius: 999px;
+      padding: 9px 14px;
+      font-size: 13px;
+      white-space: nowrap;
+    }
+    .chip.live { border-color: rgba(40,212,145,.32); color: #7ee6bc; background: var(--green-soft); }
+    .rule {
+      height: 1px;
+      margin: 34px 0 31px;
+      background: linear-gradient(90deg, rgba(40,212,145,.55), var(--line) 30%, transparent);
+    }
+    .states {
+      display: grid;
+      grid-template-columns: 540px 540px 1fr;
+      gap: 38px;
+      align-items: start;
+    }
+    .state { min-width: 0; }
+    .state-head { display: flex; align-items: center; gap: 13px; margin-bottom: 17px; }
+    .state-no {
+      width: 34px; height: 34px; border-radius: 11px;
+      display: grid; place-items: center;
+      font-size: 13px; font-weight: 800;
+      color: #06160f; background: var(--green-bright);
+    }
+    .state.b .state-no { background: var(--amber); }
+    .state-title { font-size: 22px; font-weight: 700; }
+    .state-sub { margin-left: auto; color: var(--muted); font-size: 13px; }
+    .phone-stage { width: 486px; height: 589px; position: relative; }
+    .phone-screen {
+      width: 389px; height: 471px;
+      position: absolute; left: 0; top: 0;
+      transform: scale(1.25);
+      transform-origin: top left;
+      overflow: hidden;
+      background: var(--surface);
+      border-radius: 24px;
+      box-shadow: 0 24px 55px rgba(0,0,0,.42), 0 0 0 1px rgba(255,255,255,.09);
+    }
+    .phone-screen > img.shot {
+      position: absolute; left: 0; top: -24px;
+      width: 389px; height: 495px;
+      display: block;
+    }
+    /* 只覆盖在真实截图上的产品组件 */
+    .dock {
+      position: absolute; left: 0; right: 0; bottom: 54px;
+      height: 64px;
+      color: var(--ink);
+      background: rgba(247, 250, 245, .985);
+      border-top: 1px solid rgba(22, 83, 54, .12);
+      box-shadow: 0 -10px 26px rgba(26, 54, 40, .13);
+      display: flex; align-items: center;
+      padding: 8px 8px 7px 10px;
+      z-index: 3;
+    }
+    .dock-handle {
+      position: absolute; left: 50%; top: 4px;
+      width: 28px; height: 3px; margin-left: -14px;
+      border-radius: 3px; background: rgba(34, 60, 47, .18);
+    }
+    .drag-zone { display: flex; align-items: center; min-width: 0; flex: 1; gap: 7px; }
+    .grip {
+      width: 9px; height: 22px; flex: none; opacity: .38;
+      background-image: radial-gradient(circle, #375245 1.15px, transparent 1.35px);
+      background-size: 5px 6px;
+      background-position: 1px 1px;
+    }
+    .cover {
+      width: 42px; height: 42px; border-radius: 10px;
+      object-fit: cover; flex: none;
+      box-shadow: 0 3px 8px rgba(17, 45, 30, .17);
+    }
+    .meta { min-width: 0; flex: 1; padding-right: 3px; }
+    .song { font-size: 13px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .artist { font-size: 10.5px; color: #66776d; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .controls { display: flex; align-items: center; flex: none; gap: 1px; }
+    .icon-btn { width: 34px; height: 40px; display: grid; place-items: center; color: #53665a; }
+    .icon-btn.close { width: 32px; }
+    .pause {
+      width: 34px; height: 34px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center; gap: 3px;
+      color: white; background: var(--green);
+      box-shadow: 0 3px 8px rgba(0, 133, 82, .25);
+    }
+    .pause i { width: 3px; height: 12px; border-radius: 1px; background: currentColor; display: block; }
+    .next-ico { width: 21px; height: 21px; }
+    .close-ico { width: 19px; height: 19px; }
+    .dock-progress {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+      background: rgba(23, 61, 43, .11);
+    }
+    .dock-progress span {
+      display: block; width: 62%; height: 100%; background: var(--green);
+      border-radius: 0 2px 2px 0;
+    }
+    .float {
+      position: absolute; left: 74px; top: 249px;
+      width: 284px; height: 68px;
+      border-radius: 34px;
+      display: flex; align-items: center;
+      padding: 9px 7px 8px 8px;
+      color: var(--ink);
+      background: rgba(247, 250, 245, .985);
+      border: 1px solid rgba(17, 99, 66, .18);
+      box-shadow: 0 13px 30px rgba(10, 38, 24, .24), 0 3px 9px rgba(10, 38, 24, .14);
+      z-index: 4;
+    }
+    .float .cover { width: 46px; height: 46px; border-radius: 14px; margin-left: 4px; }
+    .float .grip { height: 24px; margin-left: 1px; }
+    .float .meta { padding-left: 9px; }
+    .float .song { font-size: 13.5px; }
+    .float .pause { width: 32px; height: 32px; }
+    .float .icon-btn { width: 31px; height: 40px; }
+    .float-progress {
+      position: absolute; left: 24px; right: 24px; bottom: 4px; height: 2px;
+      border-radius: 2px; background: rgba(21, 70, 45, .09); overflow: hidden;
+    }
+    .float-progress span { display: block; width: 62%; height: 100%; background: var(--green); }
+    .caption-row { display: grid; grid-template-columns: 1fr; gap: 9px; margin-top: 5px; }
+    .caption {
+      display: flex; align-items: flex-start; gap: 10px;
+      padding: 12px 14px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(17, 29, 24, .78);
+      color: #d9e4dc;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; margin-top: 7px; flex: none; background: var(--green-bright); box-shadow: 0 0 0 4px rgba(40,212,145,.11); }
+    .state.b .dot { background: var(--amber); box-shadow: 0 0 0 4px rgba(255,197,107,.10); }
+    .spec {
+      padding: 25px 25px 24px;
+      border-radius: 24px;
+      background: linear-gradient(160deg, rgba(22,38,31,.94), rgba(13,25,20,.94));
+      border: 1px solid var(--line);
+      box-shadow: 0 24px 60px rgba(0,0,0,.22);
+      min-height: 621px;
+    }
+    .spec-label { color: var(--green-bright); font-size: 12px; font-weight: 800; letter-spacing: .15em; }
+    .spec h2 { margin: 10px 0 0; font-size: 27px; letter-spacing: -.025em; }
+    .spec p { margin: 9px 0 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+    .token-list { display: grid; gap: 12px; margin-top: 23px; }
+    .token {
+      display: grid; grid-template-columns: 42px 1fr auto; gap: 11px; align-items: center;
+      padding: 11px 12px; border-radius: 13px;
+      background: rgba(246,250,247,.045); border: 1px solid rgba(255,255,255,.065);
+    }
+    .token-ico { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; background: var(--green-soft); color: var(--green-bright); font-weight: 800; }
+    .token.warn .token-ico { background: rgba(255,197,107,.1); color: var(--amber); }
+    .token strong { display: block; font-size: 14px; }
+    .token small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .value { font-variant-numeric: tabular-nums; color: #eff8f1; font-size: 12px; border: 1px solid var(--line); padding: 5px 8px; border-radius: 8px; }
+    .foot {
+      display: flex; align-items: center; justify-content: space-between;
+      margin-top: 30px; color: #809087; font-size: 13px;
+    }
+    .foot strong { color: #c9d7ce; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <main class="canvas">
+    <div class="topline">
+      <div class="brand"><span class="brand-mark">影</span><span>YUANYING · 源影 / GLOBAL PLAYER</span></div>
+      <span>DESIGN PROPOSAL · V1</span>
+    </div>
+
+    <section class="hero">
+      <div>
+        <div class="eyebrow">MOVABLE NOW PLAYING · MOBILE</div>
+        <h1>悬浮唱片坞</h1>
+        <p class="subtitle">播放状态独立于页面存在。默认停靠在主底栏上方；从歌曲信息区拖离后收束为轻量胶囊，继续承担播放、暂停、展开与关闭。</p>
+      </div>
+      <div class="chips">
+        <span class="chip live">真实截图为底图</span>
+        <span class="chip">窄屏 389 × 495</span>
+        <span class="chip">触控目标 ≥ 44dp</span>
+      </div>
+    </section>
+
+    <div class="rule"></div>
+
+    <section class="states">
+      <article class="state a">
+        <div class="state-head">
+          <span class="state-no">A</span>
+          <span class="state-title">默认停靠</span>
+          <span class="state-sub">DOCKED</span>
+        </div>
+        <div class="phone-stage">
+          <div class="phone-screen">
+            <img class="shot" src="assets/lx-list-nobar-narrow.png" alt="真实洛雪榜单窄屏页面">
+            <div class="dock">
+              <span class="dock-handle"></span>
+              <div class="drag-zone">
+                <span class="grip" aria-hidden="true"></span>
+                <img class="cover" src="assets/cover-grape.png" alt="">
+                <div class="meta">
+                  <div class="song">葡萄成熟时</div>
+                  <div class="artist">陈奕迅 · U 87</div>
+                </div>
+              </div>
+              <div class="controls">
+                <span class="pause"><i></i><i></i></span>
+                <span class="icon-btn">
+                  <svg class="next-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M5.7 5.6a.8.8 0 0 0-1.2.7v11.4a.8.8 0 0 0 1.2.7l8.8-5.7a.8.8 0 0 0 0-1.4L5.7 5.6Zm12.6.2h-1.4a.8.8 0 0 0-.8.8v10.8c0 .44.36.8.8.8h1.4c.44 0 .8-.36.8-.8V6.6a.8.8 0 0 0-.8-.8Z"/></svg>
+                </span>
+                <span class="icon-btn close"><svg class="close-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="m7 7 10 10M17 7 7 17"/></svg></span>
+              </div>
+              <div class="dock-progress"><span></span></div>
+            </div>
+          </div>
+        </div>
+        <div class="caption-row">
+          <div class="caption"><span class="dot"></span><span>停靠后占用一次真实高度，内容区自动避让；位于应用主底栏上方，不叠加 Home Indicator。</span></div>
+          <div class="caption"><span class="dot"></span><span>封面与标题区是拖拽热区；播放、下一首、关闭始终独立响应，拖动阈值 6–8dp。</span></div>
+        </div>
+      </article>
+
+      <article class="state b">
+        <div class="state-head">
+          <span class="state-no">B</span>
+          <span class="state-title">拖离悬浮</span>
+          <span class="state-sub">FLOATING</span>
+        </div>
+        <div class="phone-stage">
+          <div class="phone-screen">
+            <img class="shot" src="assets/lx-list-nobar-narrow.png" alt="真实洛雪榜单窄屏页面">
+            <div class="float">
+              <span class="grip" aria-hidden="true"></span>
+              <img class="cover" src="assets/cover-grape.png" alt="">
+              <div class="meta">
+                <div class="song">葡萄成熟时</div>
+                <div class="artist">陈奕迅</div>
+              </div>
+              <span class="pause"><i></i><i></i></span>
+              <span class="icon-btn close"><svg class="close-ico" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="m7 7 10 10M17 7 7 17"/></svg></span>
+              <div class="float-progress"><span></span></div>
+            </div>
+          </div>
+        </div>
+        <div class="caption-row">
+          <div class="caption"><span class="dot"></span><span>胶囊只保留封面、歌曲、播放状态与关闭；点击信息区直接进入大屏播放页，不经过音乐详情页。</span></div>
+          <div class="caption"><span class="dot"></span><span>悬浮时不改变页面 padding。靠近左右边缘吸附；拖回底部停靠区后恢复完整形态。</span></div>
+        </div>
+      </article>
+
+      <aside class="spec">
+        <div class="spec-label">INTERACTION TOKENS</div>
+        <h2>形态与手势</h2>
+        <p>一稿只做“停靠 ↔ 悬浮”两种形态。唱片徽章作为后续验证项，不进入本轮开发范围。</p>
+        <div class="token-list">
+          <div class="token">
+            <div class="token-ico">↕</div>
+            <div><strong>拖离与回靠</strong><small>拖歌曲信息区；移动后取消点击展开</small></div>
+            <span class="value">6–8dp</span>
+          </div>
+          <div class="token">
+            <div class="token-ico">▰</div>
+            <div><strong>停靠条内容高度</strong><small>不含主底栏与系统安全区</small></div>
+            <span class="value">64dp</span>
+          </div>
+          <div class="token">
+            <div class="token-ico">◉</div>
+            <div><strong>悬浮胶囊</strong><small>圆角胶囊 · 磁吸左右边缘</small></div>
+            <span class="value">284×68</span>
+          </div>
+          <div class="token warn">
+            <div class="token-ico">×</div>
+            <div><strong>关闭</strong><small>停播并结束会话；收藏 / 历史不删除</small></div>
+            <span class="value">统一</span>
+          </div>
+          <div class="token">
+            <div class="token-ico">≡</div>
+            <div><strong>进度表达</strong><small>停靠与胶囊均使用底部细线，不增高</small></div>
+            <span class="value">2dp</span>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <footer class="foot">
+      <span><strong>真实底图：</strong>窄屏洛雪榜单（Windows 窄窗口响应式布局）</span>
+      <span>源影 · 全局播放条交互设计 / 移动端状态板</span>
+    </footer>
+  </main>
+</body>
+</html>

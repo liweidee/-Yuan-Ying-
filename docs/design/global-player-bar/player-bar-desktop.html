@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>悬浮唱片坞 · 桌面端</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg:#0a110f; --panel:#111d18; --line:rgba(231,244,236,.12);
+      --text:#f4f7f1; --muted:#a8b7ae; --green:#009b63; --green2:#28d491;
+      --amber:#ffc56b; --surface:#f4f8f2; --ink:#1c2721;
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;background:var(--bg)}
+    body{font-family:"Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+    .canvas{
+      width:1600px;min-height:1980px;padding:58px 64px 50px;position:relative;overflow:hidden;
+      background:
+        radial-gradient(circle at 88% 4%,rgba(19,170,111,.17),transparent 25%),
+        radial-gradient(circle at 4% 68%,rgba(255,197,107,.07),transparent 24%),
+        linear-gradient(145deg,#0a110f,#0d1713 52%,#09100e);
+    }
+    .canvas::before{
+      content:"";position:absolute;inset:0;pointer-events:none;opacity:.22;
+      background-image:radial-gradient(rgba(255,255,255,.16) .7px,transparent .8px);
+      background-size:18px 18px;mask-image:linear-gradient(to bottom,black,transparent 72%);
+    }
+    .topline{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:15px;letter-spacing:.08em}
+    .brand{display:flex;align-items:center;gap:12px}
+    .brand-mark{width:32px;height:32px;border-radius:9px;display:grid;place-items:center;color:#05150e;background:var(--green2);font-weight:900;font-size:18px}
+    .hero{display:flex;justify-content:space-between;align-items:end;margin-top:44px}
+    .eyebrow{color:var(--green2);font-size:14px;font-weight:700;letter-spacing:.16em;margin-bottom:12px}
+    h1{margin:0;font-size:56px;line-height:1.04;letter-spacing:-.045em}
+    .subtitle{margin:18px 0 0;max-width:880px;color:var(--muted);font-size:20px;line-height:1.58}
+    .chips{display:flex;gap:10px;flex-wrap:wrap;justify-content:flex-end}
+    .chip{border:1px solid var(--line);background:rgba(18,32,26,.8);color:#dce8df;border-radius:999px;padding:9px 14px;font-size:13px;white-space:nowrap}
+    .chip.live{border-color:rgba(40,212,145,.32);color:#7ee6bc;background:rgba(40,212,145,.13)}
+    .rule{height:1px;margin:34px 0 30px;background:linear-gradient(90deg,rgba(40,212,145,.55),var(--line) 30%,transparent)}
+    .board-row{margin-top:7px}
+    .board-row + .board-row{margin-top:34px}
+    .row-head{display:flex;align-items:center;gap:13px;margin-bottom:16px}
+    .state-no{width:34px;height:34px;border-radius:11px;display:grid;place-items:center;color:#06160f;background:var(--green2);font-size:13px;font-weight:800}
+    .board-row.b .state-no{background:var(--amber)}
+    .row-title{font-size:22px;font-weight:700}
+    .row-sub{color:var(--muted);font-size:14px;margin-left:8px}
+    .row-badge{margin-left:auto;color:#cfdcd3;border:1px solid var(--line);background:rgba(17,29,24,.72);padding:7px 11px;border-radius:999px;font-size:12px}
+    .desktop-stage{width:1152px;height:693px;margin:0 auto;position:relative}
+    .desktop-screen{
+      width:1280px;height:770px;position:absolute;left:0;top:0;transform:scale(.9);transform-origin:top left;
+      overflow:hidden;border-radius:18px;background:var(--surface);box-shadow:0 25px 65px rgba(0,0,0,.44),0 0 0 1px rgba(255,255,255,.09);
+    }
+    .desktop-screen>img{position:absolute;left:0;top:-24px;width:1280px;height:770px;display:block}
+    .dock{
+      position:absolute;left:0;right:0;bottom:54px;height:68px;z-index:4;
+      display:flex;align-items:center;padding:8px 17px 7px 18px;color:var(--ink);
+      background:rgba(247,250,245,.985);border-top:1px solid rgba(22,83,54,.12);
+      box-shadow:0 -10px 28px rgba(26,54,40,.13);
+    }
+    .dock-handle{position:absolute;left:50%;top:4px;width:32px;height:3px;margin-left:-16px;border-radius:3px;background:rgba(34,60,47,.18)}
+    .drag-zone{display:flex;align-items:center;gap:9px;min-width:0;width:360px}
+    .grip{
+      width:10px;height:24px;flex:none;opacity:.38;
+      background-image:radial-gradient(circle,#375245 1.15px,transparent 1.35px);background-size:5px 6px;
+    }
+    .cover{width:46px;height:46px;border-radius:11px;object-fit:cover;flex:none;box-shadow:0 3px 9px rgba(17,45,30,.17)}
+    .meta{min-width:0;flex:1}
+    .song{font-size:14px;font-weight:700;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .artist{font-size:11px;color:#68796e;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .transport{
+      position:absolute;left:50%;top:11px;transform:translateX(-50%);
+      display:flex;align-items:center;gap:10px;height:46px;
+    }
+    .icon-btn{width:42px;height:42px;border-radius:21px;display:grid;place-items:center;color:#52675a}
+    .icon-btn:hover{background:rgba(0,127,78,.08)}
+    .icon-btn.primary{width:40px;height:40px;border-radius:50%;background:var(--green);color:#fff;box-shadow:0 3px 9px rgba(0,133,82,.24)}
+    .ico{width:22px;height:22px}
+    .pause{display:flex;align-items:center;justify-content:center;gap:3px}
+    .pause i{display:block;width:3px;height:13px;border-radius:1px;background:currentColor}
+    .right-actions{display:flex;align-items:center;gap:3px;margin-left:auto}
+    .fav{color:var(--green)}
+    .dock-progress{position:absolute;left:0;right:0;bottom:0;height:2px;background:rgba(23,61,43,.11)}
+    .dock-progress span{display:block;width:37%;height:100%;background:var(--green);border-radius:0 2px 2px 0}
+    .float{
+      position:absolute;right:38px;top:243px;width:438px;height:74px;border-radius:37px;z-index:5;
+      display:flex;align-items:center;padding:9px 8px 9px 11px;color:var(--ink);
+      background:rgba(247,250,245,.985);border:1px solid rgba(17,99,66,.18);
+      box-shadow:0 16px 34px rgba(10,38,24,.25),0 3px 10px rgba(10,38,24,.14);
+    }
+    .float .drag-zone{width:auto;flex:1;gap:9px}
+    .float .cover{width:50px;height:50px;border-radius:15px}
+    .float .meta{padding-left:3px}
+    .float .actions{display:flex;align-items:center;gap:1px}
+    .float .icon-btn{width:39px;height:42px}
+    .float .icon-btn.primary{width:34px;height:34px;margin:0 3px}
+    .float-progress{position:absolute;left:31px;right:31px;bottom:4px;height:2px;border-radius:2px;background:rgba(21,70,45,.09);overflow:hidden}
+    .float-progress span{display:block;width:37%;height:100%;background:var(--green)}
+    .notes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;width:1152px;margin:14px auto 0}
+    .note{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);background:rgba(17,29,24,.78);border-radius:14px;padding:12px 14px;color:#d8e4dc;font-size:13px;line-height:1.55}
+    .dot{width:7px;height:7px;border-radius:50%;background:var(--green2);margin-top:6px;flex:none;box-shadow:0 0 0 4px rgba(40,212,145,.11)}
+    .board-row.b .dot{background:var(--amber);box-shadow:0 0 0 4px rgba(255,197,107,.1)}
+    .foot{display:flex;justify-content:space-between;margin-top:26px;color:#809087;font-size:13px}
+    .foot strong{color:#c9d7ce;font-weight:600}
+  </style>
+</head>
+<body>
+  <main class="canvas">
+    <div class="topline">
+      <div class="brand"><span class="brand-mark">影</span><span>YUANYING · 源影 / GLOBAL PLAYER</span></div>
+      <span>DESIGN PROPOSAL · V1</span>
+    </div>
+    <section class="hero">
+      <div>
+        <div class="eyebrow">MOVABLE NOW PLAYING · DESKTOP</div>
+        <h1>宽屏悬浮唱片坞</h1>
+        <p class="subtitle">桌面端保持同一播放会话与关闭语义，但增加上一首、收藏和队列入口。鼠标从信息区拖离后收束为胶囊，接近窗口底部时重新停靠。</p>
+      </div>
+      <div class="chips">
+        <span class="chip live">真实截图为底图</span>
+        <span class="chip">Windows 1280 × 770</span>
+        <span class="chip">鼠标 · 悬停提示 · 磁吸</span>
+      </div>
+    </section>
+    <div class="rule"></div>
+
+    <section class="board-row a">
+      <div class="row-head">
+        <span class="state-no">A</span>
+        <span class="row-title">默认停靠</span><span class="row-sub">完整控制区</span>
+        <span class="row-badge">点击信息区 → 大屏播放页</span>
+      </div>
+      <div class="desktop-stage">
+        <div class="desktop-screen">
+          <img src="assets/lx-list-nobar-desktop.png" alt="真实洛雪榜单桌面页面">
+          <div class="dock">
+            <span class="dock-handle"></span>
+            <div class="drag-zone">
+              <span class="grip"></span>
+              <img class="cover" src="assets/cover-grape.png" alt="">
+              <div class="meta"><div class="song">葡萄成熟时</div><div class="artist">陈奕迅 · U 87</div></div>
+            </div>
+            <div class="transport">
+              <span class="icon-btn"><svg class="ico" viewBox="0 0 24 24"><path fill="currentColor" d="M18.3 5.6a.8.8 0 0 1 1.2.7v11.4a.8.8 0 0 1-1.2.7l-8.8-5.7a.8.8 0 0 1 0-1.4l8.8-5.7ZM5.7 5.8H7.1c.44 0 .8.36.8.8v10.8a.8.8 0 0 1-.8.8H5.7a.8.8 0 0 1-.8-.8V6.6c0-.44.36-.8.8-.8Z"/></svg></span>
+              <span class="icon-btn primary pause"><i></i><i></i></span>
+              <span class="icon-btn"><svg class="ico" viewBox="0 0 24 24"><path fill="currentColor" d="M5.7 5.6a.8.8 0 0 0-1.2.7v11.4a.8.8 0 0 0 1.2.7l8.8-5.7a.8.8 0 0 0 0-1.4L5.7 5.6Zm12.6.2h-1.4a.8.8 0 0 0-.8.8v10.8c0 .44.36.8.8.8h1.4c.44 0 .8-.36.8-.8V6.6a.8.8 0 0 0-.8-.8Z"/></svg></span>
+            </div>
+            <div class="right-actions">
+              <span class="icon-btn fav"><svg class="ico" viewBox="0 0 24 24"><path fill="currentColor" d="M12 20.4c-.3 0-.6-.1-.8-.3C6.1 15.7 3 12.9 3 9.1 3 6.4 5.1 4.3 7.8 4.3c1.6 0 3.1.8 4.2 2.1 1.1-1.3 2.6-2.1 4.2-2.1 2.7 0 4.8 2.1 4.8 4.8 0 3.8-3.1 6.6-8.2 11a1.1 1.1 0 0 1-.8.3Z"/></svg></span>
+              <span class="icon-btn"><svg class="ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M5 7h14M5 12h14M5 17h9"/><circle cx="17" cy="17" r="2.3" fill="currentColor"/></svg></span>
+              <span class="icon-btn"><svg class="ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="m7 7 10 10M17 7 7 17"/></svg></span>
+            </div>
+            <div class="dock-progress"><span></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="notes">
+        <div class="note"><span class="dot"></span><span>停靠条消费一次真实高度；桌面端不追加移动端主底栏或 12dp 固定间距。</span></div>
+        <div class="note"><span class="dot"></span><span>悬停时仅显式按钮出现 tooltip；拖动区域使用抓取光标，按钮保持普通点击光标。</span></div>
+        <div class="note"><span class="dot"></span><span>上一首、下一首不可用时保留位置并弱化；不使用把按钮直接隐藏的方式造成布局跳动。</span></div>
+      </div>
+    </section>
+
+    <section class="board-row b">
+      <div class="row-head">
+        <span class="state-no">B</span>
+        <span class="row-title">拖离悬浮</span><span class="row-sub">降级为 438 × 74 胶囊</span>
+        <span class="row-badge">悬浮模式不改变正文 padding</span>
+      </div>
+      <div class="desktop-stage">
+        <div class="desktop-screen">
+          <img src="assets/lx-list-nobar-desktop.png" alt="真实洛雪榜单桌面页面">
+          <div class="float">
+            <div class="drag-zone">
+              <span class="grip"></span>
+              <img class="cover" src="assets/cover-grape.png" alt="">
+              <div class="meta"><div class="song">葡萄成熟时</div><div class="artist">陈奕迅</div></div>
+            </div>
+            <div class="actions">
+              <span class="icon-btn"><svg class="ico" viewBox="0 0 24 24"><path fill="currentColor" d="M18.3 5.6a.8.8 0 0 1 1.2.7v11.4a.8.8 0 0 1-1.2.7l-8.8-5.7a.8.8 0 0 1 0-1.4l8.8-5.7Z"/></svg></span>
+              <span class="icon-btn primary pause"><i></i><i></i></span>
+              <span class="icon-btn"><svg class="ico" viewBox="0 0 24 24"><path fill="currentColor" d="M5.7 5.6a.8.8 0 0 0-1.2.7v11.4a.8.8 0 0 0 1.2.7l8.8-5.7a.8.8 0 0 0 0-1.4L5.7 5.6Zm12.6.2h-1.4a.8.8 0 0 0-.8.8v10.8c0 .44.36.8.8.8h1.4c.44 0 .8-.36.8-.8V6.6a.8.8 0 0 0-.8-.8Z"/></svg></span>
+              <span class="icon-btn"><svg class="ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" d="M5 7h14M5 12h14M5 17h9"/><circle cx="17" cy="17" r="2.3" fill="currentColor"/></svg></span>
+              <span class="icon-btn"><svg class="ico" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" d="m7 7 10 10M17 7 7 17"/></svg></span>
+            </div>
+            <div class="float-progress"><span></span></div>
+          </div>
+        </div>
+      </div>
+      <div class="notes">
+        <div class="note"><span class="dot"></span><span>自由移动范围限制在可用窗口安全矩形；缩放窗口或切换显示器后重新 clamp 位置。</span></div>
+        <div class="note"><span class="dot"></span><span>释放时距离底边 96px 内重新停靠；距离左右边缘 32px 内磁吸，不允许胶囊半挂窗口外。</span></div>
+        <div class="note"><span class="dot"></span><span>进入大屏播放页、全屏视频或模态弹窗时隐藏；返回后恢复最近一次有效形态和位置。</span></div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span><strong>真实底图：</strong>Windows 宽屏洛雪榜单（无播放条状态）</span>
+      <span>源影 · 全局播放条交互设计 / 桌面端状态板</span>
+    </footer>
+  </main>
+</body>
+</html>

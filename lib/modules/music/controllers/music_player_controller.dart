@@ -50,6 +50,8 @@ enum MusicPlayMode {
   }
 }
 
+enum MusicPauseReason { none, user, exclusiveMedia, system }
+
 class MusicPlayerController extends GetxController {
   final AudioPlayerHandler _handler = AudioPlayerHandler();
   AudioPlayerHandler get handler => _handler;
@@ -61,6 +63,9 @@ class MusicPlayerController extends GetxController {
   final RxInt currentIndex = 0.obs;
   final RxBool playing = false.obs;
   final RxBool isLoading = false.obs;
+  final RxInt positionTick = 0.obs;
+  MusicPauseReason _pauseReason = MusicPauseReason.none;
+  MusicPauseReason get pauseReason => _pauseReason;
   bool _supportsFavorite = true;
   bool _supportsHistory = true;
   bool _showLoadingWhileResolving = false;
@@ -188,6 +193,7 @@ class MusicPlayerController extends GetxController {
 
     // 监听位置变化以实现跳过片头片尾
     _handler.player.positionStream.listen((position) {
+      positionTick.value = position.inMilliseconds;
       _checkSkip(position);
     });
   }
@@ -366,6 +372,7 @@ class MusicPlayerController extends GetxController {
     }
 
     isLoading.value = true;
+    _pauseReason = MusicPauseReason.none;
     _lastPlaybackSucceeded = false;
     currentIndex.value = targetIndex;
     _skipEndTriggered = false;
@@ -703,15 +710,25 @@ class MusicPlayerController extends GetxController {
 
   // ===== 播放控制 =====
   Future<void> pause() async {
+    _pauseReason = MusicPauseReason.user;
     // 暂停逻辑完全由 playingStream 统一处理（2 秒后启动静音保活）
+    await _handler.pause();
+  }
+
+  /// 视频、短剧等场景进入时暂停音乐；退出场景不会自动继续。
+  Future<void> pauseForExclusiveMedia() async {
+    if (!_handler.player.isPlaying) return;
+    _pauseReason = MusicPauseReason.exclusiveMedia;
     await _handler.pause();
   }
 
   Future<void> togglePlay() async {
     try {
       if (_handler.player.isPlaying) {
+        _pauseReason = MusicPauseReason.user;
         await _handler.pause();
       } else {
+        _pauseReason = MusicPauseReason.none;
         await _handler.play();
       }
     } catch (e) {
@@ -811,6 +828,7 @@ class MusicPlayerController extends GetxController {
   Future<void> dismissPlayback() async {
     await closePlayer();
     currentPlayUrl.value = '';
+    _pauseReason = MusicPauseReason.none;
     _cancelTimer();
     timerMinutes.value = 0;
     onPlayCompleted = null;

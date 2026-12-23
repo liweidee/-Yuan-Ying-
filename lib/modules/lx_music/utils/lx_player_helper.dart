@@ -18,9 +18,6 @@ class LxPlayerHelper {
   /// 当前正在播放的洛雪歌曲（供 PlayerCard 等 UI 读取）
   static LxMusic? currentLxMusic;
 
-  /// 本次会话是否在洛雪渠道播放过歌曲
-  static final RxBool hasPlayedInSession = false.obs;
-
   static Future<void> playList(List<LxMusic> musics, int index) async {
     if (musics.isEmpty) {
       SmartDialog.showToast('播放列表为空');
@@ -118,8 +115,6 @@ class LxPlayerHelper {
         controller.lastPlaybackSucceeded) {
       await _saveToLxHistory(music);
     }
-
-    _navigateToDetail(musics, index);
   }
 
   static Future<String?> _fetchUrl(LxMusic music) async {
@@ -176,17 +171,5 @@ class LxPlayerHelper {
     } catch (e) {
       LxLogger.warn('洛雪历史写入失败: $e');
     }
-  }
-
-  static void _navigateToDetail(List<LxMusic> musics, int index) {
-    Future.delayed(const Duration(milliseconds: 300), () {
-      Get.toNamed(
-        '/lx_music_detail',
-        arguments: {
-          'musics': musics,
-          'index': index,
-        },
-      );
-    });
   }
 }

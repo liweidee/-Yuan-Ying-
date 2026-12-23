@@ -1,7 +1,6 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
 import '../../../common/widgets/floating_navigation_bar.dart';
 import '../../../common/widgets/bottom_bar_content_insets.dart';
@@ -9,7 +8,6 @@ import '../../../models/common/nav_bar_config.dart';
 import '../../../modules/setting/models/setting_pref.dart';
 import '../../../modules/setting/controllers/bg_config_controller.dart';
 import '../../../modules/main/controllers/main_controller.dart';
-import '../../music/views/music_player_view.dart';
 import '../controllers/lx_board_controller.dart';
 import '../controllers/lx_download_controller.dart';
 import '../controllers/lx_music_controller.dart';
@@ -23,8 +21,6 @@ import 'lx_search_tab.dart';
 import 'lx_settings_tab.dart';
 import 'lx_source_manage_page.dart';
 import 'lx_playlist_page.dart';
-import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
-import 'package:yuanying/modules/lx_music/utils/lx_player_helper.dart';
 
 /// 洛雪音乐主页面（底部导航 + IndexedStack + 全局播放条）
 class LxMusicPage extends StatefulWidget {
@@ -85,10 +81,12 @@ class _LxMusicPageState extends State<LxMusicPage> {
             onPressed: () => Get.back(),
             tooltip: '返回',
           ),
-          title: Obx(() => Text(
-                _navItems[selectedIndex.value].label,
-                style: const TextStyle(fontSize: 18),
-              )),
+          title: Obx(
+            () => Text(
+              _navItems[selectedIndex.value].label,
+              style: const TextStyle(fontSize: 18),
+            ),
+          ),
           actions: [
             IconButton(
               tooltip: '我的歌单',
@@ -128,26 +126,6 @@ class _LxMusicPageState extends State<LxMusicPage> {
                   );
                 }),
               ),
-              // 全局播放条：仅在"本次会话播过洛雪歌曲" + "当前是洛雪渠道"时显示
-              Obx(() {
-                if (!LxPlayerHelper.hasPlayedInSession.value) {
-                  return const SizedBox.shrink();
-                }
-                final controller = Get.find<MusicPlayerController>();
-                if (!controller.isLxChannel) {
-                  return const SizedBox.shrink();
-                }
-                return MusicPlayerView(
-                  cancelMargin: true,
-                  onClose: () async {
-                    // 暂停播放 + 隐藏底条（保留队列）
-                    // controller.pause();
-                    await controller.closePlayer();
-                    LxPlayerHelper.hasPlayedInSession.value = false;
-                    SmartDialog.showToast('已停止播放');
-                  },
-                );
-              }),
             ],
           ),
         ),
@@ -179,10 +157,12 @@ class _LxMusicPageState extends State<LxMusicPage> {
               );
             }),
             overlayColor: WidgetStateProperty.resolveWith((states) {
-              if (states.any((s) =>
-                  s == WidgetState.pressed ||
-                  s == WidgetState.hovered ||
-                  s == WidgetState.focused)) {
+              if (states.any(
+                (s) =>
+                    s == WidgetState.pressed ||
+                    s == WidgetState.hovered ||
+                    s == WidgetState.focused,
+              )) {
                 return Colors.transparent;
               }
               return null;
@@ -191,8 +171,11 @@ class _LxMusicPageState extends State<LxMusicPage> {
               return NavigationDestination(
                 tooltip: '',
                 icon: Icon(item.icon, size: 24, color: colorScheme.outline),
-                selectedIcon: Icon(item.selectedIcon,
-                    size: 24, color: colorScheme.primary),
+                selectedIcon: Icon(
+                  item.selectedIcon,
+                  size: 24,
+                  color: colorScheme.primary,
+                ),
                 label: item.label,
               );
             }).toList(),
@@ -210,8 +193,11 @@ class _LxMusicPageState extends State<LxMusicPage> {
             items: _navItems.map((item) {
               return BottomNavigationBarItem(
                 icon: Icon(item.icon, size: 16, color: colorScheme.outline),
-                activeIcon: Icon(item.selectedIcon,
-                    size: 16, color: colorScheme.primary),
+                activeIcon: Icon(
+                  item.selectedIcon,
+                  size: 16,
+                  color: colorScheme.primary,
+                ),
                 label: item.label,
               );
             }).toList(),
@@ -248,8 +234,11 @@ class _LxMusicPageState extends State<LxMusicPage> {
               return NavigationDestination(
                 tooltip: '',
                 icon: Icon(item.icon, size: 24, color: colorScheme.outline),
-                selectedIcon: Icon(item.selectedIcon,
-                    size: 24, color: colorScheme.primary),
+                selectedIcon: Icon(
+                  item.selectedIcon,
+                  size: 24,
+                  color: colorScheme.primary,
+                ),
                 label: item.label,
               );
             }).toList(),
@@ -262,16 +251,18 @@ class _LxMusicPageState extends State<LxMusicPage> {
             elevation: bgActive ? 0 : null,
             selectedIndex: idx,
             onDestinationSelected: (i) => selectedIndex.value = i,
-            indicatorColor:
-                colorScheme.primaryContainer.withValues(alpha: 0.5),
+            indicatorColor: colorScheme.primaryContainer.withValues(alpha: 0.5),
             labelBehavior: NavigationDestinationLabelBehavior.alwaysHide,
             overlayColor: WidgetStateProperty.all(Colors.transparent),
             destinations: _navItems.map((item) {
               return NavigationDestination(
                 tooltip: item.label,
                 icon: Icon(item.icon, size: 24, color: colorScheme.outline),
-                selectedIcon: Icon(item.selectedIcon,
-                    size: 24, color: colorScheme.primary),
+                selectedIcon: Icon(
+                  item.selectedIcon,
+                  size: 24,
+                  color: colorScheme.primary,
+                ),
                 label: item.label,
               );
             }).toList(),
@@ -289,17 +280,19 @@ class _LxMusicPageState extends State<LxMusicPage> {
               bottomBar = FloatingNavigationBar(
                 selectedIndex: idx,
                 onDestinationSelected: (i) => selectedIndex.value = i,
-                backgroundColor: bgActive 
-                    ? colorScheme.surface.withValues(alpha: 0.85) 
+                backgroundColor: bgActive
+                    ? colorScheme.surface.withValues(alpha: 0.85)
                     : colorScheme.surface,
                 bottomPadding: 8.0,
                 destinations: _navItems.map((item) {
                   return FloatingNavigationDestination(
                     label: item.label,
-                    icon:
-                        Icon(item.icon, size: 24, color: colorScheme.outline),
-                    selectedIcon: Icon(item.selectedIcon,
-                        size: 24, color: colorScheme.primary),
+                    icon: Icon(item.icon, size: 24, color: colorScheme.outline),
+                    selectedIcon: Icon(
+                      item.selectedIcon,
+                      size: 24,
+                      color: colorScheme.primary,
+                    ),
                   );
                 }).toList(),
               );

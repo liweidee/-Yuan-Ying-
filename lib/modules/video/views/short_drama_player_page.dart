@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:yuanying/modules/music/overlay/global_player_overlay_controller.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -64,6 +65,11 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage> {
   @override
   void initState() {
     super.initState();
+    if (Get.isRegistered<GlobalPlayerOverlayController>()) {
+      Get.find<GlobalPlayerOverlayController>().enterExclusiveMedia(
+        'short-drama',
+      );
+    }
     final ic = widget.detailController.introController;
     final episodes = ic.displayEpisodes;
     final len = episodes.length;
@@ -110,6 +116,11 @@ class _ShortDramaPlayerPageState extends State<ShortDramaPlayerPage> {
 
   @override
   void dispose() {
+    if (Get.isRegistered<GlobalPlayerOverlayController>()) {
+      Get.find<GlobalPlayerOverlayController>().leaveExclusiveMedia(
+        'short-drama',
+      );
+    }
     _indexWorker?.dispose();
     _switchDebounce?.cancel();
     exitAppFullscreen(FullscreenOwner.shortDrama);
