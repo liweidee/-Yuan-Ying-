@@ -197,6 +197,12 @@ pili_release.json
 !/test/modules/main/
 /test/modules/main/*
 !/test/modules/main/main_page_bottom_nav_test.dart
+!/test/modules/music/
+/test/modules/music/*
+!/test/modules/music/services/
+/test/modules/music/services/*
+!/test/modules/music/services/playback_request_tracker_test.dart
+!/test/modules/music/services/music_player_playback_request_test.dart
 
 # Local Hiker diagnostics and screenshot artifacts
 /hiker-screenshots/

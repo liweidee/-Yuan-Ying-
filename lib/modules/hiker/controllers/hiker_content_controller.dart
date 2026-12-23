@@ -2816,13 +2816,39 @@ return __handler(MY_PARAMS);
   }
 
   Future<void> _executeInputChange(HikerItem item, String value) async {
-    final code = item.extra.onChange.trim();
-    if (code.isEmpty) return;
-    await _executeInlineCode(
-      code,
+    final script = item.extra.onChange.trim();
+    if (script.isEmpty) return;
+    final result = await _runInlineScript(
+      script,
       input: value,
       params: item.extra.raw,
     );
+    // 883 ArticleListAdapter.onInputChange 只 evalJS 并忽略返回值。很多规则
+    // 写成 onChange: "putMyVar('kw', input)"，宿主返回值是 null；若把 null
+    // 当作 setResult 数据，会把当前页面清空成“这个页面没有返回内容”。
+    // onChange 只允许通过 updateItem/deleteItem 等显式列表副作用修改页面，
+    // 以及通过 refreshPage 请求刷新；普通返回值/actionUrl 一律忽略。
+    if (result.error != null) {
+      lastActionError.value = result.error!;
+      showHikerToast(result.error!);
+      ruleLoading.value = false;
+      return;
+    }
+    if (result.itemsMutated) {
+      _applyResult(
+        result,
+        _activeRule ?? rule,
+        pageRule,
+        currentUrl,
+        append: false,
+      );
+    }
+    if (result.refreshRequested) {
+      await _refreshPage(
+        suppressLoadingOverlay: true,
+        showRulePreview: result.refreshFromSelector,
+      );
+    }
   }
 
   Future<void> _handleInlineAction(
@@ -2919,30 +2945,10 @@ return __handler(MY_PARAMS);
     final script = code.trim();
     if (script.isEmpty) return;
     final previousItems = List<HikerItem>.of(items);
-    final result = await runtime.execute(
-      HikerExecutionContext(
-        rule: _activeRule ?? rule,
-        type: HikerExecutionType.eval,
-        page: pageRule,
-        url: currentUrl,
-        pageNumber: pageNumber.value,
-        keyword: keyword,
-        className: className,
-        classUrl: classUrl,
-        areaName: areaName,
-        areaUrl: areaUrl,
-        yearName: yearName,
-        yearUrl: yearUrl,
-        sortName: sortName,
-        sortUrl: sortUrl,
-        params: params,
-        input: input,
-        callbackKey: sessionKey,
-        currentItems: [
-          ..._currentItemSnapshots(),
-        ],
-        scriptOverride: script,
-      ),
+    final result = await _runInlineScript(
+      script,
+      input: input,
+      params: params,
     );
     if (result.error != null) {
       lastActionError.value = result.error!;
@@ -2998,6 +3004,38 @@ return __handler(MY_PARAMS);
         showRulePreview: result.refreshFromSelector,
       );
     }
+  }
+
+  Future<HikerExecutionResult> _runInlineScript(
+    String script, {
+    required String input,
+    required Map<String, dynamic> params,
+  }) {
+    return runtime.execute(
+      HikerExecutionContext(
+        rule: _activeRule ?? rule,
+        type: HikerExecutionType.eval,
+        page: pageRule,
+        url: currentUrl,
+        pageNumber: pageNumber.value,
+        keyword: keyword,
+        className: className,
+        classUrl: classUrl,
+        areaName: areaName,
+        areaUrl: areaUrl,
+        yearName: yearName,
+        yearUrl: yearUrl,
+        sortName: sortName,
+        sortUrl: sortUrl,
+        params: params,
+        input: input,
+        callbackKey: sessionKey,
+        currentItems: [
+          ..._currentItemSnapshots(),
+        ],
+        scriptOverride: script,
+      ),
+    );
   }
 
   static bool _sameItemLists(List<HikerItem> left, List<HikerItem> right) {

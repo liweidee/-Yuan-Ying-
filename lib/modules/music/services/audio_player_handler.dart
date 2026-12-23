@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:yuanying/modules/music/services/music_player.dart';
 import 'package:yuanying/services/playback_audio_session.dart';
@@ -19,6 +20,11 @@ class AudioPlayerHandler extends BaseAudioHandler {
   String? _artist;
   String? _album;
   DateTime _lastPositionBroadcast = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _recoveringPlaybackFailure = false;
+  bool _disposed = false;
+
+  /// 播放命令已下发后发生的异步错误，供控制器回滚播放成功状态。
+  void Function(Object error)? onPlaybackFailed;
 
   /// 是否正在切歌
   ///
@@ -35,6 +41,7 @@ class AudioPlayerHandler extends BaseAudioHandler {
   }
 
   AudioPlayerHandler() {
+    player.onPlaybackRequestFailed = _handlePlaybackRequestFailure;
     _bindPlayerStreams();
     _updateMediaItem();
   }
@@ -82,7 +89,32 @@ class AudioPlayerHandler extends BaseAudioHandler {
     _broadcastState();
   }
 
+  void _handlePlaybackRequestFailure(Object error, StackTrace stackTrace) {
+    debugPrint('[AudioPlayerHandler] 播放命令失败: $error');
+    onPlaybackFailed?.call(error);
+    if (_recoveringPlaybackFailure) return;
+    _recoveringPlaybackFailure = true;
+    unawaited(
+      _recoverFromPlaybackFailure().whenComplete(() {
+        _recoveringPlaybackFailure = false;
+      }),
+    );
+  }
+
+  Future<void> _recoverFromPlaybackFailure() async {
+    try {
+      await PlaybackAudioSession.instance.deactivateAndNotifyOthers();
+      if (_disposed) return;
+      await _recreatePlayer();
+    } catch (error) {
+      debugPrint('[AudioPlayerHandler] 播放失败恢复异常: $error');
+    }
+  }
+
   Future<void> disposeHandler() async {
+    _disposed = true;
+    player.onPlaybackRequestFailed = null;
+    onPlaybackFailed = null;
     for (var sub in _subscriptions) {
       sub?.cancel();
     }
@@ -139,7 +171,7 @@ class AudioPlayerHandler extends BaseAudioHandler {
     } else {
       if (player.current == null) return;
       await PlaybackAudioSession.instance.activateForPlayback();
-      await player.audio.play();
+      await player.resume();
     }
     _updatePosition();
     _broadcastState();
@@ -147,7 +179,7 @@ class AudioPlayerHandler extends BaseAudioHandler {
 
   @override
   Future<void> pause() async {
-    await player.audio.pause();
+    await player.pause();
     await PlaybackAudioSession.instance.keepForPause();
     _updatePosition();
     _broadcastState();
@@ -155,7 +187,7 @@ class AudioPlayerHandler extends BaseAudioHandler {
 
   @override
   Future<void> stop() async {
-    await player.audio.stop();
+    await player.stop();
     await PlaybackAudioSession.instance.deactivateAndNotifyOthers();
     _updatePosition();
     _broadcastState();

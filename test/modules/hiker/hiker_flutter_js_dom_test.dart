@@ -2,9 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:get/get.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:yuanying/http/init.dart';
+import 'package:yuanying/modules/hiker/controllers/hiker_content_controller.dart';
 import 'package:yuanying/modules/hiker/models/hiker_execution_context.dart';
+import 'package:yuanying/modules/hiker/models/hiker_item.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
@@ -206,5 +209,49 @@ setStrResult(JSON.stringify({
       'body': 'a b c',
       'blank': '',
     });
+  });
+
+  test('输入框 onChange 返回 null 或字符串时不会清空或跳转当前页面', () async {
+    final runtime = HikerRuntimeService(
+      store,
+      runtimeEngineOverride: 'flutter_js',
+    );
+    const rule = HikerRule(
+      raw: {
+        'title': '搜索框事件测试',
+        'url': 'https://example.com/search',
+        'find_rule': 'js:setResult([])',
+      },
+    );
+    final controller = HikerContentController(rule, store, runtime: runtime);
+    const pageItems = [
+      HikerItem(
+        raw: {
+          'title': '当前页面原有内容',
+          'url': 'hiker://empty',
+          'col_type': 'text_1',
+        },
+      ),
+    ];
+    HikerItem input(String onChange) => HikerItem(
+      raw: {
+        'title': '搜索',
+        'url': 'toast://搜索',
+        'col_type': 'input',
+        'extra': {'onChange': onChange},
+      },
+    );
+
+    controller.items.assignAll(pageItems);
+    await controller.executeInputChange(input("putVar('kw', input)"), '');
+    expect(controller.items.map((item) => item.title), ['当前页面原有内容']);
+    expect(controller.lastActionTarget.value, isEmpty);
+
+    await controller.executeInputChange(
+      input("return 'toast://不应触发跳转';"),
+      '关键词',
+    );
+    expect(controller.items.map((item) => item.title), ['当前页面原有内容']);
+    expect(controller.lastActionTarget.value, isEmpty);
   });
 }

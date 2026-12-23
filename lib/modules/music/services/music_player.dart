@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:yuanying/modules/music/services/playback_request_tracker.dart';
 import 'package:yuanying/services/playback_audio_session.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/utils/storage_manager.dart';
@@ -19,9 +20,19 @@ class MusicPlayer {
       androidApplyAudioAttributes: false,
     );
   }
-  
+
   Episode? current;
   bool isLoading = false;
+
+  /// 播放命令已发出后发生的异步错误。
+  ///
+  /// 正常停止、暂停或播放完成也会让 just_audio 的 play() Future 返回，因此
+  /// 只有真正的异常才会回调，调用方不能通过等待该 Future 判断启动成功。
+  PlaybackRequestErrorHandler? onPlaybackRequestFailed;
+
+  final PlaybackRequestTracker _playbackRequests = PlaybackRequestTracker();
+  int _operationGeneration = 0;
+  bool _disposed = false;
 
   // ===== 播放状态流 =====
   final _playingController = StreamController<bool>.broadcast();
@@ -65,6 +76,9 @@ class MusicPlayer {
   /// just_audio_media_kit 在加载失败时可能遗留未完成的加载 Future，
   /// 仅 stop() 无法恢复，必须替换平台播放器实例。
   Future<void> recreate() async {
+    _operationGeneration++;
+    _playbackRequests.cancelOutstanding();
+    isLoading = false;
     await _playerStateSubscription?.cancel();
     _playerStateSubscription = null;
 
@@ -88,36 +102,48 @@ class MusicPlayer {
   // ===== 播放 =====
   Future<void> play({Episode? music, String? url, Map<String, String>? headers}) async {
     if (music == null) {
-      await _audio.play();
+      _invalidatePendingPlayback();
+      _dispatchPlayback();
       return;
     }
 
     current = music;
     isLoading = true;
+    final audio = _audio;
+    final operation = ++_operationGeneration;
+    _playbackRequests.cancelOutstanding();
 
     try {
-      await _audio.stop();
+      await audio.stop();
+      if (!_isCurrentOperation(audio, operation)) return;
       final playUrl = url ?? music.url;
-      await _audio.setUrl(playUrl, headers: headers ?? {});
+      await audio.setUrl(playUrl, headers: headers ?? {});
+      if (!_isCurrentOperation(audio, operation)) return;
       await PlaybackAudioSession.instance.activateForPlayback();
-      await _audio.play();
+      if (!_isCurrentOperation(audio, operation)) return;
+      _dispatchPlayback(audio);
     } finally {
-      isLoading = false;
+      if (_isCurrentOperation(audio, operation)) {
+        isLoading = false;
+      }
     }
   }
 
   // ===== 暂停 =====
   Future<void> pause() async {
+    _invalidatePendingPlayback();
     await _audio.pause();
   }
 
   // ===== 恢复 =====
   Future<void> resume() async {
-    await _audio.play();
+    _invalidatePendingPlayback();
+    _dispatchPlayback();
   }
 
   // ===== 停止 =====
   Future<void> stop() async {
+    _invalidatePendingPlayback();
     await _audio.stop();
   }
 
@@ -138,16 +164,44 @@ class MusicPlayer {
   // ===== 重置 =====
   Future<void> reset() async {
     try {
-      await _audio.stop();
+      await stop();
       await _audio.seek(Duration.zero);
     } catch (_) {}
   }
 
   // ===== 销毁 =====
   void dispose() {
+    _disposed = true;
+    _operationGeneration++;
+    _playbackRequests.dispose();
     _playerStateSubscription?.cancel();
     _playerStateSubscription = null;
     _audio.dispose();
     _playingController.close();
+  }
+
+  bool _isCurrentOperation(AudioPlayer audio, int operation) {
+    return !_disposed &&
+        identical(audio, _audio) &&
+        operation == _operationGeneration;
+  }
+
+  void _invalidatePendingPlayback() {
+    _operationGeneration++;
+    _playbackRequests.cancelOutstanding();
+    isLoading = false;
+  }
+
+  void _dispatchPlayback([AudioPlayer? audio]) {
+    if (_disposed) return;
+    final target = audio ?? _audio;
+    _playbackRequests.track(
+      target.play,
+      shouldIgnore: (error) => error is PlayerInterruptedException,
+      onError: (error, stackTrace) {
+        if (_disposed || !identical(target, _audio)) return;
+        onPlaybackRequestFailed?.call(error, stackTrace);
+      },
+    );
   }
 }

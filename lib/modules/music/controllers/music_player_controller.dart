@@ -175,6 +175,7 @@ class MusicPlayerController extends GetxController {
     _loadPlayMode();
 
     _handler.player.onPlayCompleted = _handlePlayCompleted;
+    _handler.onPlaybackFailed = _handleAsyncPlaybackFailure;
 
     // 接管系统控制栏的上一首/下一首
     _handler.onSkipToPrevious = () => playPrev();
@@ -189,6 +190,12 @@ class MusicPlayerController extends GetxController {
     _handler.player.positionStream.listen((position) {
       _checkSkip(position);
     });
+  }
+
+  void _handleAsyncPlaybackFailure(Object error) {
+    _lastPlaybackSucceeded = false;
+    currentPlayUrl.value = '';
+    ToastUtils.show('播放中断，请重试或切换歌曲');
   }
 
   @override

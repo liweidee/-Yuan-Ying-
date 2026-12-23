@@ -269,6 +269,10 @@ class _HikerInputState extends State<_HikerInput> {
       '搜索图标',
     }.contains(actionTitle.trim());
     final searchLike = searchGlyph || actionTitle.trim() == '搜索';
+    // 883 TextWatcher：非 textarea 输入框有内容时显示 clearBtn，
+    // textarea（含高亮多行编辑）始终隐藏。清空只改文本并触发 onChange，
+    // 不会触发右侧搜索/确定动作。
+    final showClearButton = !textarea && _hasText;
     const actionTextStyle = TextStyle(
       fontSize: 16,
       fontWeight: FontWeight.bold,
@@ -323,11 +327,11 @@ class _HikerInputState extends State<_HikerInput> {
           width: 32,
           height: 32,
         ),
-        suffixIcon: _hasText
+        suffixIcon: showClearButton
             ? IconButton(
                 key: const ValueKey('hiker-input-clear'),
                 padding: const EdgeInsets.all(8),
-                tooltip: '清空',
+                tooltip: '清除内容',
                 onPressed: () {
                   controller.clear();
                   setState(() => _hasText = false);
