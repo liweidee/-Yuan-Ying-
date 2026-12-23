@@ -17,8 +17,7 @@ class MusicPlayerView extends StatelessWidget {
 
   /// 关闭回调（null 时不显示关闭按钮）
   ///
-  /// 洛雪渠道传入后会显示「✕」按钮，点击执行关闭逻辑。
-  /// T4 渠道不传 → 不显示按钮，行为不变。
+  /// 调用方传入后显示「✕」按钮，由调用方决定是保留队列还是清空播放上下文。
   final VoidCallback? onClose;
 
   const MusicPlayerView({
@@ -271,7 +270,7 @@ class MusicPlayerView extends StatelessWidget {
                 icon: const Icon(Icons.queue_music, size: 22),
                 onPressed: () => _showPlayerList(context),
               ),
-              // 关闭按钮（洛雪渠道传入 onClose 时显示）
+              // 关闭按钮（调用方传入 onClose 时显示）
               if (onClose != null) ...[
                 const SizedBox(width: 2),
                 IconButton(
@@ -430,7 +429,7 @@ class MusicPlayerView extends StatelessWidget {
               icon: const Icon(Icons.queue_music, size: 22),
               onPressed: () => _showPlayerList(context),
             ),
-            // 关闭按钮（洛雪渠道传入 onClose 时显示）
+            // 关闭按钮（调用方传入 onClose 时显示）
             if (onClose != null) ...[
               const SizedBox(width: 1),
               IconButton(

@@ -152,57 +152,6 @@ pili_release.json
 
 # Local-only tests
 /test/
-!/test/
-/test/*
-!/test/modules/
-/test/modules/*
-!/test/modules/hiker/
-/test/modules/hiker/*
-!/test/modules/hiker/hiker_host_crypto_test.dart
-!/test/modules/hiker/hiker_host_digest_test.dart
-!/test/modules/hiker/hiker_host_dispatch_contract_test.dart
-!/test/modules/hiker/hiker_host_encoding_test.dart
-!/test/modules/hiker/hiker_host_file_service_test.dart
-!/test/modules/hiker/hiker_host_paths_test.dart
-!/test/modules/hiker/hiker_host_network_codec_test.dart
-!/test/modules/hiker/hiker_host_network_service_test.dart
-!/test/modules/hiker/hiker_host_state_store_test.dart
-!/test/modules/hiker/hiker_runtime_compat_test.dart
-!/test/modules/hiker/hiker_visual_regression_test.dart
-!/test/modules/hiker/hiker_content_activity_store_test.dart
-!/test/modules/hiker/hiker_content_open_regression_test.dart
-!/test/modules/hiker/hiker_created_rule_prompt_test.dart
-!/test/modules/hiker/hiker_detail_link_routing_test.dart
-!/test/modules/hiker/hiker_editor_rounding_test.dart
-!/test/modules/hiker/hiker_favorite_bridge_test.dart
-!/test/modules/hiker/hiker_flutter_js_dom_test.dart
-!/test/modules/hiker/hiker_home_theme_codec_test.dart
-!/test/modules/hiker/hiker_home_theme_editor_test.dart
-!/test/modules/hiker/hiker_legacy_file_repair_test.dart
-!/test/modules/hiker/hiker_home_search_sheet_test.dart
-!/test/modules/hiker/hiker_import_script_service_test.dart
-!/test/modules/hiker/hiker_java_big_integer_test.dart
-!/test/modules/hiker/hiker_lazy_media_playback_test.dart
-!/test/modules/hiker/hiker_miniapp_settings_test.dart
-!/test/modules/hiker/hiker_runtime_preload_test.dart
-!/test/modules/hiker/hiker_share_options_test.dart
-!/test/modules/hiker/hiker_ui_feedback_test.dart
-!/test/modules/hiker/hiker_visual_tokens_test.dart
-!/test/modules/hiker/hiker_workspace_controller_test.dart
-!/test/modules/hiker/hiker_workspace_navigation_ui_test.dart
-!/test/modules/hiker/hiker_workspace_routes_test.dart
-!/test/modules/hiker/hiker_workspace_ui_test.dart
-!/test/modules/hiker/goldens/
-!/test/modules/hiker/goldens/**
-!/test/modules/main/
-/test/modules/main/*
-!/test/modules/main/main_page_bottom_nav_test.dart
-!/test/modules/music/
-/test/modules/music/*
-!/test/modules/music/services/
-/test/modules/music/services/*
-!/test/modules/music/services/playback_request_tracker_test.dart
-!/test/modules/music/services/music_player_playback_request_test.dart
 
 # Local Hiker diagnostics and screenshot artifacts
 /hiker-screenshots/

@@ -36,6 +36,13 @@ class MusicDetailPage extends StatefulWidget {
 }
 
 class _MusicDetailPageState extends State<MusicDetailPage> {
+  static const _directSite = <String, dynamic>{
+    'name': '小程序',
+    'api': '',
+    'key': 'hiker',
+    'type': 'hiker',
+  };
+
   late String _vodId;
   late String _pwd;
   Map<String, dynamic>? _site;
@@ -59,6 +66,12 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
   bool _desc = false;
   bool _isGrid = false;
   int? _selectedGroup;
+
+  List<Episode> get _episodes {
+    final detail = _detail;
+    if (detail == null || detail.playSources.isEmpty) return const [];
+    return detail.playSources.first.episodes;
+  }
 
   @override
   void initState() {
@@ -88,6 +101,14 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
     _loadDetail();
   }
 
+  @override
+  void dispose() {
+    if (_controller.onPlayCompleted == _onPlayCompleted) {
+      _controller.onPlayCompleted = null;
+    }
+    super.dispose();
+  }
+
   // ===== 加载详情（保持状态逻辑） =====
   Future<void> _loadDetail() async {
     // ===== 重置跳过片头片尾（新详情页生命周期） =====
@@ -106,7 +127,8 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
       _currentSiteName = currentSite?['name']?.toString() ?? '未知源';
       _controller.setPlaybackSite(_site ?? currentSite);
 
-      if (_controller.currentVodId == _vodId &&
+      if (!_controller.isLxChannel &&
+          _controller.currentVodId == _vodId &&
           _controller.playlist.isNotEmpty) {
         final api = _site != null
             ? sourceManager.createIndependentService(_site!)
@@ -162,33 +184,7 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
           _loading = false;
         });
 
-        final episodes = detail.playSources.first.episodes;
-
-        // 用局部变量捕获，避免闭包持有 this 导致内存泄漏
-        final site = _site;
-        final playSourceName = _playSourceName;
-        final pwd = _pwd;
-
-        _controller.setPlaylist(
-          episodes,
-          initialIndex: 0,
-          vodId: _vodId,
-          sourceName: _playSourceName,
-          resumeEpisodeIndex: _resumeEpisodeIndex,
-          resumeEpisodeName: _resumeEpisodeName,
-          channel: 't4',
-          playbackSite: _site ?? currentSite,
-          urlFetcher: (episode) async {
-            final api = site != null
-                ? Get.find<SourceManager>().createIndependentService(site)
-                : Get.find<SourceManager>().currentApiService;
-            return await api.getPlayUrl(
-              playParams: episode.url,
-              flag: playSourceName,
-              pwd: pwd,
-            );
-          },
-        );
+        _configurePlaybackQueue(applyResume: true);
 
         _controller.updateSongInfo(
           cover: detail.vodPic,
@@ -235,23 +231,6 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
         typeName: '小程序音乐',
         playSources: [PlaySource(name: '小程序', episodes: episodes)],
       );
-      const directSite = <String, dynamic>{
-        'name': '小程序',
-        'api': '',
-        'key': 'hiker',
-        'type': 'hiker',
-      };
-      _controller
-        ..setPlaybackSite(directSite)
-        ..setPlaylist(
-          episodes,
-          initialIndex: 0,
-          vodId: _vodId,
-          sourceName: '小程序',
-          channel: 't4',
-          playbackSite: directSite,
-          urlFetcher: (episode) async => _directPlayUrl(episode.url),
-        );
       if (!mounted) return;
       setState(() {
         _detail = detail;
@@ -260,6 +239,8 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
         _loading = false;
         _error = null;
       });
+      _controller.setPlaybackSite(_directSite);
+      _configurePlaybackQueue();
       _controller.updateSongInfo(
         cover: _directPic,
         author: '',
@@ -284,9 +265,13 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
   }
 
   Future<void> _playSong(int index) async {
-    final episodes = _controller.playlist;
+    final episodes = _episodes;
     if (_detail == null || episodes.isEmpty || index >= episodes.length) return;
 
+    _controller.onPlayCompleted = _onPlayCompleted;
+    if (!_hasCurrentQueue(episodes)) {
+      _configurePlaybackQueue(initialIndex: index);
+    }
     // 在开始网络请求前切换渠道，避免请求期间短暂按洛雪逻辑收藏。
     _controller.setChannel('t4');
 
@@ -317,8 +302,15 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
   }
 
   PlayUrl _directPlayUrl(String url) {
+    return _resolveDirectPlayUrl(_directTracks, url);
+  }
+
+  static PlayUrl _resolveDirectPlayUrl(
+    List<_DirectMusicTrack> tracks,
+    String url,
+  ) {
     Map<String, String>? headers;
-    for (final track in _directTracks) {
+    for (final track in tracks) {
       if (track.url == url) {
         headers = track.headers;
         break;
@@ -330,6 +322,75 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
       headers: headers,
     );
   }
+
+  bool _hasCurrentQueue(List<Episode> episodes) {
+    final playlist = _controller.playlist;
+    if (_controller.isLxChannel ||
+        _controller.currentVodId != _vodId ||
+        playlist.length != episodes.length) {
+      return false;
+    }
+    for (var i = 0; i < episodes.length; i++) {
+      if (playlist[i].url != episodes[i].url ||
+          playlist[i].name != episodes[i].name) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void _configurePlaybackQueue({
+    int initialIndex = 0,
+    bool applyResume = false,
+  }) {
+    final episodes = _episodes;
+    if (episodes.isEmpty) return;
+
+    _controller.setChannel('t4');
+    if (_directTracks.isNotEmpty) {
+      final tracks = _directTracks;
+      _controller
+        ..setPlaybackSite(_directSite)
+        ..setPlaylist(
+          List<Episode>.of(episodes),
+          initialIndex: initialIndex,
+          vodId: _vodId,
+          sourceName: '小程序',
+          channel: 't4',
+          playbackSite: _directSite,
+          urlFetcher: (episode) async =>
+              _resolveDirectPlayUrl(tracks, episode.url),
+        );
+      return;
+    }
+
+    final site = _site;
+    final playSourceName = _playSourceName;
+    final pwd = _pwd;
+    final currentSite = Get.find<SourceManager>().currentSite.value;
+    _controller.setPlaylist(
+      List<Episode>.of(episodes),
+      initialIndex: initialIndex,
+      vodId: _vodId,
+      sourceName: _playSourceName,
+      resumeEpisodeIndex: applyResume ? _resumeEpisodeIndex : null,
+      resumeEpisodeName: applyResume ? _resumeEpisodeName : null,
+      channel: 't4',
+      playbackSite: site ?? currentSite,
+      urlFetcher: (episode) async {
+        final api = site != null
+            ? Get.find<SourceManager>().createIndependentService(site)
+            : Get.find<SourceManager>().currentApiService;
+        return api.getPlayUrl(
+          playParams: episode.url,
+          flag: playSourceName,
+          pwd: pwd,
+        );
+      },
+    );
+  }
+
+  Future<void> _closePlayback() => _controller.dismissPlayback();
 
   static List<_DirectMusicTrack> _parseDirectTracks(Map? args) {
     if (args == null) return const [];
@@ -572,7 +633,10 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
                   bottom: 0,
                   left: 0,
                   right: 0,
-                  child: const MusicPlayerView(cancelMargin: true),
+                  child: MusicPlayerView(
+                    cancelMargin: true,
+                    onClose: _closePlayback,
+                  ),
                 ),
               ],
             ),
@@ -703,7 +767,7 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
 
   // ===== 播放列表标题栏 =====
   Widget _buildListHeader(ColorScheme colorScheme) {
-    final total = _controller.playlist.length;
+    final total = _episodes.length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
       child: Row(
@@ -786,8 +850,13 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
   // ===== 播放列表构建（支持列表/网格切换，网格一行4列） =====
   Widget _buildPlaylist(ColorScheme colorScheme) {
     return Obx(() {
-      final episodes = _controller.playlist.value;
-      final currentIdx = _controller.currentIndex.value;
+      final queueLength = _controller.playlist.length;
+      final episodes = _episodes;
+      final hasCurrentTrack =
+          queueLength > 0 &&
+          !_controller.isLxChannel &&
+          _controller.currentVodId == _vodId;
+      final currentIdx = hasCurrentTrack ? _controller.currentIndex.value : -1;
       final isPlayingNow = _controller.playing.value;
 
       final total = episodes.length;

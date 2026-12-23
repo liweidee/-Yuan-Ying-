@@ -54,7 +54,7 @@ class MusicPlayerController extends GetxController {
   final AudioPlayerHandler _handler = AudioPlayerHandler();
   AudioPlayerHandler get handler => _handler;
 
-  final SourceManager _sourceManager = Get.find<SourceManager>();
+  SourceManager get _sourceManager => Get.find<SourceManager>();
 
   // ===== 播放列表 =====
   final RxList<Episode> playlist = <Episode>[].obs;
@@ -810,7 +810,7 @@ class MusicPlayerController extends GetxController {
   /// 重建时继续显示该播放条，也不会残留上一来源的收藏/歌词能力状态。
   Future<void> dismissPlayback() async {
     await closePlayer();
-    await resetPlayer();
+    currentPlayUrl.value = '';
     _cancelTimer();
     timerMinutes.value = 0;
     onPlayCompleted = null;
