@@ -590,14 +590,6 @@ class MusicPlayerView extends StatelessWidget {
   }
 
   void _showPlayerList(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (context) => const PlayerList(),
-    );
+    showPlaybackQueueSheet(context);
   }
 }

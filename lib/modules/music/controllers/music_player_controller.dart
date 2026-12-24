@@ -50,6 +50,14 @@ enum MusicPlayMode {
   }
 }
 
+enum InsertNextResult {
+  inserted,
+  moved,
+  alreadyCurrent,
+  alreadyNext,
+  emptyQueue,
+}
+
 enum MusicPauseReason { none, user, exclusiveMedia, system }
 
 class MusicPlayerController extends GetxController {
@@ -802,6 +810,31 @@ class MusicPlayerController extends GetxController {
       return;
     }
     await _playIndexWithFetcher(prevIndex);
+  }
+
+  /// 将歌曲插入当前曲目之后；已存在时移动到下一位置而不是重复添加。
+  InsertNextResult insertNextTrack(Episode episode) {
+    if (playlist.isEmpty) return InsertNextResult.emptyQueue;
+
+    var current = currentIndex.value.clamp(0, playlist.length - 1);
+    final existing = playlist.indexWhere((item) => item.url == episode.url);
+    if (existing == current) return InsertNextResult.alreadyCurrent;
+    if (existing == current + 1) return InsertNextResult.alreadyNext;
+
+    var result = InsertNextResult.inserted;
+    if (existing >= 0) {
+      playlist.removeAt(existing);
+      if (existing < current) current--;
+      currentIndex.value = current;
+      result = InsertNextResult.moved;
+    }
+    final insertIndex = (current + 1).clamp(0, playlist.length);
+    playlist.insert(insertIndex, episode);
+    if (_currentVodId != null && _currentVodId!.isNotEmpty) {
+      _saveCurrentIndex(_currentVodId!, currentIndex.value);
+    }
+    _handler.notifyStateChanged();
+    return result;
   }
 
   /// 播放队列中的指定歌曲。

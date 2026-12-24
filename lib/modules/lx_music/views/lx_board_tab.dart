@@ -1,12 +1,15 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 
+import 'package:yuanying/common/widgets/bottom_bar_content_insets.dart';
 import 'package:yuanying/modules/lx_music/controllers/lx_board_controller.dart';
 import 'package:yuanying/modules/lx_music/models/lx_music_model.dart';
 import 'package:yuanying/modules/lx_music/services/lx_board_service.dart';
 import 'package:yuanying/modules/lx_music/utils/lx_player_helper.dart';
-import 'package:yuanying/common/widgets/bottom_bar_content_insets.dart';
-import 'package:yuanying/core/routes/app_pages.dart';
+import 'package:yuanying/modules/lx_music/utils/lx_track_actions.dart';
+import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
 
 /// 洛雪音乐榜单 Tab
 ///
@@ -28,6 +31,8 @@ class LxBoardTab extends StatefulWidget {
 
 class _LxBoardTabState extends State<LxBoardTab> {
   final ScrollController _scrollController = ScrollController();
+  Set<String> _favoriteIds = <String>{};
+  Worker? _favoriteWorker;
 
   LxBoardController get _controller => Get.find<LxBoardController>();
 
@@ -35,12 +40,26 @@ class _LxBoardTabState extends State<LxBoardTab> {
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
+    unawaited(_loadFavoriteIds());
+    if (Get.isRegistered<MusicPlayerController>()) {
+      _favoriteWorker = ever(
+        Get.find<MusicPlayerController>().favoriteVersion,
+        (_) => unawaited(_loadFavoriteIds()),
+      );
+    }
   }
 
   @override
   void dispose() {
+    _favoriteWorker?.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  Future<void> _loadFavoriteIds() async {
+    final ids = await LxTrackActions.loadFavoriteIds();
+    if (!mounted) return;
+    setState(() => _favoriteIds = ids);
   }
 
   void _onScroll() {
@@ -60,28 +79,6 @@ class _LxBoardTabState extends State<LxBoardTab> {
         _buildSourceBar(colorScheme),
         // ===== 第二行：榜单分类 =====
         _buildBoardBar(colorScheme),
-        Obx(() {
-          if (_controller.songs.isEmpty) return const SizedBox.shrink();
-          return Align(
-            alignment: Alignment.centerRight,
-            child: Padding(
-              padding: const EdgeInsets.only(right: 8),
-              child: TextButton.icon(
-                onPressed: () {
-                  Get.toNamed(
-                    AppPages.lxMusicDetail,
-                    arguments: {
-                      'musics': List<LxMusic>.of(_controller.songs),
-                      'index': 0,
-                    },
-                  );
-                },
-                icon: const Icon(Icons.queue_music_rounded, size: 18),
-                label: const Text('查看完整榜单'),
-              ),
-            ),
-          );
-        }),
         // ===== 歌曲列表 =====
         Expanded(child: _buildContent(colorScheme)),
       ],
@@ -447,10 +444,46 @@ class _LxBoardTabState extends State<LxBoardTab> {
                   ),
                   onSelected: (v) =>
                       _handleMenuAction(v, music, playlist, index),
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(value: 'play', child: Text('播放')),
-                    const PopupMenuItem(value: 'next', child: Text('下一首播放')),
-                  ],
+                  itemBuilder: (context) {
+                    final isFavorite = _favoriteIds.contains(music.id);
+                    return [
+                      _buildMenuItem(
+                        context,
+                        value: 'play',
+                        icon: Icons.play_arrow_rounded,
+                        label: '播放',
+                      ),
+                      _buildMenuItem(
+                        context,
+                        value: 'next',
+                        icon: Icons.playlist_play_rounded,
+                        label: '下一首播放',
+                      ),
+                      _buildMenuItem(
+                        context,
+                        value: 'add',
+                        icon: Icons.playlist_add_rounded,
+                        label: '添加到歌单',
+                      ),
+                      _buildMenuItem(
+                        context,
+                        value: 'favorite',
+                        icon: isFavorite
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        label: isFavorite ? '取消喜欢' : '我喜欢',
+                        foregroundColor: isFavorite
+                            ? colorScheme.primary
+                            : colorScheme.onSurfaceVariant,
+                      ),
+                      _buildMenuItem(
+                        context,
+                        value: 'download',
+                        icon: Icons.download_rounded,
+                        label: '下载',
+                      ),
+                    ];
+                  },
                 ),
               ],
             ),
@@ -485,19 +518,62 @@ class _LxBoardTabState extends State<LxBoardTab> {
     return colorScheme.surfaceContainerHighest;
   }
 
-  void _handleMenuAction(
+  PopupMenuItem<String> _buildMenuItem(
+    BuildContext context, {
+    required String value,
+    required IconData icon,
+    required String label,
+    Color? foregroundColor,
+  }) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final color = foregroundColor ?? colorScheme.onSurface;
+    return PopupMenuItem<String>(
+      value: value,
+      height: 44,
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: color),
+          const SizedBox(width: 11),
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: color, fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _handleMenuAction(
     String action,
     LxMusic music,
     List<LxMusic> playlist,
     int index,
-  ) {
+  ) async {
     switch (action) {
       case 'play':
-        LxPlayerHelper.playList(playlist, index);
-        break;
+        await LxPlayerHelper.playList(playlist, index);
       case 'next':
-        LxPlayerHelper.playList([music], 0);
-        break;
+        await LxTrackActions.playNext(music);
+      case 'add':
+        if (mounted) {
+          LxTrackActions.addToPlaylist(context, music);
+        }
+      case 'favorite':
+        final result = await LxTrackActions.toggleFavorite(music);
+        if (!mounted || result == null) return;
+        setState(() {
+          if (result) {
+            _favoriteIds.add(music.id);
+          } else {
+            _favoriteIds.remove(music.id);
+          }
+        });
+      case 'download':
+        await LxTrackActions.download(music);
     }
   }
 }

@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>洛雪播放队列 · 底部弹窗设计稿</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #08110d;
+      --panel: #101c17;
+      --line: rgba(228, 243, 234, .12);
+      --text: #f4f8f5;
+      --muted: #9fb0a7;
+      --green: #009b63;
+      --green-soft: #dff3e9;
+      --green-pale: #edf8f2;
+      --surface: #f8fbf9;
+      --ink: #1b2922;
+      --sub: #66776d;
+      --amber: #ffc56b;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); }
+    body {
+      color: var(--text);
+      font-family: "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    .canvas {
+      width: 1600px;
+      min-height: 1900px;
+      padding: 56px 64px 48px;
+      position: relative;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 88% 3%, rgba(23, 183, 115, .18), transparent 24%),
+        radial-gradient(circle at 4% 72%, rgba(255, 197, 107, .07), transparent 22%),
+        linear-gradient(145deg, #08110d, #0d1813 54%, #07100c);
+    }
+    .canvas::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: .2;
+      background-image: radial-gradient(rgba(255, 255, 255, .15) .7px, transparent .8px);
+      background-size: 18px 18px;
+      mask-image: linear-gradient(to bottom, black, transparent 78%);
+    }
+    .topline {
+      position: relative;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--muted);
+      font-size: 14px;
+      letter-spacing: .08em;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 32px;
+      height: 32px;
+      border-radius: 9px;
+      display: grid;
+      place-items: center;
+      color: #05150e;
+      background: #31d392;
+      font-weight: 900;
+      font-size: 18px;
+    }
+    .hero {
+      position: relative;
+      display: flex;
+      justify-content: space-between;
+      align-items: end;
+      margin-top: 40px;
+    }
+    .eyebrow {
+      color: #37d897;
+      font-size: 14px;
+      font-weight: 800;
+      letter-spacing: .16em;
+      margin-bottom: 10px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 52px;
+      line-height: 1.05;
+      letter-spacing: -.045em;
+    }
+    .subtitle {
+      margin: 16px 0 0;
+      max-width: 920px;
+      color: var(--muted);
+      font-size: 18px;
+      line-height: 1.55;
+    }
+    .chips { display: flex; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+    .chip {
+      border: 1px solid var(--line);
+      background: rgba(17, 30, 24, .82);
+      color: #dbe8df;
+      border-radius: 999px;
+      padding: 8px 13px;
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    .chip.live {
+      border-color: rgba(48, 211, 145, .34);
+      color: #7be5bb;
+      background: rgba(48, 211, 145, .13);
+    }
+    .rule {
+      position: relative;
+      height: 1px;
+      margin: 30px 0 26px;
+      background: linear-gradient(90deg, rgba(48, 211, 145, .58), var(--line) 32%, transparent);
+    }
+    .row-head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .state-no {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      color: #06160f;
+      background: #32d493;
+      font-weight: 900;
+      font-size: 13px;
+    }
+    .state-no.amber { background: var(--amber); }
+    .state-no.blue { background: #8db7ff; }
+    .row-title { font-size: 21px; font-weight: 750; }
+    .row-sub { color: var(--muted); font-size: 13px; margin-left: 4px; }
+    .row-badge {
+      margin-left: auto;
+      color: #ceddd4;
+      border: 1px solid var(--line);
+      background: rgba(17, 29, 24, .76);
+      padding: 6px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+    }
+    .desktop-layout {
+      display: grid;
+      grid-template-columns: 1180px 264px;
+      gap: 28px;
+      align-items: start;
+    }
+    .desktop-screen {
+      width: 1180px;
+      height: 710px;
+      position: relative;
+      overflow: hidden;
+      border-radius: 16px;
+      background: #edf4ef;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, .44), 0 0 0 1px rgba(255, 255, 255, .09);
+    }
+    .desktop-screen > img {
+      position: absolute;
+      left: 0;
+      top: 0;
+      width: 1280px;
+      height: 770px;
+      transform: scale(.921875);
+      transform-origin: top left;
+    }
+    .dim {
+      position: absolute;
+      inset: 0;
+      background: rgba(8, 18, 13, .43);
+      z-index: 2;
+    }
+    .sheet {
+      position: absolute;
+      z-index: 4;
+      left: 230px;
+      bottom: 0;
+      width: 720px;
+      height: 466px;
+      color: var(--ink);
+      background: var(--surface);
+      border-radius: 18px 18px 0 0;
+      box-shadow: 0 -18px 45px rgba(4, 18, 11, .28), 0 0 0 1px rgba(29, 74, 51, .08);
+      overflow: hidden;
+    }
+    .handle {
+      position: absolute;
+      top: 12px;
+      left: 50%;
+      width: 40px;
+      height: 4px;
+      margin-left: -20px;
+      border-radius: 3px;
+      background: rgba(45, 69, 57, .28);
+    }
+    .sheet-head {
+      height: 68px;
+      padding: 28px 14px 8px 18px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .sheet-title { font-size: 17px; font-weight: 800; }
+    .count {
+      color: var(--green);
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(0, 155, 99, .1);
+      border-radius: 999px;
+      padding: 4px 8px;
+    }
+    .source-tag {
+      color: #58695f;
+      font-size: 11px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: #edf2ee;
+    }
+    .sheet-close {
+      margin-left: auto;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: #52655a;
+      background: #e8eeea;
+      font-size: 18px;
+      line-height: 1;
+    }
+    .list { padding: 2px 8px 8px; }
+    .song-row {
+      height: 61px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 8px 8px 10px;
+      border-radius: 12px;
+      position: relative;
+    }
+    .song-row.current {
+      background: var(--green-pale);
+    }
+    .song-row.current::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 14px;
+      bottom: 14px;
+      width: 3px;
+      border-radius: 2px;
+      background: var(--green);
+    }
+    .ord {
+      width: 24px;
+      text-align: center;
+      color: #829087;
+      font-size: 11px;
+      flex: none;
+    }
+    .ord.eq {
+      color: var(--green);
+      font-size: 17px;
+      font-weight: 900;
+      letter-spacing: -2px;
+    }
+    .cover {
+      width: 42px;
+      height: 42px;
+      border-radius: 9px;
+      flex: none;
+      display: grid;
+      place-items: center;
+      color: rgba(255, 255, 255, .82);
+      font-size: 18px;
+      box-shadow: 0 3px 8px rgba(22, 45, 33, .16);
+    }
+    .c1 { background: linear-gradient(145deg, #dba375, #4b4037); }
+    .c2 { background: linear-gradient(145deg, #8ea8b2, #263c45); }
+    .c3 { background: linear-gradient(145deg, #8c8f71, #263c2a); }
+    .c4 { background: linear-gradient(145deg, #797196, #29253f); }
+    .c5 { background: linear-gradient(145deg, #a8a979, #4b4934); }
+    .meta { min-width: 0; flex: 1; }
+    .name {
+      font-size: 13.5px;
+      font-weight: 650;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .song-row.current .name { color: #007d50; }
+    .artist {
+      color: var(--sub);
+      font-size: 11px;
+      margin-top: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .more {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      color: #74837a;
+      font-size: 22px;
+      flex: none;
+    }
+    .more.open { background: #e2eee7; color: var(--green); }
+    .menu {
+      position: absolute;
+      z-index: 8;
+      left: 706px;
+      top: 320px;
+      width: 228px;
+      padding: 6px;
+      color: var(--ink);
+      background: #fcfefd;
+      border-radius: 14px;
+      box-shadow: 0 16px 38px rgba(8, 27, 17, .27), 0 0 0 1px rgba(24, 71, 47, .1);
+    }
+    .menu-item {
+      height: 42px;
+      padding: 0 10px;
+      border-radius: 9px;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      font-size: 13px;
+    }
+    .menu-item .mi {
+      width: 22px;
+      text-align: center;
+      color: #537061;
+      font-size: 17px;
+    }
+    .menu-item.fav .mi { color: #e65262; }
+    .menu-item.danger { color: #bd3945; }
+    .menu-item.danger .mi { color: #bd3945; }
+    .menu-sep { height: 1px; margin: 4px 7px; background: #edf1ee; }
+    .side-card {
+      border: 1px solid var(--line);
+      background: rgba(16, 29, 23, .82);
+      border-radius: 16px;
+      padding: 17px;
+    }
+    .side-card + .side-card { margin-top: 12px; }
+    .side-title {
+      color: #5ee0b1;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .12em;
+      margin-bottom: 10px;
+    }
+    .side-main { font-size: 16px; font-weight: 750; margin-bottom: 8px; }
+    .side-copy { color: #b7c5bc; font-size: 12px; line-height: 1.58; }
+    .token {
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      color: #c9d8ce;
+      font-size: 12px;
+      padding: 7px 0;
+      border-top: 1px solid rgba(231, 244, 236, .08);
+    }
+    .token:first-of-type { border-top: 0; }
+    .token strong { color: #f3f7f4; }
+    .token span:last-child { color: #71dfb5; text-align: right; }
+    .desktop-notes {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: 12px;
+      width: 1180px;
+    }
+    .note {
+      display: flex;
+      gap: 9px;
+      align-items: flex-start;
+      border: 1px solid var(--line);
+      background: rgba(16, 29, 23, .74);
+      border-radius: 12px;
+      padding: 10px 12px;
+      color: #d4e1d8;
+      font-size: 12px;
+      line-height: 1.48;
+    }
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #38d897;
+      margin-top: 5px;
+      flex: none;
+      box-shadow: 0 0 0 4px rgba(56, 216, 151, .1);
+    }
+    .second-row {
+      margin-top: 28px;
+      display: grid;
+      grid-template-columns: 390px 620px 406px;
+      gap: 28px;
+      align-items: start;
+    }
+    .phone {
+      width: 390px;
+      height: 760px;
+      position: relative;
+      overflow: hidden;
+      border-radius: 24px;
+      background: #eef4ef;
+      box-shadow: 0 24px 55px rgba(0, 0, 0, .4), 0 0 0 1px rgba(255, 255, 255, .1);
+    }
+    .phone > img {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 390px;
+      height: 496px;
+      object-fit: cover;
+    }
+    .phone .sheet {
+      left: 0;
+      width: 390px;
+      height: 500px;
+      border-radius: 18px 18px 0 0;
+    }
+    .phone .sheet-head { padding-left: 15px; padding-right: 9px; }
+    .phone .list { padding-left: 5px; padding-right: 5px; }
+    .phone .song-row {
+      height: 59px;
+      gap: 7px;
+      padding-left: 7px;
+      padding-right: 4px;
+    }
+    .phone .ord { width: 20px; }
+    .phone .cover { width: 39px; height: 39px; }
+    .phone .name { font-size: 12.5px; }
+    .phone .artist { font-size: 10.5px; }
+    .phone .source-tag { display: none; }
+    .phone .more { width: 34px; height: 34px; }
+    .generic-card {
+      width: 620px;
+      height: 500px;
+      color: var(--ink);
+      background: var(--surface);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 20px 48px rgba(0, 0, 0, .34), 0 0 0 1px rgba(255, 255, 255, .09);
+    }
+    .generic-card .sheet-head { padding-left: 18px; padding-right: 14px; }
+    .generic-tag {
+      color: #486257;
+      background: #ebf1ed;
+      border-radius: 999px;
+      padding: 4px 8px;
+      font-size: 11px;
+    }
+    .generic-card .song-row { height: 62px; }
+    .generic-card .more { display: none; }
+    .generic .cover {
+      color: #688075;
+      background: #e7efea;
+      font-size: 17px;
+      box-shadow: none;
+    }
+    .component-caption {
+      margin-top: 12px;
+      color: #aebfb5;
+      font-size: 12px;
+      line-height: 1.55;
+      padding: 0 4px;
+    }
+    .rules {
+      border: 1px solid var(--line);
+      background: rgba(16, 29, 23, .84);
+      border-radius: 16px;
+      padding: 17px;
+      height: 500px;
+    }
+    .rules h3 {
+      margin: 0 0 13px;
+      color: #5ee0b1;
+      font-size: 12px;
+      letter-spacing: .13em;
+    }
+    .rule-item {
+      padding: 11px 0;
+      border-top: 1px solid rgba(231, 244, 236, .09);
+    }
+    .rule-item:first-of-type { border-top: 0; padding-top: 0; }
+    .rule-item b { display: block; font-size: 13px; margin-bottom: 4px; }
+    .rule-item span { color: #acbdb3; font-size: 11px; line-height: 1.55; }
+    .matrix {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px;
+      margin-top: 10px;
+    }
+    .matrix div {
+      background: rgba(255, 255, 255, .04);
+      border-radius: 9px;
+      padding: 8px;
+      color: #cfdcd4;
+      font-size: 11px;
+      line-height: 1.4;
+    }
+    .matrix strong { color: #65dfb3; display: block; margin-bottom: 3px; }
+    .foot {
+      display: flex;
+      justify-content: space-between;
+      margin-top: 24px;
+      color: #7f9087;
+      font-size: 12px;
+    }
+    .foot strong { color: #c6d5cc; }
+  </style>
+</head>
+<body>
+  <main class="canvas">
+    <div class="topline">
+      <div class="brand"><span class="brand-mark">影</span><span>YUANYING · 源影 / PLAYBACK QUEUE SHEET</span></div>
+      <span>DESIGN PROPOSAL · LX V1</span>
+    </div>
+
+    <section class="hero">
+      <div>
+        <div class="eyebrow">SHARED SHEET · DOMAIN ACTIONS</div>
+        <h1>洛雪播放队列弹窗</h1>
+        <p class="subtitle">通用队列壳层保持一致；洛雪频道按歌曲适配更多操作。点击歌曲行切歌并关闭弹窗，更多菜单在弹窗内完成收藏、歌单、下载与队列管理。</p>
+      </div>
+      <div class="chips">
+        <span class="chip live">真实截图为底图</span>
+        <span class="chip">悬浮条 / 全屏页共用</span>
+        <span class="chip">长队列最大 65%</span>
+      </div>
+    </section>
+    <div class="rule"></div>
+
+    <section>
+      <div class="row-head">
+        <span class="state-no">A</span>
+        <span class="row-title">洛雪队列 · 行更多菜单</span>
+        <span class="row-sub">桌面端 1280 × 770</span>
+        <span class="row-badge">点击行 → 切换并收起 · 更多操作 → 弹窗保持</span>
+      </div>
+
+      <div class="desktop-layout">
+        <div>
+          <div class="desktop-screen">
+            <img src="assets/lx-list-nobar-desktop.png" alt="真实洛雪榜单截图">
+            <div class="dim"></div>
+            <div class="sheet">
+              <span class="handle"></span>
+              <div class="sheet-head">
+                <span class="sheet-title">播放列表</span>
+                <span class="count">32 首</span>
+                <span class="source-tag">洛雪音乐</span>
+                <span class="sheet-close">×</span>
+              </div>
+              <div class="list">
+                <div class="song-row current">
+                  <span class="ord eq">▮▮▮</span>
+                  <span class="cover c1">♪</span>
+                  <div class="meta">
+                    <div class="name">葡萄成熟时</div>
+                    <div class="artist">陈奕迅 · U 87</div>
+                  </div>
+                  <span class="more">⋮</span>
+                </div>
+                <div class="song-row">
+                  <span class="ord eq" style="font-size:12px;color:#009b63">Ⅱ</span>
+                  <span class="cover c2">♪</span>
+                  <div class="meta">
+                    <div class="name">借漫天的雪</div>
+                    <div class="artist">张太保</div>
+                  </div>
+                  <span class="more">⋮</span>
+                </div>
+                <div class="song-row">
+                  <span class="ord">03</span>
+                  <span class="cover c3">♪</span>
+                  <div class="meta">
+                    <div class="name">一曲微茫</div>
+                    <div class="artist">郁可唯</div>
+                  </div>
+                  <span class="more open">⋮</span>
+                </div>
+                <div class="song-row">
+                  <span class="ord">04</span>
+                  <span class="cover c4">♪</span>
+                  <div class="meta">
+                    <div class="name">白日梦醒</div>
+                    <div class="artist">陈小春</div>
+                  </div>
+                  <span class="more">⋮</span>
+                </div>
+                <div class="song-row">
+                  <span class="ord">05</span>
+                  <span class="cover c5">♪</span>
+                  <div class="meta">
+                    <div class="name">雪中的情</div>
+                    <div class="artist">小钢刀</div>
+                  </div>
+                  <span class="more">⋮</span>
+                </div>
+              </div>
+            </div>
+            <div class="menu">
+              <div class="menu-item"><span class="mi">↪</span><span>下一首播放</span></div>
+              <div class="menu-item"><span class="mi">＋</span><span>添加到歌单</span></div>
+              <div class="menu-item fav"><span class="mi">♥</span><span>取消喜欢</span></div>
+              <div class="menu-item"><span class="mi">↓</span><span>下载</span></div>
+              <div class="menu-sep"></div>
+              <div class="menu-item danger"><span class="mi">×</span><span>从当前播放队列移除</span></div>
+            </div>
+          </div>
+
+          <div class="desktop-notes">
+            <div class="note"><span class="dot"></span><span>当前行使用浅绿底、左侧 3dp 强调条和动态播放/暂停状态；关闭播放后无任何高亮。</span></div>
+            <div class="note"><span class="dot"></span><span>菜单按歌曲操作，不依赖“当前正在播放歌曲”；收藏状态逐行读取。</span></div>
+            <div class="note"><span class="dot"></span><span>“移除”只影响当前队列，不修改榜单、收藏和用户歌单。</span></div>
+          </div>
+        </div>
+
+        <aside>
+          <div class="side-card">
+            <div class="side-title">SHEET TOKENS</div>
+            <div class="side-main">统一底部弹窗</div>
+            <div class="side-copy">顶部圆角与拖拽条遵循项目底部规范，内容区内部滚动，不叠加主底栏高度。</div>
+            <div style="height:10px"></div>
+            <div class="token"><span><strong>圆角</strong></span><span>顶部 18dp</span></div>
+            <div class="token"><span><strong>拖拽条</strong></span><span>40 × 4dp</span></div>
+            <div class="token"><span><strong>最长高度</strong></span><span>可用高度 65%</span></div>
+            <div class="token"><span><strong>歌曲行</strong></span><span>≥ 58dp</span></div>
+            <div class="token"><span><strong>更多触控</strong></span><span>≥ 44dp</span></div>
+          </div>
+          <div class="side-card">
+            <div class="side-title">BEHAVIOR</div>
+            <div class="side-main">菜单操作反馈</div>
+            <div class="side-copy">收藏、歌单、下载与“下一首”不关闭队列；移除后列表即时刷新；移除最后一首时关闭弹窗并 清空高亮。</div>
+          </div>
+          <div class="side-card">
+            <div class="side-title">QUEUE IDENTITY</div>
+            <div class="side-main">高亮只属于当前队列</div>
+            <div class="side-copy">仅当频道为洛雪、队列上下文一致且歌曲 ID 命中时高亮。暂停保留当前标记，关闭或换队列立即清除。</div>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="second-row">
+      <div>
+        <div class="row-head">
+          <span class="state-no">B</span>
+          <span class="row-title">移动端</span>
+          <span class="row-sub">同结构</span>
+        </div>
+        <div class="phone">
+          <img src="assets/lx-list-nobar-narrow.png" alt="真实窄屏洛雪榜单截图">
+          <div class="dim"></div>
+          <div class="sheet">
+            <span class="handle"></span>
+            <div class="sheet-head">
+              <span class="sheet-title">播放列表</span>
+              <span class="count">32 首</span>
+              <span class="sheet-close">×</span>
+            </div>
+            <div class="list">
+              <div class="song-row current">
+                <span class="ord eq">▮▮▮</span>
+                <span class="cover c1">♪</span>
+                <div class="meta"><div class="name">葡萄成熟时</div><div class="artist">陈奕迅</div></div>
+                <span class="more">⋮</span>
+              </div>
+              <div class="song-row">
+                <span class="ord">02</span>
+                <span class="cover c2">♪</span>
+                <div class="meta"><div class="name">借漫天的雪</div><div class="artist">张太保</div></div>
+                <span class="more">⋮</span>
+              </div>
+              <div class="song-row">
+                <span class="ord">03</span>
+                <span class="cover c3">♪</span>
+                <div class="meta"><div class="name">一曲微茫</div><div class="artist">郁可唯</div></div>
+                <span class="more">⋮</span>
+              </div>
+              <div class="song-row">
+                <span class="ord">04</span>
+                <span class="cover c4">♪</span>
+                <div class="meta"><div class="name">白日梦醒</div><div class="artist">陈小春</div></div>
+                <span class="more">⋮</span>
+              </div>
+              <div class="song-row">
+                <span class="ord">05</span>
+                <span class="cover c5">♪</span>
+                <div class="meta"><div class="name">雪中的情</div><div class="artist">小钢刀</div></div>
+                <span class="more">⋮</span>
+              </div>
+              <div class="song-row">
+                <span class="ord">06</span>
+                <span class="cover c1">♪</span>
+                <div class="meta"><div class="name">下一首待播放歌曲</div><div class="artist">歌手名</div></div>
+                <span class="more">⋮</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="component-caption">移动端不改变信息层级：序号/播放态、封面、歌名歌手、更多操作保持同一列结构。</div>
+      </div>
+
+      <div>
+        <div class="row-head">
+          <span class="state-no amber">C</span>
+          <span class="row-title">通用音乐</span>
+          <span class="row-sub">默认适配器</span>
+        </div>
+        <div class="generic-card">
+          <span class="handle"></span>
+          <div class="sheet-head">
+            <span class="sheet-title">播放列表</span>
+            <span class="count">12 首</span>
+            <span class="generic-tag">通用音乐</span>
+            <span class="sheet-close">×</span>
+          </div>
+          <div class="list generic">
+            <div class="song-row current">
+              <span class="ord eq">▮▮▮</span>
+              <span class="cover">♫</span>
+              <div class="meta"><div class="name">当前播放曲目</div><div class="artist">播放中 · 暂停后保留暂停标记</div></div>
+              <span class="more">⋮</span>
+            </div>
+            <div class="song-row">
+              <span class="ord">02</span>
+              <span class="cover">♫</span>
+              <div class="meta"><div class="name">通用音乐队列曲目</div><div class="artist">仅点击切换播放</div></div>
+              <span class="more">⋮</span>
+            </div>
+            <div class="song-row">
+              <span class="ord">03</span>
+              <span class="cover">♫</span>
+              <div class="meta"><div class="name">无专属操作时不保留空按钮</div><div class="artist">标题区域自动占满剩余宽度</div></div>
+              <span class="more">⋮</span>
+            </div>
+            <div class="song-row">
+              <span class="ord">04</span>
+              <span class="cover">♫</span>
+              <div class="meta"><div class="name">保持现有通用队列行为</div><div class="artist">不引入洛雪字段与依赖</div></div>
+              <span class="more">⋮</span>
+            </div>
+            <div class="song-row">
+              <span class="ord">05</span>
+              <span class="cover">♫</span>
+              <div class="meta"><div class="name">后续通用音乐操作单独扩展</div><div class="artist">通过 DefaultQueueActionAdapter</div></div>
+              <span class="more">⋮</span>
+            </div>
+            <div class="song-row">
+              <span class="ord">06</span>
+              <span class="cover">♫</span>
+              <div class="meta"><div class="name">频道之间不互相覆盖菜单</div><div class="artist">队列上下文决定适配器</div></div>
+              <span class="more">⋮</span>
+            </div>
+          </div>
+        </div>
+        <div class="component-caption">默认适配器不显示“更多”占位；只有提供了真实动作的频道才渲染右侧菜单。</div>
+      </div>
+
+      <div>
+        <div class="row-head">
+          <span class="state-no blue">D</span>
+          <span class="row-title">适配矩阵</span>
+        </div>
+        <div class="rules">
+          <h3>ACTION OWNERSHIP</h3>
+          <div class="rule-item"><b>共享壳层</b><span>标题、数量、拖拽条、空态、当前行、滚动、关闭、点击切歌。</span></div>
+          <div class="rule-item"><b>洛雪适配器</b><span>解析队列中的 LxMusic 元数据并提供专属更多菜单。</span></div>
+          <div class="rule-item"><b>通用适配器</b><span>仅保留点击切歌与通用状态，不感知洛雪模型或收藏存储。</span></div>
+          <div class="matrix">
+            <div><strong>洛雪队列</strong>行点击<br>更多菜单<br>逐曲封面歌手</div>
+            <div><strong>通用队列</strong>行点击<br>无更多占位<br>简化元数据</div>
+            <div><strong>悬浮条入口</strong>同一弹窗<br>同一适配器<br>同一高亮规则</div>
+            <div><strong>全屏页入口</strong>同一弹窗<br>同一执行器<br>无第二套实现</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="foot">
+      <span><strong>真实底图：</strong>Windows 洛雪榜单桌面与窄屏截图</span>
+      <span>源影 · 洛雪播放队列底部弹窗 / 设计确认稿 V1</span>
+    </footer>
+  </main>
+</body>
+</html>

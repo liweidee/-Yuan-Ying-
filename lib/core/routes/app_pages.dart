@@ -76,7 +76,6 @@ import 'package:yuanying/modules/fnos/views/fnos_favorite_page.dart';
 import 'package:yuanying/modules/fnos/views/fnos_search_page.dart';
 
 import 'package:yuanying/modules/lx_music/views/lx_music_page.dart';
-import 'package:yuanying/modules/lx_music/views/lx_music_detail_page.dart';
 import 'package:yuanying/modules/lx_music/views/lx_favorites_page.dart';
 import 'package:yuanying/modules/lx_music/views/lx_recent_page.dart';
 import 'package:yuanying/modules/lx_music/views/lx_playlist_page.dart';
@@ -206,7 +205,6 @@ class AppPages {
 
   // 洛雪音乐
   static const String lxMusic = '/lab/lx_music';
-  static const String lxMusicDetail = '/lx_music_detail';
   static const String lxFavorites = '/lx_favorites';
   static const String lxRecent = '/lx_recent';
   static const String lxPlaylist = '/lx_playlist';
@@ -427,10 +425,6 @@ class AppPages {
     GetPage(name: fnosSearch, page: () => const FnosSearchPage()),
 
     GetPage(name: lxMusic, page: () => const LxMusicPage()),
-    GetPage(
-      name: lxMusicDetail,
-      page: () => const LxMusicDetailPage(),
-    ),
     GetPage(name: lxFavorites, page: () => const LxFavoritesPage()),
     GetPage(name: lxRecent, page: () => const LxRecentPage()),
     GetPage(name: lxPlaylist, page: () => const LxPlaylistPage()),

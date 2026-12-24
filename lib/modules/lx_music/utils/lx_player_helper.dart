@@ -2,6 +2,7 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 
 import 'package:yuanying/t4/models/play_url.dart';
+import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
 import 'package:yuanying/modules/lx_music/models/lx_music_model.dart';
 import 'package:yuanying/modules/lx_music/services/lx_lyric_api_service.dart';
@@ -17,6 +18,60 @@ class LxPlayerHelper {
 
   /// 当前正在播放的洛雪歌曲（供 PlayerCard 等 UI 读取）
   static LxMusic? currentLxMusic;
+  static _LxQueueContext? _activeQueue;
+
+  static Episode episodeFor(LxMusic music) =>
+      LxEpisodeConverter.toEpisode(music);
+
+  static bool canEnqueueIntoCurrentQueue(MusicPlayerController controller) {
+    final queue = _activeQueue;
+    return controller.isLxChannel &&
+        controller.playlist.isNotEmpty &&
+        queue != null &&
+        controller.currentVodId == queue.vodId;
+  }
+
+  /// 把队列行反查成完整洛雪歌曲；队列身份不一致时返回 null。
+  static LxMusic? resolveQueueMusic(
+    MusicPlayerController controller,
+    Episode episode,
+  ) {
+    if (!canEnqueueIntoCurrentQueue(controller)) return null;
+    return _activeQueue!.musicMap[episode.url];
+  }
+
+  static void registerQueueMusic(LxMusic music) {
+    _activeQueue?.musicMap[music.id] = music;
+  }
+
+  /// 将歌曲插入当前洛雪队列的下一位置。
+  static Future<void> playNext(LxMusic music) async {
+    final controller = Get.isRegistered<MusicPlayerController>()
+        ? Get.find<MusicPlayerController>()
+        : Get.put(MusicPlayerController(), permanent: true);
+    if (controller.playlist.isEmpty) {
+      await playList([music], 0);
+      return;
+    }
+    if (!canEnqueueIntoCurrentQueue(controller)) {
+      SmartDialog.showToast('当前不是洛雪播放队列，无法插入下一首');
+      return;
+    }
+    // 先注册元数据，控制器通知队列刷新时新行即可被识别为洛雪歌曲。
+    registerQueueMusic(music);
+    final result = controller.insertNextTrack(episodeFor(music));
+    switch (result) {
+      case InsertNextResult.inserted:
+      case InsertNextResult.moved:
+        SmartDialog.showToast('已添加到下一首播放');
+      case InsertNextResult.alreadyCurrent:
+        SmartDialog.showToast('当前正在播放这首歌');
+      case InsertNextResult.alreadyNext:
+        SmartDialog.showToast('这首歌已经在下一首');
+      case InsertNextResult.emptyQueue:
+        await playList([music], 0);
+    }
+  }
 
   static Future<void> playList(List<LxMusic> musics, int index) async {
     if (musics.isEmpty) {
@@ -39,9 +94,10 @@ class LxPlayerHelper {
     final vodId = 'lx_${musics.first.id}';
 
     // ID → LxMusic 映射，用于 urlFetcher 按 ID 反查
-    final musicMap = <String, LxMusic>{
+    final queue = _LxQueueContext(vodId, {
       for (final m in musics) m.id: m,
-    };
+    });
+    _activeQueue = queue;
 
     controller.setPlaylist(
       episodes,
@@ -50,7 +106,7 @@ class LxPlayerHelper {
       channel: 'lx',
       urlFetcher: (episode) async {
         // episode.url 存的是 LxMusic.id（见 LxEpisodeConverter.toEpisode）
-        final music = musicMap[episode.url];
+        final music = queue.musicMap[episode.url];
         if (music == null) return null;
 
         // 自动切歌、系统控制栏切歌和队列点歌都会经过这里。
@@ -172,4 +228,11 @@ class LxPlayerHelper {
       LxLogger.warn('洛雪历史写入失败: $e');
     }
   }
+}
+
+class _LxQueueContext {
+  _LxQueueContext(this.vodId, this.musicMap);
+
+  final String vodId;
+  final Map<String, LxMusic> musicMap;
 }

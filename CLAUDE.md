@@ -276,6 +276,14 @@ lib/
   此类生命周期问题需补回归测试或明确注释。
 - 多色 `Gradient.linear` 必须显式给出匹配数量的 `stops`，避免整帧透明/空白。
 - 用户可见文案使用中文；错误提示说明用户下一步能做什么，不暴露堆栈和密钥。
+- Flutter 3.44.1 Windows 下，禁止在 `ExcludeSemantics` 子树中创建 Material
+  Tooltip，或其它会建立 traversal parent/child 关系的 OverlayPortal，包括
+  `StableControlSemantics` 默认排除的子树、音乐悬浮播放条和持久全局 Overlay。
+  `Tooltip(excludeFromSemantics: true)` 仍会创建 OverlayPortal，不能规避 AXTree
+  报错。`StableControlSemantics` 的固定标签不是视觉 Tooltip。确需悬停提示时，
+  必须使用不创建 OverlayPortal 的方案，或将 Tooltip 移到排除边界之外。修改任何
+  Tooltip、Semantics、ExcludeSemantics、OverlayPortal 或全局播放覆盖层前，必须完整阅读
+  `docs/ACCEPTANCE-CRITERIA.md` 第 1 节。
 
 ## 8. 验证与测试
 
@@ -311,6 +319,12 @@ lib/
 - 改 pubspec、原生插件、Manifest/Plist、Gradle/CMake 后热重载无效，必须重新构建运行。
 - 多设备时所有 `adb` 命令显式 `-s <serial>`。
 - 视频解码、后台播放、画中画、投屏、手机推送、桌面托盘等平台能力，模拟器通过不等于真机通过。
+- 涉及 Tooltip、`StableControlSemantics`、`ExcludeSemantics`、OverlayPortal、
+  全局播放覆盖层或跨路由持久 Overlay 时，必须在全新 Windows debug 进程中实际
+  执行鼠标进入/停留/离开及相邻按钮切换，并检索完整日志。验收硬标准为
+  `Failed to update ui::AXTree` 数量为 0；出现一次即失败，不能以静态分析通过、
+  Widget 测试通过或其他页面没有报错代替。具体步骤见
+  `docs/ACCEPTANCE-CRITERIA.md` 第 1.5 节。
 - Windows 上涉及 `flutter_js` / CatVod 的测试需要 `quickjs_c_bridge.dll`。
   `tools/ai_check.ps1` 会自动把 `build/windows/x64/runner/Debug` 加入 DLL 搜索路径；
   干净环境先执行一次 `flutter build windows --debug --no-pub`。

@@ -7,7 +7,7 @@ import 'package:yuanying/modules/music/controllers/music_player_controller.dart'
 import 'package:yuanying/modules/music/models/direct_music_playlist.dart';
 import 'package:yuanying/modules/music/widgets/vinyl_record.dart';
 import 'package:yuanying/modules/music/widgets/lyric_scroller.dart';
-import 'package:yuanying/modules/music/widgets/current_list.dart';
+import 'package:yuanying/modules/music/widgets/player_list.dart';
 import 'package:yuanying/modules/music/utils/clear_html_tags.dart';
 import 'package:yuanying/utils/toast_utils.dart';
 import 'package:yuanying/utils/storage.dart';
@@ -1230,15 +1230,7 @@ class PlayerCardState extends State<PlayerCard>
   }
 
   void _showCurrentList(BuildContext context) {
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (context) => const CurrentList(),
-    );
+    showPlaybackQueueSheet(context);
   }
 }
 

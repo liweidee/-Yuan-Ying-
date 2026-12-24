@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
@@ -6,6 +8,7 @@ import 'package:yuanying/common/widgets/stable_control_semantics.dart';
 import '../models/lx_music_model.dart';
 import '../storage/lx_storage.dart';
 import '../utils/lx_player_helper.dart';
+import '../../music/controllers/music_player_controller.dart';
 
 /// 我喜欢（洛雪收藏）
 class LxFavoritesPage extends StatefulWidget {
@@ -18,11 +21,24 @@ class LxFavoritesPage extends StatefulWidget {
 class _LxFavoritesPageState extends State<LxFavoritesPage> {
   List<LxMusic> _favorites = [];
   bool _loading = true;
+  Worker? _favoriteWorker;
 
   @override
   void initState() {
     super.initState();
     _load();
+    if (Get.isRegistered<MusicPlayerController>()) {
+      _favoriteWorker = ever(
+        Get.find<MusicPlayerController>().favoriteVersion,
+        (_) => unawaited(_load()),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    _favoriteWorker?.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -43,6 +59,9 @@ class _LxFavoritesPageState extends State<LxFavoritesPage> {
       list.removeWhere((e) => e['id'] == music.id);
       await LxStorage.instance.saveFavorites(list);
       await _load();
+      if (Get.isRegistered<MusicPlayerController>()) {
+        Get.find<MusicPlayerController>().notifyFavoriteChanged();
+      }
       SmartDialog.showToast('已移除「${music.name}」');
     } catch (e) {
       SmartDialog.showToast('操作失败: $e');
@@ -285,7 +304,7 @@ class _LxFavoritesPageState extends State<LxFavoritesPage> {
             ListTile(
               leading: Icon(
                 Icons.favorite_rounded,
-                color: colorScheme.error,
+                color: colorScheme.primary,
                 size: 20,
               ),
               title: const Text('取消喜欢'),

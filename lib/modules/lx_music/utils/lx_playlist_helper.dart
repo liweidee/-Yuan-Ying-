@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:get/get.dart';
 
 import 'package:yuanying/modules/lx_music/models/lx_music_model.dart';
 import 'package:yuanying/modules/lx_music/services/lx_songlist_service.dart';
 import 'package:yuanying/modules/lx_music/storage/lx_storage.dart';
 import 'package:yuanying/modules/lx_music/utils/lx_logger.dart';
 import 'package:yuanying/modules/lx_music/utils/lx_player_helper.dart';
+import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
 
 /// 洛雪歌单公共工具
 class LxPlaylistHelper {
@@ -351,10 +353,9 @@ class LxPlaylistHelper {
               leading: Icon(Icons.playlist_play_rounded,
                   color: colorScheme.primary, size: 22),
               title: const Text('下一首播放'),
-              onTap: () {
+              onTap: () async {
                 Navigator.pop(sheetContext);
-                LxPlayerHelper.playList([music], 0);
-                SmartDialog.showToast('已添加到下一首播放');
+                await LxPlayerHelper.playNext(music);
               },
             ),
             ListTile(
@@ -368,7 +369,7 @@ class LxPlaylistHelper {
             ),
             ListTile(
               leading: Icon(Icons.favorite_border_rounded,
-                  color: colorScheme.error, size: 22),
+                  color: colorScheme.primary, size: 22),
               title: const Text('我喜欢'),
               onTap: () async {
                 Navigator.pop(sheetContext);
@@ -395,6 +396,9 @@ class LxPlaylistHelper {
         'addTime': DateTime.now().toIso8601String(),
       });
       await LxStorage.instance.saveFavorites(list);
+      if (Get.isRegistered<MusicPlayerController>()) {
+        Get.find<MusicPlayerController>().notifyFavoriteChanged();
+      }
       SmartDialog.showToast('已添加到「我喜欢」');
     } catch (e) {
       SmartDialog.showToast('添加失败: $e');

@@ -473,13 +473,7 @@ class _State extends State<GlobalPlayerOverlayHost> {
   void _showQueue() {
     final ctx = Get.key.currentState?.overlay?.context;
     if (ctx == null) return;
-    showModalBottomSheet<void>(
-      context: ctx,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Theme.of(ctx).colorScheme.surface,
-      builder: (_) => const PlayerList(),
-    );
+    showPlaybackQueueSheet(ctx);
   }
 }
 
