@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/stable_control_semantics.dart';
 
 import '../../music/controllers/music_player_controller.dart';
 import '../models/lx_music_model.dart';
@@ -275,13 +276,17 @@ class _LxMusicDetailPageState extends State<LxMusicDetailPage> {
                 trackId != null &&
                 trackId.isNotEmpty &&
                 _favCache.contains(trackId);
-            return IconButton(
-              icon: Icon(
-                isFav ? Icons.favorite : Icons.favorite_border,
-                color: isFav ? colorScheme.primary : colorScheme.outline,
+            final label = isFav ? '取消收藏' : '收藏';
+            return StableControlSemantics(
+              label: label,
+              onTap: _toggleFavorite,
+              child: IconButton(
+                icon: Icon(
+                  isFav ? Icons.favorite : Icons.favorite_border,
+                  color: isFav ? colorScheme.primary : colorScheme.outline,
+                ),
+                onPressed: _toggleFavorite,
               ),
-              onPressed: _toggleFavorite,
-              tooltip: isFav ? '取消收藏' : '收藏',
             );
           }),
         ],
@@ -670,8 +675,9 @@ class _CatalogIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: tooltip,
+    return StableControlSemantics(
+      label: tooltip,
+      onTap: onTap,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
@@ -749,8 +755,8 @@ class _CatalogGroupButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: '分组',
+    return Semantics(
+      label: '分组',
       child: InkWell(
         onTap: () async {
           final RenderBox button = context.findRenderObject() as RenderBox;

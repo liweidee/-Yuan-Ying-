@@ -112,11 +112,11 @@ class WebTabTopBar extends StatelessWidget {
                 ),
               ),
             ),
-            _btn(Icons.chevron_left, onBack),
-            _btn(Icons.chevron_right, onForward),
-            _btn(Icons.refresh, onReload),
-            _btn(Icons.fullscreen, onFullscreen),
-            _btn(Icons.apps, onMenu),
+            _btn(Icons.chevron_left, '后退', onBack),
+            _btn(Icons.chevron_right, '前进', onForward),
+            _btn(Icons.refresh, '刷新', onReload),
+            _btn(Icons.fullscreen, '进入全屏', onFullscreen),
+            _btn(Icons.apps, '页面菜单', onMenu),
           ],
         ),
       ],
@@ -128,8 +128,9 @@ class WebTabTopBar extends StatelessWidget {
     );
   }
 
-  Widget _btn(IconData icon, VoidCallback? onTap) {
+  Widget _btn(IconData icon, String tooltip, VoidCallback? onTap) {
     return IconButton(
+      tooltip: tooltip,
       icon: Icon(icon, size: 20),
       onPressed: onTap,
       padding: EdgeInsets.zero,

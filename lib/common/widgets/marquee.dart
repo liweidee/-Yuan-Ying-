@@ -210,7 +210,11 @@ abstract class MarqueeRender extends RenderBox
   }
 
   @override
-  bool get isRepaintBoundary => _ticker._ticker != null;
+  /// 重绘边界必须保持稳定，不能随 ticker 创建或销毁在布局过程中改变。
+  ///
+  /// 从长标题切到短标题时，ticker 会停止；若此时把边界从 true 改成 false，
+  /// 已经进入待绘制列表的 RenderObject 会触发 node.isRepaintBoundary 断言。
+  bool get isRepaintBoundary => true;
 
   void _onTick(Duration elapsed) {
     delta = _simulation!.x(

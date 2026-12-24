@@ -13,6 +13,7 @@ import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/utils/toast_utils.dart';
 import 'package:yuanying/common/widgets/image_viewer/gallery_viewer.dart';
 import 'package:yuanying/common/widgets/image_viewer/hero.dart';
+import 'package:yuanying/common/widgets/stable_control_semantics.dart';
 
 const int kGroupSize = 50;
 
@@ -272,7 +273,8 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
   Future<void> _playAll() async {
     final episodes = _episodes;
     if (episodes.isEmpty) return;
-    if (_hasCurrentQueue(episodes)) {
+    if (_hasCurrentQueue(episodes) &&
+        _controller.currentPlayUrl.value.isNotEmpty) {
       if (_controller.playing.value) {
         Get.toNamed(AppPages.musicPlayer);
       } else {
@@ -322,12 +324,29 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
     return true;
   }
 
+  int? _resumeIndexFor(List<Episode> episodes) {
+    if (episodes.isEmpty) return null;
+    final site =
+        _site ??
+        (Get.isRegistered<SourceManager>()
+            ? Get.find<SourceManager>().currentSite.value
+            : null);
+    return _controller.resolveResumeIndexForDetail(
+      vodId: _vodId,
+      episodes: episodes,
+      explicitIndex: _resumeEpisodeIndex,
+      explicitName: _resumeEpisodeName,
+      apiUrl: site?['api']?.toString(),
+    );
+  }
+
   void _configurePlaybackQueue({
     int initialIndex = 0,
     bool applyResume = false,
   }) {
     final episodes = _episodes;
     if (episodes.isEmpty) return;
+    final resumeIndex = applyResume ? _resumeIndexFor(episodes) : null;
 
     _controller.setChannel('t4');
     if (_directTracks.isNotEmpty) {
@@ -336,7 +355,7 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
         ..setPlaybackSite(_directSite)
         ..setPlaylist(
           List<Episode>.of(episodes),
-          initialIndex: initialIndex,
+          initialIndex: resumeIndex ?? initialIndex,
           vodId: _vodId,
           sourceName: '小程序',
           channel: 't4',
@@ -356,8 +375,7 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
       initialIndex: initialIndex,
       vodId: _vodId,
       sourceName: _playSourceName,
-      resumeEpisodeIndex: applyResume ? _resumeEpisodeIndex : null,
-      resumeEpisodeName: applyResume ? _resumeEpisodeName : null,
+      resumeEpisodeIndex: resumeIndex,
       channel: 't4',
       playbackSite: site ?? currentSite,
       urlFetcher: (episode) async {
@@ -584,13 +602,17 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
                   apiUrl: apiUrl,
                   episodeUrl: episodeUrl,
                 );
-            return IconButton(
-              icon: Icon(
-                isFav ? Icons.favorite : Icons.favorite_border,
-                color: isFav ? colorScheme.primary : colorScheme.outline,
+            final label = isFav ? '取消收藏' : '收藏';
+            return StableControlSemantics(
+              label: label,
+              onTap: _toggleFavorite,
+              child: IconButton(
+                icon: Icon(
+                  isFav ? Icons.favorite : Icons.favorite_border,
+                  color: isFav ? colorScheme.primary : colorScheme.outline,
+                ),
+                onPressed: _toggleFavorite,
               ),
-              onPressed: _toggleFavorite,
-              tooltip: isFav ? '取消收藏' : '收藏',
             );
           }),
         ],
@@ -731,8 +753,18 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
                 ),
                 const SizedBox(height: 10),
                 Obx(() {
+                  // 在条件分支前同步注册依赖，避免 sameQueue 初始为 false
+                  // 时短路，队列和播放状态变化后按钮不刷新。
+                  final _ = _controller.playlist.length;
+                  final _ = _controller.currentChannel.value;
+                  final playing = _controller.playing.value;
+                  final hasPlayUrl =
+                      _controller.currentPlayUrl.value.isNotEmpty;
                   final sameQueue = _hasCurrentQueue(_episodes);
-                  final isPlaying = sameQueue && _controller.playing.value;
+                  final isPlaying = sameQueue && playing;
+                  final canResumeSameQueue = sameQueue && hasPlayUrl;
+                  final canResumeHistory =
+                      canResumeSameQueue || _resumeIndexFor(_episodes) != null;
                   return FilledButton.tonalIcon(
                     onPressed: _playAll,
                     style: FilledButton.styleFrom(
@@ -756,12 +788,9 @@ class _MusicDetailPageState extends State<MusicDetailPage> {
                     label: Text(
                       isPlaying
                           ? '正在播放 · 展开'
-                          : sameQueue
+                          : canResumeHistory
                           ? '继续播放'
-                          : _resumeEpisodeIndex != null ||
-                                (_resumeEpisodeName?.isNotEmpty ?? false)
-                          ? '继续播放历史'
-                          : '播放全部',
+                          : '开始播放',
                     ),
                   );
                 }),
@@ -1050,8 +1079,9 @@ class _CatalogIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: tooltip,
+    return StableControlSemantics(
+      label: tooltip,
+      onTap: onTap,
       child: InkWell(
         onTap: onTap,
         borderRadius: BorderRadius.circular(8),
@@ -1127,8 +1157,8 @@ class _CatalogGroupButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Tooltip(
-      message: '分组',
+    return Semantics(
+      label: '分组',
       child: InkWell(
         onTap: () async {
           final RenderBox button = context.findRenderObject() as RenderBox;

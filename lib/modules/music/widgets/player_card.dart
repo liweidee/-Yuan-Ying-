@@ -2,6 +2,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/stable_slider.dart';
 import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
 import 'package:yuanying/modules/music/models/direct_music_playlist.dart';
 import 'package:yuanying/modules/music/widgets/vinyl_record.dart';
@@ -509,7 +510,7 @@ class PlayerCardState extends State<PlayerCard>
                           child: Text('片头:', style: TextStyle(fontSize: 14)),
                         ),
                         Expanded(
-                          child: Slider(
+                          child: StableSlider(
                             min: 0,
                             max: 300,
                             divisions: 60,
@@ -519,6 +520,7 @@ class PlayerCardState extends State<PlayerCard>
                             inactiveColor: colorScheme.onSurface.withOpacity(
                               0.1,
                             ),
+                            valueFormatter: (value) => '${value.round()} 秒',
                           ),
                         ),
                         SizedBox(
@@ -539,7 +541,7 @@ class PlayerCardState extends State<PlayerCard>
                           child: Text('片尾:', style: TextStyle(fontSize: 14)),
                         ),
                         Expanded(
-                          child: Slider(
+                          child: StableSlider(
                             min: 0,
                             max: 300,
                             divisions: 60,
@@ -549,6 +551,7 @@ class PlayerCardState extends State<PlayerCard>
                             inactiveColor: colorScheme.onSurface.withOpacity(
                               0.1,
                             ),
+                            valueFormatter: (value) => '${value.round()} 秒',
                           ),
                         ),
                         SizedBox(
@@ -1110,27 +1113,26 @@ class PlayerCardState extends State<PlayerCard>
 
         return Column(
           children: [
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackShape: const RoundedRectSliderTrackShape(),
-                trackHeight: 2,
-                thumbShape: const RoundSliderThumbShape(
-                  enabledThumbRadius: 6,
-                  disabledThumbRadius: 6,
-                ),
-                activeTrackColor: colorScheme.primary,
-                inactiveTrackColor: Colors.white.withOpacity(0.3),
-                thumbColor: colorScheme.primary,
-              ),
-              child: Slider(
-                value: progress.clamp(0.0, 1.0),
-                onChanged: (value) {
-                  final target = Duration(
-                    seconds: (value * duration.inSeconds).toInt(),
-                  );
-                  controller.seek(target);
-                },
-              ),
+            StableSlider(
+              value: progress.clamp(0.0, 1.0),
+              min: 0,
+              max: 1,
+              trackHeight: 2,
+              thumbRadius: 6,
+              activeColor: colorScheme.primary,
+              inactiveColor: Colors.white.withOpacity(0.3),
+              semanticLabel: '播放进度',
+              valueFormatter: (value) {
+                final seconds = (value * duration.inSeconds).round();
+                return '${seconds2duration(seconds)} / '
+                    '${seconds2duration(duration.inSeconds)}';
+              },
+              onChanged: (value) {
+                final target = Duration(
+                  seconds: (value * duration.inSeconds).toInt(),
+                );
+                controller.seek(target);
+              },
             ),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -1163,6 +1165,7 @@ class PlayerCardState extends State<PlayerCard>
         const SizedBox(width: 20),
         IconButton(
           iconSize: 36,
+          tooltip: '上一首',
           onPressed: () {
             if (controller.playlist.isEmpty) {
               ToastUtils.show('列表为空');
@@ -1176,6 +1179,11 @@ class PlayerCardState extends State<PlayerCard>
         Obx(
           () => IconButton(
             iconSize: 56,
+            tooltip: controller.isLoading.value
+                ? '正在加载'
+                : controller.playing.value
+                ? '暂停'
+                : '播放',
             onPressed: controller.isLoading.value
                 ? null
                 : controller.togglePlay,
@@ -1199,6 +1207,7 @@ class PlayerCardState extends State<PlayerCard>
         const SizedBox(width: 20),
         IconButton(
           iconSize: 36,
+          tooltip: '下一首',
           onPressed: () {
             if (controller.playlist.isEmpty) {
               ToastUtils.show('列表为空');
@@ -1211,6 +1220,7 @@ class PlayerCardState extends State<PlayerCard>
         const SizedBox(width: 20),
         IconButton(
           iconSize: 28,
+          tooltip: '播放列表',
           onPressed: () => _showCurrentList(context),
           icon: const Icon(Icons.menu, color: Colors.white),
         ),
@@ -1316,6 +1326,7 @@ class _PlayModeButton extends StatelessWidget {
     return Obx(
       () => IconButton(
         iconSize: 28,
+        tooltip: '${controller.playMode.value.name}，点击切换播放模式',
         onPressed: controller.togglePlayMode,
         icon: Icon(
           controller.playMode.value.icon,

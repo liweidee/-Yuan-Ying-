@@ -1,6 +1,7 @@
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/stable_control_semantics.dart';
 
 import '../../../common/widgets/floating_navigation_bar.dart';
 import '../../../common/widgets/bottom_bar_content_insets.dart';
@@ -76,10 +77,13 @@ class _LxMusicPageState extends State<LxMusicPage> {
         extendBody: true,
         resizeToAvoidBottomInset: false,
         appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back_ios_new),
-            onPressed: () => Get.back(),
-            tooltip: '返回',
+          leading: StableControlSemantics(
+            label: '返回',
+            onTap: () => Get.back(),
+            child: IconButton(
+              icon: const Icon(Icons.arrow_back_ios_new),
+              onPressed: () => Get.back(),
+            ),
           ),
           title: Obx(
             () => Text(
@@ -88,20 +92,29 @@ class _LxMusicPageState extends State<LxMusicPage> {
             ),
           ),
           actions: [
-            IconButton(
-              tooltip: '我的歌单',
-              icon: const Icon(Icons.library_music_rounded, size: 22),
-              onPressed: () => Get.to(() => const LxPlaylistPage()),
+            StableControlSemantics(
+              label: '我的歌单',
+              onTap: () => Get.to(() => const LxPlaylistPage()),
+              child: IconButton(
+                icon: const Icon(Icons.library_music_rounded, size: 22),
+                onPressed: () => Get.to(() => const LxPlaylistPage()),
+              ),
             ),
-            IconButton(
-              tooltip: '自定义源',
-              icon: const Icon(Icons.code_rounded, size: 22),
-              onPressed: () => Get.to(() => const LxSourceManagePage()),
+            StableControlSemantics(
+              label: '自定义源',
+              onTap: () => Get.to(() => const LxSourceManagePage()),
+              child: IconButton(
+                icon: const Icon(Icons.code_rounded, size: 22),
+                onPressed: () => Get.to(() => const LxSourceManagePage()),
+              ),
             ),
-            IconButton(
-              tooltip: '调试日志',
-              icon: const Icon(Icons.bug_report_outlined, size: 22),
-              onPressed: () => Get.to(() => const LxDebugLogPage()),
+            StableControlSemantics(
+              label: '调试日志',
+              onTap: () => Get.to(() => const LxDebugLogPage()),
+              child: IconButton(
+                icon: const Icon(Icons.bug_report_outlined, size: 22),
+                onPressed: () => Get.to(() => const LxDebugLogPage()),
+              ),
             ),
             const SizedBox(width: 4),
           ],

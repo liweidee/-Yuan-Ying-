@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/stable_control_semantics.dart';
 
 import '../models/lx_music_model.dart';
 import '../storage/lx_storage.dart';
@@ -52,8 +53,7 @@ class _LxRecentPageState extends State<LxRecentPage> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text('清空',
-                  style: TextStyle(color: colorScheme.error)),
+              child: Text('清空', style: TextStyle(color: colorScheme.error)),
             ),
           ],
         );
@@ -76,27 +76,41 @@ class _LxRecentPageState extends State<LxRecentPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text('最近播放 (${_recent.length})',
-            style: const TextStyle(fontSize: 18)),
+        title: Text(
+          '最近播放 (${_recent.length})',
+          style: const TextStyle(fontSize: 18),
+        ),
         actions: [
           if (_recent.isNotEmpty) ...[
-            IconButton(
-              tooltip: '随机播放',
-              icon: const Icon(Icons.shuffle_rounded, size: 20),
-              onPressed: () {
+            StableControlSemantics(
+              label: '随机播放',
+              onTap: () {
                 final shuffled = List<LxMusic>.from(_recent)..shuffle();
                 LxPlayerHelper.playList(shuffled, 0);
               },
+              child: IconButton(
+                icon: const Icon(Icons.shuffle_rounded, size: 20),
+                onPressed: () {
+                  final shuffled = List<LxMusic>.from(_recent)..shuffle();
+                  LxPlayerHelper.playList(shuffled, 0);
+                },
+              ),
             ),
-            IconButton(
-              tooltip: '播放全部',
-              icon: const Icon(Icons.play_circle_outline_rounded, size: 20),
-              onPressed: () => LxPlayerHelper.playList(_recent, 0),
+            StableControlSemantics(
+              label: '播放全部',
+              onTap: () => LxPlayerHelper.playList(_recent, 0),
+              child: IconButton(
+                icon: const Icon(Icons.play_circle_outline_rounded, size: 20),
+                onPressed: () => LxPlayerHelper.playList(_recent, 0),
+              ),
             ),
-            IconButton(
-              tooltip: '清空',
-              icon: const Icon(Icons.delete_outline_rounded, size: 20),
-              onPressed: _clear,
+            StableControlSemantics(
+              label: '清空',
+              onTap: _clear,
+              child: IconButton(
+                icon: const Icon(Icons.delete_outline_rounded, size: 20),
+                onPressed: _clear,
+              ),
             ),
           ],
         ],
@@ -104,8 +118,8 @@ class _LxRecentPageState extends State<LxRecentPage> {
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _recent.isEmpty
-              ? _buildEmpty(colorScheme)
-              : _buildList(colorScheme),
+          ? _buildEmpty(colorScheme)
+          : _buildList(colorScheme),
     );
   }
 
@@ -121,13 +135,17 @@ class _LxRecentPageState extends State<LxRecentPage> {
               color: colorScheme.primaryContainer.withValues(alpha: 0.3),
               borderRadius: BorderRadius.circular(24),
             ),
-            child: Icon(Icons.history_rounded,
-                size: 40, color: colorScheme.primary),
+            child: Icon(
+              Icons.history_rounded,
+              size: 40,
+              color: colorScheme.primary,
+            ),
           ),
           const SizedBox(height: 20),
-          Text('暂无播放记录',
-              style: TextStyle(
-                  color: colorScheme.onSurfaceVariant, fontSize: 15)),
+          Text(
+            '暂无播放记录',
+            style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 15),
+          ),
         ],
       ),
     );
@@ -146,31 +164,43 @@ class _LxRecentPageState extends State<LxRecentPage> {
             borderRadius: BorderRadius.circular(16),
             clipBehavior: Clip.antiAlias,
             child: ListTile(
-              contentPadding:
-                  const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 4,
+              ),
               leading: ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: song.imgUrl != null && song.imgUrl!.isNotEmpty
-                    ? Image.network(song.imgUrl!,
+                    ? Image.network(
+                        song.imgUrl!,
                         width: 44,
                         height: 44,
                         fit: BoxFit.cover,
-                        errorBuilder: (_, __, ___) => _thumb(colorScheme))
+                        errorBuilder: (_, __, ___) => _thumb(colorScheme),
+                      )
                     : _thumb(colorScheme),
               ),
-              title: Text(song.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style:
-                      TextStyle(color: colorScheme.onSurface, fontSize: 14)),
-              subtitle: Text(song.singer,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      color: colorScheme.onSurfaceVariant, fontSize: 12)),
+              title: Text(
+                song.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: colorScheme.onSurface, fontSize: 14),
+              ),
+              subtitle: Text(
+                song.singer,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: colorScheme.onSurfaceVariant,
+                  fontSize: 12,
+                ),
+              ),
               trailing: IconButton(
-                icon: Icon(Icons.delete_outline_rounded,
-                    color: colorScheme.outline, size: 20),
+                icon: Icon(
+                  Icons.delete_outline_rounded,
+                  color: colorScheme.outline,
+                  size: 20,
+                ),
                 onPressed: () => _removeOne(song),
               ),
               onTap: () => LxPlayerHelper.playList(_recent, index),
@@ -187,8 +217,11 @@ class _LxRecentPageState extends State<LxRecentPage> {
       height: 44,
       color: colorScheme.primaryContainer.withValues(alpha: 0.3),
       alignment: Alignment.center,
-      child: Icon(Icons.music_note_rounded,
-          color: colorScheme.primary, size: 20),
+      child: Icon(
+        Icons.music_note_rounded,
+        color: colorScheme.primary,
+        size: 20,
+      ),
     );
   }
 }

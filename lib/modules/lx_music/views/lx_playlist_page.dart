@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/stable_control_semantics.dart';
 
 import 'package:yuanying/modules/lx_music/models/lx_music_model.dart';
 import 'package:yuanying/modules/lx_music/models/lx_songlist_model.dart';
@@ -47,12 +48,15 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
     setState(() => _loadingRecommend = true);
     try {
       final page = DateTime.now().millisecondsSinceEpoch % 6;
-      final lists = await LxSonglistService.instance
-          .getQQRecommendSonglists(page: page, pageSize: 20);
+      final lists = await LxSonglistService.instance.getQQRecommendSonglists(
+        page: page,
+        pageSize: 20,
+      );
       if (mounted && lists.isNotEmpty) {
         setState(() => _qqRecommendations = lists);
       }
-    } catch (_) {} finally {
+    } catch (_) {
+    } finally {
       if (mounted) setState(() => _loadingRecommend = false);
     }
   }
@@ -63,13 +67,11 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
       .where((p) => (p['id']?.toString() ?? '').startsWith('import_'))
       .toList();
 
-  List<Map<String, dynamic>> get _customPlaylists => _allPlaylists
-      .where((p) {
-        final id = p['id']?.toString() ?? '';
-        return id.startsWith('userlist_') ||
-            (!id.startsWith('import_') && !id.startsWith('fav_'));
-      })
-      .toList();
+  List<Map<String, dynamic>> get _customPlaylists => _allPlaylists.where((p) {
+    final id = p['id']?.toString() ?? '';
+    return id.startsWith('userlist_') ||
+        (!id.startsWith('import_') && !id.startsWith('fav_'));
+  }).toList();
 
   // ==================== 操作 ====================
 
@@ -108,8 +110,7 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child:
-                  Text('删除', style: TextStyle(color: colorScheme.error)),
+              child: Text('删除', style: TextStyle(color: colorScheme.error)),
             ),
           ],
         );
@@ -129,8 +130,7 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
     final name = await _showRenameDialog(playlist['name']?.toString() ?? '');
     if (name == null || name.isEmpty) return;
     try {
-      await LxStorage.instance
-          .renamePlaylist(playlist['id'].toString(), name);
+      await LxStorage.instance.renamePlaylist(playlist['id'].toString(), name);
       await _load();
       SmartDialog.showToast('已重命名');
     } catch (e) {
@@ -163,8 +163,7 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-              child: Text('保存',
-                  style: TextStyle(color: colorScheme.primary)),
+              child: Text('保存', style: TextStyle(color: colorScheme.primary)),
             ),
           ],
         );
@@ -180,10 +179,12 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
   }
 
   void _openPlaylistDetail(Map<String, dynamic> playlist) {
-    Get.to(() => _LxPlaylistDetailPage(
-          playlistId: playlist['id'].toString(),
-          playlistName: playlist['name']?.toString() ?? '歌单',
-        ))?.then((_) => _load());
+    Get.to(
+      () => _LxPlaylistDetailPage(
+        playlistId: playlist['id'].toString(),
+        playlistName: playlist['name']?.toString() ?? '歌单',
+      ),
+    )?.then((_) => _load());
   }
 
   void _openFavorites() {
@@ -195,11 +196,14 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
   }
 
   void _openSonglistDetail(LxSonglistInfo info) {
-    Get.toNamed('/lx_songlist_detail', arguments: {
-      'songlistId': info.id,
-      'songlistName': info.name,
-      'source': info.source,
-    });
+    Get.toNamed(
+      '/lx_songlist_detail',
+      arguments: {
+        'songlistId': info.id,
+        'songlistName': info.name,
+        'source': info.source,
+      },
+    );
   }
 
   // ==================== Build ====================
@@ -212,15 +216,21 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
       appBar: AppBar(
         title: const Text('我的歌单', style: TextStyle(fontSize: 18)),
         actions: [
-          IconButton(
-            tooltip: '导入歌单',
-            icon: const Icon(Icons.download_rounded, size: 22),
-            onPressed: _importPlaylist,
+          StableControlSemantics(
+            label: '导入歌单',
+            onTap: _importPlaylist,
+            child: IconButton(
+              icon: const Icon(Icons.download_rounded, size: 22),
+              onPressed: _importPlaylist,
+            ),
           ),
-          IconButton(
-            tooltip: '新建歌单',
-            icon: const Icon(Icons.add_rounded, size: 26),
-            onPressed: _createPlaylist,
+          StableControlSemantics(
+            label: '新建歌单',
+            onTap: _createPlaylist,
+            child: IconButton(
+              icon: const Icon(Icons.add_rounded, size: 26),
+              onPressed: _createPlaylist,
+            ),
           ),
           const SizedBox(width: 4),
         ],
@@ -292,18 +302,24 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
                             width: 64,
                             height: 64,
                             decoration: BoxDecoration(
-                              color: colorScheme.primaryContainer
-                                  .withValues(alpha: 0.3),
+                              color: colorScheme.primaryContainer.withValues(
+                                alpha: 0.3,
+                              ),
                               borderRadius: BorderRadius.circular(20),
                             ),
-                            child: Icon(Icons.queue_music_rounded,
-                                size: 32, color: colorScheme.primary),
+                            child: Icon(
+                              Icons.queue_music_rounded,
+                              size: 32,
+                              color: colorScheme.primary,
+                            ),
                           ),
                           const SizedBox(height: 16),
                           Text(
                             '点击右上角 + 新建，或从下方推荐导入',
                             style: TextStyle(
-                                color: colorScheme.outline, fontSize: 13),
+                              color: colorScheme.outline,
+                              fontSize: 13,
+                            ),
                           ),
                         ],
                       ),
@@ -350,8 +366,7 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
       clipBehavior: Clip.antiAlias,
       child: ListTile(
         onTap: onTap,
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
         leading: Container(
           width: 40,
           height: 40,
@@ -362,16 +377,25 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
           alignment: Alignment.center,
           child: Icon(icon, color: colorScheme.onSurfaceVariant, size: 20),
         ),
-        title: Text(title,
-            style: TextStyle(color: colorScheme.onSurface, fontSize: 14)),
+        title: Text(
+          title,
+          style: TextStyle(color: colorScheme.onSurface, fontSize: 14),
+        ),
         subtitle: subtitle != null
-            ? Text(subtitle,
+            ? Text(
+                subtitle,
                 style: TextStyle(
-                    color: colorScheme.onSurfaceVariant, fontSize: 12))
+                  color: colorScheme.onSurfaceVariant,
+                  fontSize: 12,
+                ),
+              )
             : null,
         trailing: onTap != null
-            ? Icon(Icons.chevron_right_rounded,
-                color: colorScheme.outline, size: 20)
+            ? Icon(
+                Icons.chevron_right_rounded,
+                color: colorScheme.outline,
+                size: 20,
+              )
             : null,
       ),
     );
@@ -387,8 +411,7 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
       borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: ListTile(
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         leading: Container(
           width: 44,
           height: 44,
@@ -402,12 +425,16 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
                   cover,
                   fit: BoxFit.cover,
                   errorBuilder: (_, __, ___) => Icon(
-                      Icons.queue_music_rounded,
-                      color: colorScheme.primary,
-                      size: 22),
+                    Icons.queue_music_rounded,
+                    color: colorScheme.primary,
+                    size: 22,
+                  ),
                 )
-              : Icon(Icons.queue_music_rounded,
-                  color: colorScheme.primary, size: 22),
+              : Icon(
+                  Icons.queue_music_rounded,
+                  color: colorScheme.primary,
+                  size: 22,
+                ),
         ),
         title: Text(
           p['name']?.toString() ?? '未命名',
@@ -417,12 +444,14 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
         ),
         subtitle: Text(
           '$songs 首',
-          style: TextStyle(
-              color: colorScheme.onSurfaceVariant, fontSize: 12),
+          style: TextStyle(color: colorScheme.onSurfaceVariant, fontSize: 12),
         ),
         trailing: PopupMenuButton<String>(
-          icon: Icon(Icons.more_vert_rounded,
-              color: colorScheme.outline, size: 20),
+          icon: Icon(
+            Icons.more_vert_rounded,
+            color: colorScheme.outline,
+            size: 20,
+          ),
           tooltip: '',
           onSelected: (v) {
             if (v == 'rename') _renamePlaylist(p);
@@ -446,8 +475,7 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
       children: [
         Row(
           children: [
-            Icon(Icons.explore_rounded,
-                color: colorScheme.primary, size: 18),
+            Icon(Icons.explore_rounded, color: colorScheme.primary, size: 18),
             const SizedBox(width: 6),
             Text(
               '在线歌单推荐',
@@ -461,8 +489,10 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
             GestureDetector(
               onTap: _loadQQRecommendations,
               child: Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
                 decoration: BoxDecoration(
                   color: colorScheme.surfaceContainerLow,
                   borderRadius: BorderRadius.circular(10),
@@ -470,12 +500,19 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.refresh_rounded,
-                        color: colorScheme.primary, size: 14),
+                    Icon(
+                      Icons.refresh_rounded,
+                      color: colorScheme.primary,
+                      size: 14,
+                    ),
                     const SizedBox(width: 4),
-                    Text('换一批',
-                        style: TextStyle(
-                            color: colorScheme.primary, fontSize: 11)),
+                    Text(
+                      '换一批',
+                      style: TextStyle(
+                        color: colorScheme.primary,
+                        fontSize: 11,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -487,16 +524,20 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
           SizedBox(
             height: 160,
             child: Center(
-                child: CircularProgressIndicator(
-                    strokeWidth: 2, color: colorScheme.primary)),
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: colorScheme.primary,
+              ),
+            ),
           )
         else if (_qqRecommendations.isEmpty)
           Container(
             height: 120,
             alignment: Alignment.center,
-            child: Text('推荐加载失败，点击"换一批"重试',
-                style:
-                    TextStyle(color: colorScheme.outline, fontSize: 12)),
+            child: Text(
+              '推荐加载失败，点击"换一批"重试',
+              style: TextStyle(color: colorScheme.outline, fontSize: 12),
+            ),
           )
         else
           SizedBox(
@@ -530,7 +571,8 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
                                       fit: BoxFit.cover,
                                       errorBuilder: (_, __, ___) =>
                                           _playlistCoverPlaceholder(
-                                              colorScheme),
+                                            colorScheme,
+                                          ),
                                     )
                                   : _playlistCoverPlaceholder(colorScheme),
                             ),
@@ -543,12 +585,14 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
                                   width: 30,
                                   height: 30,
                                   decoration: BoxDecoration(
-                                    color:
-                                        Colors.black.withValues(alpha: 0.55),
+                                    color: Colors.black.withValues(alpha: 0.55),
                                     shape: BoxShape.circle,
                                   ),
-                                  child: const Icon(Icons.add_rounded,
-                                      color: Colors.white, size: 18),
+                                  child: const Icon(
+                                    Icons.add_rounded,
+                                    color: Colors.white,
+                                    size: 18,
+                                  ),
                                 ),
                               ),
                             ),
@@ -580,8 +624,11 @@ class _LxPlaylistPageState extends State<LxPlaylistPage> {
     return Container(
       color: colorScheme.primaryContainer.withValues(alpha: 0.3),
       alignment: Alignment.center,
-      child: Icon(Icons.queue_music_rounded,
-          color: colorScheme.primary, size: 32),
+      child: Icon(
+        Icons.queue_music_rounded,
+        color: colorScheme.primary,
+        size: 32,
+      ),
     );
   }
 
@@ -697,8 +744,10 @@ class _LxPlaylistDetailPageState extends State<_LxPlaylistDetailPage> {
   }
 
   Future<void> _removeSong(LxMusic music) async {
-    await LxStorage.instance
-        .removeSongFromPlaylist(widget.playlistId, music.id);
+    await LxStorage.instance.removeSongFromPlaylist(
+      widget.playlistId,
+      music.id,
+    );
     await _load();
   }
 
@@ -709,99 +758,116 @@ class _LxPlaylistDetailPageState extends State<_LxPlaylistDetailPage> {
     return Scaffold(
       // backgroundColor: colorScheme.surface,
       appBar: AppBar(
-        title: Text('$_title (${_songs.length})',
-            style: const TextStyle(fontSize: 18)),
+        title: Text(
+          '$_title (${_songs.length})',
+          style: const TextStyle(fontSize: 18),
+        ),
         centerTitle: false,
         // backgroundColor: colorScheme.surface,
         // foregroundColor: colorScheme.onSurface,
         elevation: 0,
         actions: [
           if (_songs.isNotEmpty)
-            IconButton(
-              tooltip: '播放全部',
-              icon: const Icon(Icons.play_circle_outline_rounded, size: 22),
-              onPressed: () => LxPlayerHelper.playList(_songs, 0),
+            StableControlSemantics(
+              label: '播放全部',
+              onTap: () => LxPlayerHelper.playList(_songs, 0),
+              child: IconButton(
+                icon: const Icon(Icons.play_circle_outline_rounded, size: 22),
+                onPressed: () => LxPlayerHelper.playList(_songs, 0),
+              ),
             ),
         ],
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : _songs.isEmpty
-              ? Center(
-                  child: Text('歌单为空',
-                      style: TextStyle(color: colorScheme.outline)))
-              : ListView.builder(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  itemCount: _songs.length,
-                  itemBuilder: (context, index) {
-                    final song = _songs[index];
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Material(
-                        color: colorScheme.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(12),
-                        clipBehavior: Clip.antiAlias,
-                        child: ListTile(
-                          contentPadding: const EdgeInsets.symmetric(
-                              horizontal: 10, vertical: 2),
-                          leading: ClipRRect(
-                            borderRadius: BorderRadius.circular(8),
-                            child: song.imgUrl != null &&
-                                    song.imgUrl!.isNotEmpty
-                                ? Image.network(song.imgUrl!,
-                                    width: 48,
-                                    height: 48,
-                                    fit: BoxFit.cover,
-                                    errorBuilder: (_, __, ___) =>
-                                        _thumb(colorScheme))
-                                : _thumb(colorScheme),
-                          ),
-                          title: Text(
-                            song.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                color: colorScheme.onSurface, fontSize: 14),
-                          ),
-                          subtitle: Text(
-                            song.singer,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                                color: colorScheme.onSurfaceVariant,
-                                fontSize: 12),
-                          ),
-                          trailing: PopupMenuButton<String>(
-                            icon: Icon(Icons.more_vert_rounded,
-                                color: colorScheme.outline, size: 20),
-                            tooltip: '',
-                            onSelected: (v) {
-                              if (v == 'remove') _removeSong(song);
-                              if (v == 'add') {
-                                LxPlaylistHelper.showAddToPlaylistSheet(
-                                    context, song);
-                              }
-                              if (v == 'play') {
-                                LxPlayerHelper.playList(_songs, index);
-                              }
-                            },
-                            itemBuilder: (context) => [
-                              const PopupMenuItem(
-                                  value: 'play', child: Text('播放')),
-                              const PopupMenuItem(
-                                  value: 'add', child: Text('添加到其它歌单')),
-                              const PopupMenuItem(
-                                  value: 'remove', child: Text('从列表移除')),
-                            ],
-                          ),
-                          onTap: () =>
-                              LxPlayerHelper.playList(_songs, index),
+          ? Center(
+              child: Text('歌单为空', style: TextStyle(color: colorScheme.outline)),
+            )
+          : ListView.builder(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              itemCount: _songs.length,
+              itemBuilder: (context, index) {
+                final song = _songs[index];
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Material(
+                    color: colorScheme.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(12),
+                    clipBehavior: Clip.antiAlias,
+                    child: ListTile(
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 2,
+                      ),
+                      leading: ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: song.imgUrl != null && song.imgUrl!.isNotEmpty
+                            ? Image.network(
+                                song.imgUrl!,
+                                width: 48,
+                                height: 48,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) =>
+                                    _thumb(colorScheme),
+                              )
+                            : _thumb(colorScheme),
+                      ),
+                      title: Text(
+                        song.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colorScheme.onSurface,
+                          fontSize: 14,
                         ),
                       ),
-                    );
-                  },
-                ),
+                      subtitle: Text(
+                        song.singer,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: colorScheme.onSurfaceVariant,
+                          fontSize: 12,
+                        ),
+                      ),
+                      trailing: PopupMenuButton<String>(
+                        icon: Icon(
+                          Icons.more_vert_rounded,
+                          color: colorScheme.outline,
+                          size: 20,
+                        ),
+                        tooltip: '',
+                        onSelected: (v) {
+                          if (v == 'remove') _removeSong(song);
+                          if (v == 'add') {
+                            LxPlaylistHelper.showAddToPlaylistSheet(
+                              context,
+                              song,
+                            );
+                          }
+                          if (v == 'play') {
+                            LxPlayerHelper.playList(_songs, index);
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          const PopupMenuItem(value: 'play', child: Text('播放')),
+                          const PopupMenuItem(
+                            value: 'add',
+                            child: Text('添加到其它歌单'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'remove',
+                            child: Text('从列表移除'),
+                          ),
+                        ],
+                      ),
+                      onTap: () => LxPlayerHelper.playList(_songs, index),
+                    ),
+                  ),
+                );
+              },
+            ),
     );
   }
 
@@ -811,8 +877,11 @@ class _LxPlaylistDetailPageState extends State<_LxPlaylistDetailPage> {
       height: 48,
       color: colorScheme.primaryContainer.withValues(alpha: 0.3),
       alignment: Alignment.center,
-      child: Icon(Icons.music_note_rounded,
-          color: colorScheme.primary, size: 20),
+      child: Icon(
+        Icons.music_note_rounded,
+        color: colorScheme.primary,
+        size: 20,
+      ),
     );
   }
 }

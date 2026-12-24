@@ -217,6 +217,56 @@ class MusicPlayerController extends GetxController {
     await _handler.player.init();
   }
 
+  /// 解析音乐详情可恢复的曲目索引。
+  ///
+  /// 按钮展示和实际播放必须使用同一份结果：优先使用历史/收藏入口传入的
+  /// 有效曲目，其次匹配当前源的成功播放历史，最后回落到按详情保存的索引。
+  /// 任何越界索引或已不存在的曲目名都不会被当作有效恢复记录。
+  int? resolveResumeIndexForDetail({
+    required String vodId,
+    required List<Episode> episodes,
+    int? explicitIndex,
+    String? explicitName,
+    String? apiUrl,
+  }) {
+    if (vodId.isEmpty || episodes.isEmpty) return null;
+
+    int? matchIndex(int? value) {
+      if (value == null || value < 0 || value >= episodes.length) return null;
+      return value;
+    }
+
+    int? matchName(String? value) {
+      final name = value?.trim() ?? '';
+      if (name.isEmpty) return null;
+      final index = episodes.indexWhere((episode) => episode.name == name);
+      return index >= 0 ? index : null;
+    }
+
+    final explicit = matchName(explicitName) ?? matchIndex(explicitIndex);
+    if (explicit != null) return explicit;
+
+    if (_supportsHistory) {
+      final normalizedApiUrl = apiUrl?.trim() ?? '';
+      if (normalizedApiUrl.isNotEmpty) {
+        for (final item in GStorage.getHistory()) {
+          if (item['vod_id']?.toString() != vodId ||
+              item['api_url']?.toString() != normalizedApiUrl ||
+              item['detail_type']?.toString() != DetailType.audio) {
+            continue;
+          }
+          final episodeIndex = item['episode_index'];
+          final history =
+              matchName(item['episode_name']?.toString()) ??
+              matchIndex(episodeIndex is num ? episodeIndex.toInt() : null);
+          if (history != null) return history;
+        }
+      }
+    }
+
+    return matchIndex(_loadCurrentIndex(vodId));
+  }
+
   // ===== 播放列表 =====
   void setPlaylist(
     List<Episode> episodes, {

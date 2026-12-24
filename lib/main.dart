@@ -772,7 +772,7 @@ class MyApp extends StatelessWidget {
         final baseContent = Stack(
           children: [
             Positioned.fill(child: child ?? const SizedBox.shrink()),
-            const GlobalPlayerOverlayHost(),
+            const GlobalPlayerOverlayPortal(),
           ],
         );
         Widget app = FlutterSmartDialog.init(

@@ -640,21 +640,25 @@ class _HomePageState extends CommonPageState<HomePage>
             mainAxisSize: MainAxisSize.min,
             children: [
               IconButton(
+                tooltip: '搜索',
                 icon: const Icon(Icons.search, size: 22),
                 onPressed: () => Get.toNamed(AppPages.search),
                 splashRadius: 22,
               ),
               IconButton(
+                tooltip: '推送',
                 icon: const Icon(Icons.send, size: 20),
                 onPressed: _showPushDialog,
                 splashRadius: 20,
               ),
               IconButton(
+                tooltip: '播放历史',
                 icon: const Icon(Icons.history, size: 22),
                 onPressed: () => Get.toNamed(AppPages.history),
                 splashRadius: 22,
               ),
               IconButton(
+                tooltip: '收藏',
                 icon: const Icon(Icons.favorite_border, size: 22),
                 onPressed: () => Get.toNamed(AppPages.favorite),
                 splashRadius: 22,
@@ -1200,6 +1204,7 @@ class _HomePageState extends CommonPageState<HomePage>
                         size: 20,
                       ),
                       onPressed: () => controller.toggleFilterBar(siteKey),
+                      tooltip: showFilter ? '隐藏筛选' : '筛选',
                       splashRadius: 20,
                     );
                   }),
@@ -1227,6 +1232,7 @@ class _HomePageState extends CommonPageState<HomePage>
                     ),
                     icon: const Icon(Icons.expand_more, size: 20),
                     onPressed: () => _showAllCategoriesDialog(context),
+                    tooltip: '全部分类',
                     splashRadius: 20,
                   ),
                 ],

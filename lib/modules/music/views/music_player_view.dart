@@ -273,17 +273,19 @@ class MusicPlayerView extends StatelessWidget {
               // 关闭按钮（调用方传入 onClose 时显示）
               if (onClose != null) ...[
                 const SizedBox(width: 2),
-                IconButton(
-                  iconSize: 22,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
+                Semantics(
+                  label: '关闭',
+                  child: IconButton(
+                    iconSize: 22,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(
+                      minWidth: 32,
+                      minHeight: 32,
+                    ),
+                    color: colorScheme.outline,
+                    icon: const Icon(Icons.close_rounded, size: 20),
+                    onPressed: onClose,
                   ),
-                  color: colorScheme.outline,
-                  tooltip: '关闭',
-                  icon: const Icon(Icons.close_rounded, size: 20),
-                  onPressed: onClose,
                 ),
               ],
             ],
@@ -432,14 +434,19 @@ class MusicPlayerView extends StatelessWidget {
             // 关闭按钮（调用方传入 onClose 时显示）
             if (onClose != null) ...[
               const SizedBox(width: 1),
-              IconButton(
-                iconSize: 22,
-                padding: EdgeInsets.zero,
-                constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-                color: colorScheme.outline,
-                tooltip: '关闭',
-                icon: const Icon(Icons.close_rounded, size: 20),
-                onPressed: onClose,
+              Semantics(
+                label: '关闭',
+                child: IconButton(
+                  iconSize: 22,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 28,
+                    minHeight: 28,
+                  ),
+                  color: colorScheme.outline,
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                  onPressed: onClose,
+                ),
               ),
             ],
           ],
@@ -466,35 +473,39 @@ class MusicPlayerView extends StatelessWidget {
       }
       if (controller.hasExternalFavorite) {
         final isFav = controller.externalFavorite.value;
-        return IconButton(
-          iconSize: 22,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-          color: isFav
-              ? colorScheme.primary
-              : colorScheme.outline.withValues(alpha: 0.6),
-          tooltip: isFav ? '取消收藏' : '收藏',
-          icon: Icon(
-            isFav ? Icons.favorite : Icons.favorite_border,
-            size: 20,
+        return Semantics(
+          label: isFav ? '取消收藏' : '收藏',
+          child: IconButton(
+            iconSize: 22,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            color: isFav
+                ? colorScheme.primary
+                : colorScheme.outline.withValues(alpha: 0.6),
+            icon: Icon(
+              isFav ? Icons.favorite : Icons.favorite_border,
+              size: 20,
+            ),
+            onPressed: () async {
+              final next = await controller.toggleExternalFavorite();
+              if (next != null) {
+                SmartDialog.showToast(next ? '已收藏' : '已取消收藏');
+              }
+            },
           ),
-          onPressed: () async {
-            final next = await controller.toggleExternalFavorite();
-            if (next != null) {
-              SmartDialog.showToast(next ? '已收藏' : '已取消收藏');
-            }
-          },
         );
       }
       if (!controller.supportsFavorite) {
-        return IconButton(
-          iconSize: 22,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
-          color: colorScheme.outline.withValues(alpha: 0.6),
-          tooltip: '小程序暂不支持收藏',
-          icon: const Icon(Icons.favorite_border, size: 20),
-          onPressed: () => SmartDialog.showToast('小程序暂不支持收藏'),
+        return Semantics(
+          label: '小程序暂不支持收藏',
+          child: IconButton(
+            iconSize: 22,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+            color: colorScheme.outline.withValues(alpha: 0.6),
+            icon: const Icon(Icons.favorite_border, size: 20),
+            onPressed: () => SmartDialog.showToast('小程序暂不支持收藏'),
+          ),
         );
       }
 

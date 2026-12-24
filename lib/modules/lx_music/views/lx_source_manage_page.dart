@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:flutter/services.dart';
+import 'package:yuanying/common/widgets/stable_control_semantics.dart';
 
 import 'package:yuanying/modules/lx_music/controllers/lx_source_controller.dart';
 import 'package:yuanying/modules/lx_music/models/lx_script_model.dart';
@@ -42,10 +43,11 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
                 const SizedBox(width: 8),
                 Container(
                   padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 2),
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
-                    color:
-                        colorScheme.primaryContainer.withValues(alpha: 0.4),
+                    color: colorScheme.primaryContainer.withValues(alpha: 0.4),
                     borderRadius: BorderRadius.circular(10),
                   ),
                   child: Text(
@@ -62,15 +64,21 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
           );
         }),
         actions: [
-          IconButton(
-            tooltip: '调试日志',
-            icon: const Icon(Icons.bug_report_outlined, size: 22),
-            onPressed: () => Get.to(() => const LxDebugLogPage()),
+          StableControlSemantics(
+            label: '调试日志',
+            onTap: () => Get.to(() => const LxDebugLogPage()),
+            child: IconButton(
+              icon: const Icon(Icons.bug_report_outlined, size: 22),
+              onPressed: () => Get.to(() => const LxDebugLogPage()),
+            ),
           ),
-          IconButton(
-            tooltip: '导入脚本',
-            icon: const Icon(Icons.add_rounded, size: 26),
-            onPressed: () => _showImportOptions(context),
+          StableControlSemantics(
+            label: '导入脚本',
+            onTap: () => _showImportOptions(context),
+            child: IconButton(
+              icon: const Icon(Icons.add_rounded, size: 26),
+              onPressed: () => _showImportOptions(context),
+            ),
           ),
           const SizedBox(width: 4),
         ],
@@ -101,15 +109,23 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
           ],
         );
       }),
-      floatingActionButton: Obx(() => _controller.isActive.value
-          ? FloatingActionButton(
-              backgroundColor: colorScheme.error,
-              tooltip: '停用当前脚本',
-              onPressed: _deactivate,
-              child: Icon(Icons.stop_rounded,
-                  color: colorScheme.onError, size: 28),
-            )
-          : const SizedBox.shrink()),
+      floatingActionButton: Obx(
+        () => _controller.isActive.value
+            ? StableControlSemantics(
+                label: '停用当前脚本',
+                onTap: _deactivate,
+                child: FloatingActionButton(
+                  backgroundColor: colorScheme.error,
+                  onPressed: _deactivate,
+                  child: Icon(
+                    Icons.stop_rounded,
+                    color: colorScheme.onError,
+                    size: 28,
+                  ),
+                ),
+              )
+            : const SizedBox.shrink(),
+      ),
     );
   }
 
@@ -122,11 +138,15 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
         children: [
           Icon(Icons.code_rounded, size: 64, color: colorScheme.outline),
           const SizedBox(height: 16),
-          Text('暂无自定义源脚本',
-              style: TextStyle(color: colorScheme.onSurfaceVariant)),
+          Text(
+            '暂无自定义源脚本',
+            style: TextStyle(color: colorScheme.onSurfaceVariant),
+          ),
           const SizedBox(height: 8),
-          Text('导入洛雪音乐 JS 脚本以启用在线音源',
-              style: TextStyle(color: colorScheme.outline, fontSize: 12)),
+          Text(
+            '导入洛雪音乐 JS 脚本以启用在线音源',
+            style: TextStyle(color: colorScheme.outline, fontSize: 12),
+          ),
           const SizedBox(height: 24),
           ElevatedButton.icon(
             onPressed: () => _showImportOptions(context),
@@ -135,10 +155,10 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
             style: ElevatedButton.styleFrom(
               backgroundColor: colorScheme.primary,
               foregroundColor: colorScheme.onPrimary,
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
               shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14)),
+                borderRadius: BorderRadius.circular(14),
+              ),
             ),
           ),
         ],
@@ -174,8 +194,11 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
           children: [
             Row(
               children: [
-                Icon(Icons.check_circle_rounded,
-                    color: colorScheme.primary, size: 18),
+                Icon(
+                  Icons.check_circle_rounded,
+                  color: colorScheme.primary,
+                  size: 18,
+                ),
                 const SizedBox(width: 6),
                 Text(
                   '当前激活',
@@ -212,8 +235,7 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
               runSpacing: 6,
               children: [
                 _buildChip('v${cur.version}', colorScheme),
-                if (cur.author.isNotEmpty)
-                  _buildChip(cur.author, colorScheme),
+                if (cur.author.isNotEmpty) _buildChip(cur.author, colorScheme),
               ],
             ),
           ],
@@ -236,8 +258,7 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
         child: InkWell(
           onTap: () => _showScriptDetail(script),
           child: Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.center,
               children: [
@@ -321,8 +342,7 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
                         size: 20,
                       ),
                       tooltip: '',
-                      onSelected: (value) =>
-                          _handleMenuAction(value, script),
+                      onSelected: (value) => _handleMenuAction(value, script),
                       itemBuilder: (context) => [
                         const PopupMenuItem(
                           value: 'detail',
@@ -370,11 +390,13 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
                           value: 'delete',
                           child: Row(
                             children: [
-                              Icon(Icons.delete_outline_rounded,
-                                  size: 18, color: Colors.red),
+                              Icon(
+                                Icons.delete_outline_rounded,
+                                size: 18,
+                                color: Colors.red,
+                              ),
                               SizedBox(width: 8),
-                              Text('删除',
-                                  style: TextStyle(color: Colors.red)),
+                              Text('删除', style: TextStyle(color: Colors.red)),
                             ],
                           ),
                         ),
@@ -397,8 +419,10 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
         color: colorScheme.surfaceContainerHighest,
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Text(label,
-          style: TextStyle(color: colorScheme.outline, fontSize: 10)),
+      child: Text(
+        label,
+        style: TextStyle(color: colorScheme.outline, fontSize: 10),
+      ),
     );
   }
 
@@ -463,8 +487,7 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text('删除',
-                  style: TextStyle(color: colorScheme.error)),
+              child: Text('删除', style: TextStyle(color: colorScheme.error)),
             ),
           ],
         );
@@ -572,8 +595,11 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
                       _detailRow('版本', script.version, colorScheme),
                       _detailRow('作者', script.author, colorScheme),
                       _detailRow('主页', script.homepage, colorScheme),
-                      _detailRow('导入时间', _formatTime(script.importedAt),
-                          colorScheme),
+                      _detailRow(
+                        '导入时间',
+                        _formatTime(script.importedAt),
+                        colorScheme,
+                      ),
                       if (script.sources.isNotEmpty) ...[
                         const SizedBox(height: 16),
                         Text(
@@ -645,7 +671,8 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
                                 style: OutlinedButton.styleFrom(
                                   foregroundColor: colorScheme.error,
                                   padding: const EdgeInsets.symmetric(
-                                      vertical: 12),
+                                    vertical: 12,
+                                  ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                   ),
@@ -656,14 +683,17 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
                                   Navigator.pop(ctx);
                                   _activate(script.id);
                                 },
-                                icon: const Icon(Icons.play_arrow_rounded,
-                                    size: 18),
+                                icon: const Icon(
+                                  Icons.play_arrow_rounded,
+                                  size: 18,
+                                ),
                                 label: const Text('激活'),
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: colorScheme.primary,
                                   foregroundColor: colorScheme.onPrimary,
                                   padding: const EdgeInsets.symmetric(
-                                      vertical: 12),
+                                    vertical: 12,
+                                  ),
                                   shape: RoundedRectangleBorder(
                                     borderRadius: BorderRadius.circular(12),
                                   ),
@@ -677,8 +707,10 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
                             Navigator.pop(ctx);
                             _delete(script);
                           },
-                          icon: const Icon(Icons.delete_outline_rounded,
-                              size: 18),
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            size: 18,
+                          ),
                           label: const Text('删除'),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: colorScheme.error,
@@ -700,8 +732,7 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
     );
   }
 
-  Widget _detailRow(
-      String label, String value, ColorScheme colorScheme) {
+  Widget _detailRow(String label, String value, ColorScheme colorScheme) {
     if (value.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
@@ -784,13 +815,15 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color:
-                      colorScheme.primaryContainer.withValues(alpha: 0.3),
+                  color: colorScheme.primaryContainer.withValues(alpha: 0.3),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 alignment: Alignment.center,
-                child: Icon(Icons.link_rounded,
-                    color: colorScheme.primary, size: 20),
+                child: Icon(
+                  Icons.link_rounded,
+                  color: colorScheme.primary,
+                  size: 20,
+                ),
               ),
               title: const Text('从远程 URL 导入'),
               subtitle: const Text('输入脚本直链地址'),
@@ -804,13 +837,15 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color:
-                      colorScheme.primaryContainer.withValues(alpha: 0.3),
+                  color: colorScheme.primaryContainer.withValues(alpha: 0.3),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 alignment: Alignment.center,
-                child: Icon(Icons.paste_rounded,
-                    color: colorScheme.primary, size: 20),
+                child: Icon(
+                  Icons.paste_rounded,
+                  color: colorScheme.primary,
+                  size: 20,
+                ),
               ),
               title: const Text('粘贴脚本内容'),
               subtitle: const Text('手动粘贴 JS 代码'),
@@ -824,13 +859,15 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
                 width: 40,
                 height: 40,
                 decoration: BoxDecoration(
-                  color:
-                      colorScheme.primaryContainer.withValues(alpha: 0.3),
+                  color: colorScheme.primaryContainer.withValues(alpha: 0.3),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 alignment: Alignment.center,
-                child: Icon(Icons.folder_open_rounded,
-                    color: colorScheme.primary, size: 20),
+                child: Icon(
+                  Icons.folder_open_rounded,
+                  color: colorScheme.primary,
+                  size: 20,
+                ),
               ),
               title: const Text('从本地文件导入'),
               subtitle: const Text('选择 .js 文件'),
@@ -928,8 +965,7 @@ class _LxSourceManagePageState extends State<LxSourceManagePage> {
             ),
             TextButton(
               onPressed: () => Navigator.pop(ctx, controller.text),
-              child: Text('导入',
-                  style: TextStyle(color: colorScheme.primary)),
+              child: Text('导入', style: TextStyle(color: colorScheme.primary)),
             ),
           ],
         );
