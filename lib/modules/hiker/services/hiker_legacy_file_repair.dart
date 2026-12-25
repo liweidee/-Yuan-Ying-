@@ -30,6 +30,23 @@ abstract final class HikerLegacyFileRepair {
       }
     }
     await _repairLyricsThemeManifests(paths);
+    await _repairHomeThemeCalendarCache(paths);
+  }
+
+  /// “自用个性主题”的“一言日历”在首次冷启动时会先读取
+  /// `hiker://files/Jm/file/日历.json`，缺失时才访问已下线的道长仓库。
+  /// 海阔迁移包通常只带主题脚本和图标，未带这个数据文件，导致整个日历
+  /// 模块显示网络错误。仅在主题的 Jm 资源目录已存在时补齐兼容缓存；
+  /// 已存在的用户文件绝不覆盖。
+  static Future<void> _repairHomeThemeCalendarCache(HikerPaths paths) async {
+    final themeAssets = Directory(path.join(paths.root.path, 'Jm'));
+    if (!themeAssets.existsSync()) return;
+    final cache = File(path.join(themeAssets.path, 'file', '日历.json'));
+    if (cache.existsSync()) return;
+    await cache.parent.create(recursive: true);
+    // 道长接口的历史形态包含 date 字段；空字符串比伪造农历日期更安全，
+    // 页面仍会显示公历与星期，且不会触发已失效的远程请求。
+    await cache.writeAsString('{"date":""}', flush: true);
   }
 
   static Future<void> _repairLyricsThemeManifests(HikerPaths paths) async {

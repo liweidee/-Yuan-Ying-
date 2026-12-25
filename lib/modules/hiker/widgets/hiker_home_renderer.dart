@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:json5/json5.dart';
@@ -10,6 +11,7 @@ import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_top_page_progress.dart';
 
 typedef HikerHomeModuleEvaluator =
     Future<List<HikerItem>> Function(
@@ -59,6 +61,12 @@ String hikerDecodeSimpleJsLiteral(String value) {
   });
 }
 
+/// 解析 883 主题字段中的 `${常量}`，包含隐藏的内置 setting/DATE。
+@visibleForTesting
+String hikerResolveHomeTemplate(HikerHomeTheme theme, String source) {
+  return theme.renderTemplate(source);
+}
+
 class _HomeModuleLoadResult {
   const _HomeModuleLoadResult({
     required this.module,
@@ -66,7 +74,6 @@ class _HomeModuleLoadResult {
     this.fields = const <String, String>{},
     this.resolveFields = false,
     this.error,
-    this.skip = false,
   });
 
   final HikerHomeModule module;
@@ -74,7 +81,6 @@ class _HomeModuleLoadResult {
   final Map<String, String> fields;
   final bool resolveFields;
   final String? error;
-  final bool skip;
 }
 
 class HikerHomeRenderer extends StatefulWidget {
@@ -109,7 +115,6 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
   final Map<HikerHomeModule, List<HikerItem>> _dynamicItems = {};
   final Map<HikerHomeModule, Map<String, String>> _resolvedFields = {};
   final Map<HikerHomeModule, String> _homeScriptErrors = {};
-  final Set<HikerHomeModule> _skippedModules = {};
   final Set<HikerHomeModule> _loadingModules = {};
   final Map<String, Future<void> Function()> _fastActions = {};
   int _generation = 0;
@@ -153,7 +158,6 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
       _dynamicItems.clear();
       _resolvedFields.clear();
       _homeScriptErrors.clear();
-      _skippedModules.clear();
       _loadingModules.clear();
       _scheduleDynamicModules();
     }
@@ -178,9 +182,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
         // 一次性替换列表，静态模块和动态/错误结果同帧出现。
         setState(() {
           for (final result in results) {
-            if (result.skip) {
-              _skippedModules.add(result.module);
-            } else if (result.error != null) {
+            if (result.error != null) {
               _homeScriptErrors[result.module] = result.error!;
             } else if (result.resolveFields) {
               _resolvedFields[result.module] = result.fields;
@@ -209,8 +211,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
       final titleNeedsJs = _fieldRequiresJs(module.title);
       final iconNeedsJs = _fieldRequiresJs(module.icon);
       final descNeedsJs = _fieldRequiresJs(module.desc);
-      final urlNeedsJs =
-          _fieldRequiresJs(module.url) && !_shouldDeferUrl(module);
+      final urlNeedsJs = _fieldRequiresJs(module.url);
       return titleNeedsJs || urlNeedsJs || descNeedsJs || iconNeedsJs;
     }
 
@@ -237,7 +238,6 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
             groupOrder: groupOrder,
             group: group,
             resolveFields: true,
-            deferUrl: _shouldDeferUrl(module),
           ),
         );
       }
@@ -273,11 +273,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
     final value = source.trim();
     if (!value.startsWith('@js:')) return false;
     final expression = value.substring('@js:'.length).trim();
-    if (expression.startsWith('title:') ||
-        expression.startsWith('col_type:') ||
-        expression == 'logoPic' ||
-        expression == 'avatarPic' ||
-        expression == 'colPicUrl') {
+    if (expression.startsWith('title:') || expression.startsWith('col_type:')) {
       return false;
     }
     final simple = expression
@@ -305,22 +301,6 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
         );
   }
 
-  bool _shouldDeferUrl(HikerHomeModule module) {
-    final url = module.url.trim();
-    if (!url.startsWith('@js:')) return false;
-    return url.length > 512 ||
-        url.contains(r'$(') ||
-        url.contains('.rule(') ||
-        url.contains('.lazyRule(') ||
-        url.contains(r'$.toString') ||
-        // 点击链接的 @js 中若包含网络或文件副作用，预先生成会把整页渲染
-        // 拖到外部站点超时；这类脚本只应在用户真正点击时执行。
-        url.contains('fetch(') ||
-        url.contains('request(') ||
-        url.contains('writeFile(') ||
-        url.contains('saveFile(');
-  }
-
   bool _fillsDefaultIconRow(HikerHomeModule module) {
     if (theme.id != HikerHomeTheme.defaultThemeId) return false;
     final type = module.type.trim();
@@ -340,6 +320,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
           ),
       ];
     }
+    await _persistScriptThemeState(batch.updatedSettings, batch.updatedModules);
     final byModule = <HikerHomeModule, HikerHomeDynamicEvaluation>{
       for (final entry in batch.entries) entry.module: entry,
     };
@@ -373,19 +354,63 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
     HikerHomeDynamicTask task,
     String error,
   ) {
-    if (_isTransientNetworkError(error)) {
-      debugPrint('[Hiker][home] 跳过网络失败的动态模块：${task.module.name}');
-      return _HomeModuleLoadResult(
-        module: task.module,
-        resolveFields: task.resolveFields,
-        skip: true,
-      );
-    }
+    // 883 home.js 的 loadbook 会捕获单个模块异常，并生成可见的
+    // “出错[...]”元素。首页不能把超时或断网模块静默隐藏，否则用户既看不到
+    // 一言模块，也得不到任何失败原因。
     return _HomeModuleLoadResult(
       module: task.module,
       resolveFields: task.resolveFields,
       error: error,
     );
+  }
+
+  Future<void> _persistScriptThemeState(
+    Map<String, dynamic>? settingUpdates,
+    List<HikerHomeModule>? moduleUpdates,
+  ) async {
+    final callback = widget.onThemeChanged;
+    if (callback == null) return;
+    var candidate = theme;
+    var changed = false;
+    if (settingUpdates != null && settingUpdates.isNotEmpty) {
+      candidate = candidate.copyWith(
+        settings: <String, dynamic>{
+          ...candidate.settings,
+          ...settingUpdates,
+        },
+      );
+      for (final definition in HikerHomeTheme.settingDefinitions) {
+        if (definition.hidden || !settingUpdates.containsKey(definition.key)) {
+          continue;
+        }
+        if (theme.valueOfSetting(definition.key) !=
+            candidate.valueOfSetting(definition.key)) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (moduleUpdates != null) {
+      bool differs(Iterable<HikerHomeModule> modules) {
+        return jsonEncode(
+              modules.map((module) => module.toMap()).toList(growable: false),
+            ) !=
+            jsonEncode(
+              moduleUpdates
+                  .map((module) => module.toMap())
+                  .toList(growable: false),
+            );
+      }
+
+      if (differs(theme.modules)) {
+        candidate = candidate.copyWith(
+          modules: List<HikerHomeModule>.unmodifiable(moduleUpdates),
+        );
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    await callback(candidate.copyWith(updatedAt: DateTime.now()));
   }
 
   Future<_HomeModuleLoadResult> _loadDynamicModule(
@@ -402,24 +427,20 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
     }
   }
 
-  static bool _isTransientNetworkError(String error) {
-    final text = error.toLowerCase();
-    return text.contains('dioexception') ||
-        text.contains('socketexception') ||
-        text.contains('connection closed') ||
-        text.contains('connection reset') ||
-        text.contains('connection refused') ||
-        text.contains('failed host lookup') ||
-        text.contains('handshakeexception') ||
-        text.contains('timeout');
-  }
-
   @override
   Widget build(BuildContext context) {
     if (_loadingModules.isNotEmpty) {
-      return const Center(
+      return const Stack(
         key: ValueKey('hiker-home-module-batch-loading'),
-        child: CircularProgressIndicator(strokeWidth: 2),
+        children: [
+          SizedBox.expand(),
+          Positioned(
+            left: 0,
+            right: 0,
+            top: 0,
+            child: HikerTopPageProgress(),
+          ),
+        ],
       );
     }
     final items = buildItems();
@@ -454,7 +475,6 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
     var unsupported = 0;
     for (final module in theme.modules) {
       for (final item in module.flattenEnabled()) {
-        if (_skippedModules.contains(item)) continue;
         if (_homeScriptErrors[item] case final error?) {
           result.add(_moduleErrorItem(item, error));
           continue;
@@ -475,10 +495,6 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
         }
         if (item.pattern != 0 && item.pattern != 1) {
           unsupported++;
-          continue;
-        }
-        if (_shouldDeferUrl(item)) {
-          result.add(_buildDeferredUrlItem(item, fields));
           continue;
         }
         if (item.pattern == 1) {
@@ -553,79 +569,6 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
       );
     }
     return result;
-  }
-
-  HikerItem _buildDeferredUrlItem(
-    HikerHomeModule module,
-    Map<String, String>? fields,
-  ) {
-    final actionId = 'deferred:${module.name}:${_fastActions.length}';
-    final title = fields?['title'] ?? _resolve(module.title, fallback: '');
-    final icon = fields?['icon'] ?? _resolveIcon(module.icon);
-    final desc = fields?['desc'] ?? _resolve(module.desc, fallback: '');
-    final template = HikerItem(
-      raw: <String, dynamic>{
-        'title': title,
-        'url': 'hiker://homeTheme/deferred/$actionId',
-        'pic_url': icon,
-        'desc': desc,
-        'col_type': module.type.trim().isEmpty
-            ? 'icon_small_4'
-            : module.type.trim(),
-        if (module.type == 'icon_1_search' && module.title.trim().isEmpty)
-          'hideSearchPlaceholder': true,
-        if (module.extra.isNotEmpty) 'extra': module.extra,
-        if (_fillsDefaultIconRow(module)) '_hikerFillRow': true,
-        '_hikerFastActionId': actionId,
-      },
-    );
-    _fastActions[actionId] = () async {
-      final resolved = (await _resolveDeferredUrl(module)).trim();
-      if (resolved.isEmpty) return;
-      if (_isFastGrammarRule(resolved)) {
-        final callback = widget.onThemeChanged;
-        if (callback == null) return;
-        final next = _applyFastGrammarRule(resolved, theme);
-        if (next != null) await callback(next);
-        return;
-      }
-      final raw = Map<String, dynamic>.of(template.raw)
-        ..remove('_hikerFastActionId')
-        ..['url'] = resolved;
-      await onOpenItem(HikerItem(raw: raw));
-    };
-    return template;
-  }
-
-  Future<String> _resolveDeferredUrl(HikerHomeModule module) async {
-    var order = theme.modules.indexOf(module);
-    int? groupOrder;
-    HikerHomeModule? group;
-    if (order < 0) {
-      for (var index = 0; index < theme.modules.length; index++) {
-        final parent = theme.modules[index];
-        final childIndex = parent.children.indexWhere(
-          (child) => identical(child, module),
-        );
-        if (childIndex >= 0) {
-          order = childIndex;
-          groupOrder = index;
-          group = parent;
-          break;
-        }
-      }
-    }
-    final batch = await _dynamicService.evaluateBatch(widget.theme, [
-      HikerHomeDynamicTask(
-        module: module,
-        order: order < 0 ? 0 : order,
-        groupOrder: groupOrder,
-        group: group,
-        resolveFields: true,
-      ),
-    ]);
-    if (batch.error != null || batch.entries.isEmpty) return '';
-    return batch.entries.first.fields['url'] ?? '';
   }
 
   HikerItem _moduleErrorItem(HikerHomeModule module, String error) {
@@ -899,7 +842,11 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
       r'getLastRules\s*\(\s*(\d+)\s*\)',
     ).firstMatch(module.code);
     final configCount = theme.settingInt('maxHomeCount', fallback: 12);
-    final count = int.tryParse(countMatch?.group(1) ?? '') ?? configCount;
+    // 源影内置的常用小程序模块直接以 getLastRules(12) 表达；
+    // 设置项的优先级必须高于这个默认写法，否则 maxHomeCount 永远不生效。
+    final count = configCount > 0
+        ? configCount
+        : int.tryParse(countMatch?.group(1) ?? '') ?? 12;
     final rules = ruleStore.recentlyUsedRules(count: count);
     return <HikerItem>[
       const HikerItem(
@@ -950,10 +897,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
   String _resolve(String source, {required String fallback}) {
     var value = source.trim();
     if (value.isEmpty) return fallback;
-    value = value.replaceAllMapped(
-      RegExp(r'\$\{([A-Za-z0-9_]+)\}'),
-      (match) => theme.valueOfSetting(match.group(1)!)?.toString() ?? '',
-    );
+    value = hikerResolveHomeTemplate(theme, value);
     if (!value.startsWith('@js:')) return value;
     final expression = value.substring('@js:'.length).trim();
     final inlineValue = _resolveInlineJsValue(expression);

@@ -20,6 +20,11 @@ class HikerWorkspaceStore extends GetxService {
   static const String _builtinCollectionTitleMigrationKey =
       'builtin_collection_title_escape_v8';
   static const String _themeOrderMigrationKey = 'theme_order_v2';
+  static const String _builtinThemeSettingsContractMigrationKey =
+      'builtin_theme_settings_contract_v10';
+  static const String _builtinHomeCoverMigrationKey = 'builtin_home_cover_v11';
+  static const String _builtinCollectionCardMigrationKey =
+      'builtin_collection_card_v12';
 
   final Box<dynamic> _box;
   final Box<dynamic> _themes;
@@ -227,6 +232,138 @@ class HikerWorkspaceStore extends GetxService {
       await _box.flush();
       revision.value++;
     }
+    if (_box.get(_builtinThemeSettingsContractMigrationKey) != true) {
+      final builtIn = theme(HikerHomeTheme.defaultThemeId);
+      if (builtIn != null) {
+        final settings = <String, dynamic>{...builtIn.settings};
+        var changed = false;
+        final hasLegacyPoster = builtIn.modules.any(
+          (module) =>
+              module.name == '海报' &&
+              module.title == '我的主页' &&
+              module.url == 'hiker://empty' &&
+              module.icon == '@js:logoPic',
+        );
+        // 只迁移源影旧内置主题未经修改的默认值，不能覆盖用户自己选择的图片。
+        if (hasLegacyPoster &&
+            settings['topPic'] == 'hiker://images/home_pic2') {
+          settings['topPic'] = 'hiker://images/logo';
+          changed = true;
+        }
+        final modules = builtIn.modules
+            .map((module) {
+              if (module.name == '海报和一言' &&
+                  module.pattern == 2 &&
+                  module.code == '#{Front}\n#{top_Pic}') {
+                changed = true;
+                return module.copyWith(code: '#{Front};\n#{top_Pic};');
+              }
+              if (module.name != '海报' ||
+                  module.title != '我的主页' ||
+                  module.url != 'hiker://empty' ||
+                  module.icon != '@js:logoPic') {
+                return module;
+              }
+              changed = true;
+              return module.copyWith(
+                name: '海报和一言',
+                title: '',
+                url: '',
+                icon: '',
+                desc: '',
+                type: 'card_pic_1',
+                pattern: 2,
+                code: '#{Front};\n#{top_Pic};',
+              );
+            })
+            .toList(growable: false);
+        if (changed) {
+          await _themes.put(
+            builtIn.id,
+            builtIn.copyWith(settings: settings, modules: modules).toMap(),
+          );
+          await _themes.flush();
+          revision.value++;
+        }
+      }
+      await _box.put(_builtinThemeSettingsContractMigrationKey, true);
+      await _box.flush();
+    }
+    if (_box.get(_builtinHomeCoverMigrationKey) != true) {
+      final builtIn = theme(HikerHomeTheme.defaultThemeId);
+      if (builtIn != null) {
+        final hasPreviousHeader = builtIn.modules.any(
+          (module) =>
+              module.name == '海报和一言' &&
+              module.pattern == 2 &&
+              module.code == '#{Front};\n#{top_Pic};',
+        );
+        if (hasPreviousHeader) {
+          final settings = <String, dynamic>{...builtIn.settings};
+          var changed = false;
+          if (settings['topPic'] == 'hiker://images/logo') {
+            settings['topPic'] = 'hiker://images/home_bg';
+            changed = true;
+          }
+          if (settings['logoType'] == 'pic_1_card') {
+            settings['logoType'] = 'card_pic_1';
+            changed = true;
+          }
+          final modules = builtIn.modules
+              .map((module) {
+                if (module.name != '海报和一言' ||
+                    module.pattern != 2 ||
+                    module.code != '#{Front};\n#{top_Pic};') {
+                  return module;
+                }
+                if (module.desc == '0') return module;
+                changed = true;
+                return module.copyWith(desc: '0');
+              })
+              .toList(growable: false);
+          if (changed) {
+            await _themes.put(
+              builtIn.id,
+              builtIn.copyWith(settings: settings, modules: modules).toMap(),
+            );
+            await _themes.flush();
+            revision.value++;
+          }
+        }
+      }
+      await _box.put(_builtinHomeCoverMigrationKey, true);
+      await _box.flush();
+    }
+    if (_box.get(_builtinCollectionCardMigrationKey) != true) {
+      final builtIn = theme(HikerHomeTheme.defaultThemeId);
+      if (builtIn != null) {
+        var changed = false;
+        final modules = builtIn.modules
+            .map((module) {
+              if (module.name != '收藏卡片' ||
+                  module.icon != '@js:colPicUrl' ||
+                  !module.title.contains('我的收藏')) {
+                return module;
+              }
+              changed = true;
+              return module.copyWith(
+                title: "@js:'收藏\\n\\n<small>'+collection.length+'条珍藏</small>'",
+                icon: 'hiker://images/card_bg',
+              );
+            })
+            .toList(growable: false);
+        if (changed) {
+          await _themes.put(
+            builtIn.id,
+            builtIn.copyWith(modules: modules).toMap(),
+          );
+          await _themes.flush();
+          revision.value++;
+        }
+      }
+      await _box.put(_builtinCollectionCardMigrationKey, true);
+      await _box.flush();
+    }
   }
 
   static bool _isLegacyMiniProgramButton(HikerHomeModule module) {
@@ -323,16 +460,15 @@ class HikerWorkspaceStore extends GetxService {
   }
 
   Future<void> restoreDefaultTheme() async {
-    final previous = activeTheme;
-    final next = HikerHomeTheme.builtInDefault().copyWith(
+    final current = activeTheme;
+    final defaults = HikerHomeTheme.builtInDefault();
+    final next = current.copyWith(
+      modules: defaults.modules,
+      settings: <String, dynamic>{...defaults.settings},
       updatedAt: DateTime.now(),
     );
-    await _themes.clear();
     await _themes.put(next.id, next.toMap());
-    await _box.put(_activeThemeKey, next.id);
     await _themes.flush();
-    await _box.flush();
-    if (previous.id != next.id) revision.value++;
     revision.value++;
   }
 

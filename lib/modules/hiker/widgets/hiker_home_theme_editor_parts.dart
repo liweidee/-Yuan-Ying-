@@ -34,7 +34,7 @@ class HikerHomeThemeModeTabs extends StatelessWidget {
           const SizedBox(width: 3),
           Expanded(
             child: _ThemeModeTab(
-              label: '全局设置',
+              label: '主题设置',
               icon: Icons.tune_rounded,
               selected: settings,
               onTap: () => onChanged(true),

@@ -514,7 +514,10 @@ function __hikerHostBridge(name, args) {
     JSON.stringify([String(name || ''), args || []])
   );
   if (!response || response.ok !== true) {
-    throw new Error(response && response.error || 'Hiker host bridge failed');
+    throw new Error(
+      (name ? name + ': ' : '') +
+      (response && response.error || 'Hiker host bridge failed')
+    );
   }
   return response.result;
 }
@@ -561,7 +564,7 @@ Future<String> _runScriptWorker(Map<String, dynamic> payload) async {
       if (response.containsKey('error')) {
         final message = response['error'].toString();
         warnings.add('$method: $message');
-        throw StateError(message);
+        throw StateError('$method: $message');
       }
       return response['result'];
     }

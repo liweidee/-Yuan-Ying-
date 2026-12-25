@@ -142,7 +142,7 @@ class _HikerHomeThemeManagerPageState extends State<HikerHomeThemeManagerPage> {
                   child: TextButton.icon(
                     onPressed: _restoreDefault,
                     icon: const Icon(Icons.restore_rounded, size: 18),
-                    label: const Text('恢复内置默认主题'),
+                    label: const Text('重置当前主题的页面和设置'),
                   ),
                 ),
               ],
@@ -297,8 +297,10 @@ class _HikerHomeThemeManagerPageState extends State<HikerHomeThemeManagerPage> {
       builder: (context) => AlertDialog(
         constraints: Style.dialogMaxWidthConstraints,
         shape: const RoundedRectangleBorder(borderRadius: Style.mdRadius),
-        title: const Text('恢复内置主题'),
-        content: const Text('将删除所有自定义主题并恢复默认主题，小程序规则和用户数据不受影响。'),
+        title: const Text('重置当前主题'),
+        content: const Text(
+          '只重置当前主题的页面元素和设置，其它主题、小程序规则和用户数据不受影响。',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -306,7 +308,7 @@ class _HikerHomeThemeManagerPageState extends State<HikerHomeThemeManagerPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('恢复'),
+            child: const Text('重置'),
           ),
         ],
       ),

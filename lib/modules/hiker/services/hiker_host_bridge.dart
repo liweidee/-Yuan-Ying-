@@ -130,6 +130,7 @@ class HikerHostBridge {
   final String cryptoJsSource;
   final String hikerPopSource;
   final List<String> warnings = [];
+  final Set<String> _failedNetworkAuthorities = <String>{};
   String _lastResponseBody = '';
   String actionUrl = '';
   late final HikerHostPathResolver _pathResolver = HikerHostPathResolver(
@@ -859,8 +860,29 @@ class HikerHostBridge {
     }
   }
 
-  Future<Object?> _network(String method, List<dynamic> args) =>
-      _networkService.handle(method, args);
+  Future<Object?> _network(String method, List<dynamic> args) async {
+    final rawUrl = args.isEmpty ? '' : args.first?.toString() ?? '';
+    final requestUrl = rawUrl.split(';').first.trim();
+    final uri = Uri.tryParse(requestUrl);
+    final authority =
+        uri != null && (uri.scheme == 'http' || uri.scheme == 'https')
+        ? uri.authority.toLowerCase()
+        : '';
+    // 883 fetch0 会捕获网络异常并返回空字符串，而不是让整个规则模块失败。
+    // 同一轮执行里同一失效源站不重复等待超时，避免批量补图标时卡住几十次。
+    if (authority.isNotEmpty && _failedNetworkAuthorities.contains(authority)) {
+      return '';
+    }
+    try {
+      return await _networkService.handle(method, args);
+    } on Object catch (error) {
+      if (authority.isNotEmpty) {
+        _failedNetworkAuthorities.add(authority);
+      }
+      warnings.add('$method $requestUrl: $error');
+      return '';
+    }
+  }
 
   static String _decodeHikerHomeTitle(String value) =>
       HikerHostStringCodec.decodeHomeTitle(value);

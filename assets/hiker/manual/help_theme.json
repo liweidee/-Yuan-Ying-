@@ -44,8 +44,52 @@
         "rules：getLastRules(maxHomeCount) 返回的最近访问规则数组",
         "topPic、logoPic：头图配置；logoType 决定头图样式",
         "settings：读取主题 settings，例如 settings.get('topPic')",
-        "myVariables/myYiYan：主题常量与一言配置；源代码中可通过 ${变量名} 或 @js 读取",
+        "myVariables/myYiYan：当前主题的模板常量；普通字段和代码模块中可用 ${myVariables}、${myYiYan} 做文本替换",
+        "hitokotoSwitch、logoType、maxHomeCount 是内置控制项，不属于 ${key} 模板常量；主题脚本可用 settings.get(key) 或对应全局变量读取",
         "getRuleCount()：小程序数量；getLastRules(n)：最近使用的小程序列表"
+      ]
+    },
+    {
+      "date": "首页主题加载与预览的进度反馈",
+      "records": [
+        "首次加载首页、切换主题和预览主题时，统一使用内容区顶部细进度条，与小程序的首页/搜索/详情加载反馈一致",
+        "主题加载不再使用遮挡内容中心的转圈；顶部进度条只表示主题脚本和动态字段仍在执行，不改变主题布局高度",
+        "进度条消失才表示本轮 pattern:2 代码模块、@js 字段和主题状态修改已统一提交；失败模块会按原版生成“出错[模块名]”卡片",
+        "同一轮执行里同一失效源站只等待一次网络超时，后续批量图标或接口请求立即失败返回，避免进度条被几十次重复超时拉长"
+      ]
+    },
+    {
+      "date": "默认头部代码块 #{Front}; #{top_Pic}; 怎么读",
+      "records": [
+        "pattern:2 代码模块里的 #{...} 不是注释，也不是 JavaScript 语法，而是海阔模板代码占位符；执行前先由 templateCode 替换成内置函数结果",
+        "#{Front} 是前置内置函数：读取 hiker://collection，准备 collection、colPicUrl，并从当前主题 myYiYan 随机选择 yiYan；它返回空数组，所以不会单独生成可见卡片",
+        "#{top_Pic} 是头图内置函数：返回一个列表项，图片和点击地址取当前主题 topPic，组件类型取 logoType；hitokotoSwitch 开启时把 yiYan 作为标题，并附带字号、颜色、加粗、位置样式",
+        "代码 #{Front}; #{top_Pic}; 中的分号是 JavaScript 语句分隔符：第一条执行 Front，第二条返回 top_Pic 数组；去掉分号会变成 [] 后接函数的非法调用，出现 TypeError: not a function",
+        "内置模板还支持 #{uommonly_Used}（常用小程序）。拼写 uommonly 是海阔历史命名，不能自行改成 commonly",
+        "card_pic_1 与 pic_1_full 都能显示 top_Pic 的一言；切换 Logo 样式只改变封面组件，不改变 yiYan、hitokotoSwitch 和文字样式设置"
+      ]
+    },
+    {
+      "date": "自定义常量 myVariables 与 ${key} 模板",
+      "records": [
+        "每个主题都有自己独立的 settings；myVariables 只是当前主题的一段普通文本，不是 JavaScript 脚本，不会自动执行，也不会自动出现在首页",
+        "引用方式：在 pattern:0/1 的 title、url、icon、desc，或 pattern:2 的 code 中写 ${myVariables}，执行前替换为该文本；只替换一次，插入内容里的 ${topPic} 等不会被递归解释",
+        "示例：设置 myVariables 为 GitHub，普通模块写 title:\"打开 ${myVariables}\"，最终标题显示“打开 GitHub”",
+        "代码示例：settings.myVariables 为 https://example.com，pattern:2 写 var target='${myVariables}'; [{title:'打开网站',url:target,col_type:'text_1'}]，替换后再执行 JavaScript",
+        "常用模板常量：${myYiYan} 本地一言，${topPic} 头图，${avatarPic} 头像，${myVariables} 自定义文本，${setting} 当前主题设置入口，${DATE} 当前毫秒时间戳",
+        "${key}、@js: 和 #{key} 的区别：${key} 是纯文本替换；@js: 后是会被求值的 JavaScript 表达式；#{key} 是 pattern:2 专用的内置模板函数，不能相互混用",
+        "需要条件、循环、网络请求或多个元素时应写真正的 pattern:2 JavaScript；只做固定前缀、地址或文案占位时使用 myVariables 更清晰"
+      ]
+    },
+    {
+      "date": "一言文字样式与 Logo 样式",
+      "records": [
+        "myYiYan 用 || 分隔多条候选文本；hitokotoSwitch 控制 #{top_Pic} 是否生成标题；每次加载从中随机选择一条",
+        "yiYanTextSize 支持 10–48，默认 16；yiYanTextColor 使用 #RRGGBB 或 #AARRGGBB；yiYanTextBold 默认 true，但只作用于明确携带 textBold 的一言元素",
+        "普通主题卡片和普通标题默认不加粗；只有规则/主题元素在 extra.textBold 中明确设为 true 才使用粗体",
+        "yiYanTextPosition 支持 topLeft、topCenter、topRight、middleLeft、center、middleRight、bottomLeft、bottomCenter、bottomRight，对应左上到右下九个位置",
+        "位置设置作用于 card_pic_1、pic_1_full 这种文字叠加在封面上的组件；图片下方标题按左/中/右水平对齐",
+        "默认主题推荐全宽 Logo 样式：card_pic_1 是圆角单列大卡片，pic_1_full 是全宽原图；两者都保留一言及其字号、颜色、加粗、位置设置"
       ]
     },
     {

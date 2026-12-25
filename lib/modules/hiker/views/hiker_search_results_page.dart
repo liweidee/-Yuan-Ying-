@@ -12,6 +12,7 @@ import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dar
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_text_sanitizer.dart';
+import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_home_search_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_network_image.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_rule_icon.dart';
@@ -327,7 +328,9 @@ class _HikerSearchResultsPageState extends State<HikerSearchResultsPage> {
   }
 
   bool _supportsPagination(HikerRule rule) {
-    if (rule.searchUrl.toLowerCase().contains('fypage')) return true;
+    if (HikerUrlCodec.hasMeaningfulPaginationMarker(rule.searchUrl)) {
+      return true;
+    }
     return RegExp(r'\bMY_PAGE\b').hasMatch(rule.searchFind);
   }
 

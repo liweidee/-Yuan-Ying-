@@ -28,6 +28,8 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
   late final Map<String, TextEditingController> _settings;
   late List<HikerHomeModule> _modules;
   late bool _hitokotoSwitch;
+  late bool _yiYanTextBold;
+  late String _yiYanTextPosition;
   bool _showSettings = false;
   String? _error;
 
@@ -37,6 +39,13 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
     _themeName = TextEditingController(text: widget.theme.name);
     _modules = List<HikerHomeModule>.of(widget.theme.modules);
     _hitokotoSwitch = widget.theme.settingEnabled('hitokotoSwitch');
+    _yiYanTextBold = widget.theme.settingEnabled('yiYanTextBold');
+    final savedPosition =
+        widget.theme.valueOfSetting('yiYanTextPosition')?.toString() ??
+        'topLeft';
+    _yiYanTextPosition = _yiYanPositions.containsKey(savedPosition)
+        ? savedPosition
+        : 'topLeft';
     _settings = <String, TextEditingController>{
       for (final definition in HikerHomeTheme.settingDefinitions)
         if (!definition.hidden &&
@@ -46,6 +55,18 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
           ),
     };
   }
+
+  static const Map<String, String> _yiYanPositions = <String, String>{
+    'topLeft': '左上',
+    'topCenter': '上中',
+    'topRight': '右上',
+    'middleLeft': '左中',
+    'center': '中中',
+    'middleRight': '右中',
+    'bottomLeft': '左下',
+    'bottomCenter': '下中',
+    'bottomRight': '右下',
+  };
 
   @override
   void dispose() {
@@ -314,7 +335,7 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
             children: [
               const Expanded(
                 child: Text(
-                  '全局设置',
+                  '当前主题设置',
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w700,
@@ -322,7 +343,7 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
                 ),
               ),
               Text(
-                '修改主题运行时参数',
+                '仅保存到「${_themeName.text}」',
                 style: TextStyle(
                   color: colors.onSurfaceVariant,
                   fontSize: 11,
@@ -338,8 +359,10 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
             SwitchListTile(
               key: const ValueKey('hiker-home-setting-hitokotoSwitch'),
               contentPadding: EdgeInsets.zero,
-              title: const Text('Logo 一言开关'),
-              subtitle: const Text('在 Logo 区域显示“本地一言”的随机一句'),
+              title: const Text('一言开关'),
+              subtitle: const Text(
+                r'供引用 #{top_Pic} 或 ${myYiYan} 的主题模板使用',
+              ),
               value: _hitokotoSwitch,
               onChanged: (value) => setState(() => _hitokotoSwitch = value),
             ),
@@ -355,6 +378,47 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
           children: [
             _settingField('myYiYan', minLines: 2, maxLines: 4),
             _settingField(
+              'yiYanTextSize',
+              keyboardType: TextInputType.number,
+            ),
+            _settingField('yiYanTextColor'),
+            SwitchListTile(
+              key: const ValueKey('hiker-home-setting-yiYanTextBold'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('一言文字加粗'),
+              subtitle: const Text('默认加粗，与海阔大卡片标题一致'),
+              value: _yiYanTextBold,
+              onChanged: (value) => setState(() => _yiYanTextBold = value),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 9),
+              child: DropdownButtonFormField<String>(
+                key: const ValueKey(
+                  'hiker-home-setting-yiYanTextPosition',
+                ),
+                initialValue: _yiYanTextPosition,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: '一言文字位置',
+                  helperText: '仅对叠加在封面上的大卡片生效；图片卡片使用左/中/右对齐',
+                  helperMaxLines: 2,
+                  isDense: true,
+                ),
+                items: [
+                  for (final entry in _yiYanPositions.entries)
+                    DropdownMenuItem<String>(
+                      value: entry.key,
+                      child: Text(entry.value),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) {
+                    setState(() => _yiYanTextPosition = value);
+                  }
+                },
+              ),
+            ),
+            _settingField(
               'maxHomeCount',
               keyboardType: TextInputType.number,
             ),
@@ -362,8 +426,8 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
         ),
         const SizedBox(height: 10),
         HikerHomeThemeSettingsCard(
-          title: '脚本',
-          icon: Icons.code_rounded,
+          title: '自定义常量',
+          icon: Icons.data_object_rounded,
           children: [_settingField('myVariables')],
         ),
       ],
@@ -395,7 +459,7 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
         decoration: InputDecoration(
           labelText: definition.title,
           helperText: _settingHint(key),
-          helperMaxLines: 2,
+          helperMaxLines: 4,
           filled: true,
           fillColor: colors.surfaceContainerHighest.withValues(alpha: 0.45),
           border: border,
@@ -411,10 +475,14 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
 
   String? _settingHint(String key) {
     return switch (key) {
-      'myYiYan' => '用 || 分隔多条；开启 Logo 一言后随机显示',
-      'topPic' => '支持 HTTP 和 hiker://images/*',
-      'logoType' => '海报组件类型，例如 pic_1_card',
-      'myVariables' => r'主题脚本可通过 ${变量名} 引用内置常量',
+      'myYiYan' => r'模板常量 ${myYiYan}，用 || 分隔多条；主题明确引用时才会显示',
+      'topPic' => '支持 HTTP 和 hiker://images/*；海阔默认封面为 home_bg',
+      'logoType' =>
+        '推荐全宽样式：card_pic_1（圆角单列大卡片）、'
+            'pic_1_full（全宽原图）；两种都支持显示一言',
+      'yiYanTextSize' => '10–48，默认 16；大卡片叠在封面内，图片卡片标题在图片下方',
+      'yiYanTextColor' => '#RRGGBB 或 #AARRGGBB，例如 #FFFFFF、#FFE53935',
+      'myVariables' => r'只是文本，不会自动执行；模块写 ${myVariables} 时才会替换',
       _ => null,
     };
   }
@@ -517,15 +585,19 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
     for (final definition in HikerHomeTheme.settingDefinitions) {
       if (definition.hidden) continue;
       settings[definition.key] = switch (definition.kind) {
-        HikerHomeSettingKind.boolean => _hitokotoSwitch,
+        HikerHomeSettingKind.boolean =>
+          definition.key == 'yiYanTextBold' ? _yiYanTextBold : _hitokotoSwitch,
         HikerHomeSettingKind.integer =>
           int.tryParse(_settings[definition.key]?.text.trim() ?? '') ??
               widget.theme.settingInt(
                 definition.key,
                 fallback: definition.defaultValue as int,
               ),
-        HikerHomeSettingKind.text =>
-          _settings[definition.key]?.text.trim() ?? '',
+        HikerHomeSettingKind.text => switch (definition.key) {
+          'yiYanTextColor' => _settings[definition.key]?.text.trim() ?? '',
+          'yiYanTextPosition' => _yiYanTextPosition,
+          _ => _settings[definition.key]?.text ?? '',
+        },
       };
     }
     return settings;
@@ -1062,6 +1134,20 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
     final count = int.tryParse(_settings['maxHomeCount']!.text.trim());
     if (count == null || count < 1 || count > 100) {
       setState(() => _error = '常用小程序加载数应为 1–100');
+      return;
+    }
+    final yiYanTextSize = int.tryParse(
+      _settings['yiYanTextSize']!.text.trim(),
+    );
+    if (yiYanTextSize == null || yiYanTextSize < 10 || yiYanTextSize > 48) {
+      setState(() => _error = '一言字号应为 10–48');
+      return;
+    }
+    final yiYanTextColor = _settings['yiYanTextColor']!.text.trim();
+    if (!RegExp(
+      r'^#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$',
+    ).hasMatch(yiYanTextColor)) {
+      setState(() => _error = '一言颜色应为 #RRGGBB 或 #AARRGGBB');
       return;
     }
     final settings = _settingsSnapshot();

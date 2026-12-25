@@ -18,6 +18,11 @@ class HikerItemExtra {
   String get backgroundColor => _string(raw['backgroundColor']);
   String get textAlign => _string(raw['textAlign']);
   int get textSize => _int(raw['textSize']);
+
+  /// 元素是否显式覆盖了字重；null 表示使用 col_type 的原版默认字重。
+  bool? get textBoldOverride =>
+      raw.containsKey('textBold') ? raw['textBold'] == true : null;
+  bool get textBold => raw['textBold'] == true;
   int get lineSpacing => _int(raw['lineSpacing']);
   int get textColor => _int(raw['tc']);
   Map<String, String> get headers {
@@ -311,4 +316,22 @@ class HikerItem {
     if (value is num) return value.toDouble();
     return double.tryParse(value?.toString() ?? '') ?? fallback;
   }
+}
+
+/// 单个 WebView 自己占据整个内容视口并由网页内部滚动。
+///
+/// `auto` 是海阔全屏自适应写法；`float&&100%` 是聚阅、字幕吐槽、御图网等
+/// data URL 单页常用的写法。这类结果是完整嵌入文档，不属于外层列表的一页，
+/// 不能被首页 `fypage` 规则继续追加、查重或显示“没有更多了”。
+bool hikerIsFullViewportEmbeddedWeb(List<HikerItem> items) {
+  if (items.length != 1) return false;
+  final item = items.single;
+  if (item.colType != 'x5_webview_single') return false;
+  final parts = item.desc
+      .split('&&')
+      .map((value) => value.trim().toLowerCase())
+      .where((value) => value.isNotEmpty)
+      .toSet();
+  return parts.contains('auto') ||
+      (parts.contains('float') && parts.contains('100%'));
 }

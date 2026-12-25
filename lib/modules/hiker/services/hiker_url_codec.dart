@@ -201,6 +201,19 @@ class HikerUrlFlags {
 }
 
 abstract final class HikerUrlCodec {
+  /// 判断规则地址里是否有真正参与翻页的 `fypage` 模板。
+  ///
+  /// 海阔的列表页用 `?pg=fypage` 或路径 `/fypage.html` 接收页码；
+  /// `hiker://empty##fypage` 只是在空地址的展示片段里放了标记，执行时不会
+  /// 生成下一页请求。工具型单页小程序常用这种占位地址，不能仅凭全串包含
+  /// `fypage` 就把它当成无限列表。
+  static bool hasMeaningfulPaginationMarker(String input) {
+    final clean = HikerUrlFlags.parse(input).cleanUrl.trim();
+    if (clean.isEmpty) return false;
+    final route = clean.split('#').first;
+    return route.contains('fypage');
+  }
+
   /// 复刻海阔 883 `StringUtil.getHomeUrl`：取出规则/页面地址中的 HTTP(S)
   /// 来源并折算为网站根地址。
   static String? websiteHomeUrl(String input) {

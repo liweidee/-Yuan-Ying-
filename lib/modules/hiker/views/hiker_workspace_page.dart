@@ -980,6 +980,10 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
       MaterialPageRoute(
         builder: (_) => HikerHomeThemeEditPage(
           theme: controller.displayedTheme,
+          occupiedNames: controller.workspaceStore.allThemes
+              .where((theme) => theme.id != controller.displayedTheme.id)
+              .map((theme) => theme.name)
+              .toSet(),
         ),
       ),
     );

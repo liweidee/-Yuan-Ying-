@@ -79,15 +79,7 @@ bool _isEmptyEmbeddedWebViewUrl(String value) {
 }
 
 bool hikerUsesFullPageAutoWebView(List<HikerItem> items) {
-  if (items.length != 1) return false;
-  final item = items.single;
-  if (HikerColTypeRegistry.normalize(item) != 'x5_webview_single') {
-    return false;
-  }
-  return item.desc
-      .split('&&')
-      .map((value) => value.trim().toLowerCase())
-      .contains('auto');
+  return hikerIsFullViewportEmbeddedWeb(items);
 }
 
 /// 单个 auto WebView 的最终高度必须取父布局给出的真实可用高度，并扣除

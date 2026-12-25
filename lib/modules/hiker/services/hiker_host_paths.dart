@@ -94,7 +94,7 @@ class HikerHostPathResolver {
     switch (segments.first) {
       case 'libs':
         root = paths.libsFor(ruleTitle).path;
-        rest = segments.skip(1).join('/');
+        rest = segments.join('/');
       case 'data':
         root = paths.dataFor(ruleTitle).path;
         rest = segments.length > 2 && segments[1] == ruleTitle
@@ -113,6 +113,11 @@ class HikerHostPathResolver {
         rest = segments.skip(1).join('/');
       default:
         root = paths.root.path;
+        // 海阔规则常用 `hiker://files//icon/...` 这种双斜杠地址。
+        // segments 已过滤空段；这里必须使用规范化后的相对段，不能把
+        // 带前导分隔符的 relative 交给 Windows path.join，否则会拼出
+        // 当前盘根目录而被越界检查拒绝。
+        rest = segments.skip(1).join('/');
     }
     final candidate = path.normalize(path.join(root, rest));
     if (!isWithinRoot(candidate)) {

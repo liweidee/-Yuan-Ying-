@@ -1,5 +1,27 @@
 part of 'hiker_list_renderer.dart';
 
+Alignment _hikerHomeOverlayAlignment(String value) {
+  return switch (value.trim()) {
+    'topCenter' => Alignment.topCenter,
+    'topRight' => Alignment.topRight,
+    'middleLeft' => Alignment.centerLeft,
+    'center' => Alignment.center,
+    'middleRight' => Alignment.centerRight,
+    'bottomLeft' => Alignment.bottomLeft,
+    'bottomCenter' => Alignment.bottomCenter,
+    'bottomRight' => Alignment.bottomRight,
+    _ => Alignment.topLeft,
+  };
+}
+
+TextAlign _hikerHomeHorizontalAlign(String value) {
+  return switch (value.trim()) {
+    'topCenter' || 'center' || 'bottomCenter' => TextAlign.center,
+    'topRight' || 'middleRight' || 'bottomRight' => TextAlign.end,
+    _ => TextAlign.start,
+  };
+}
+
 /// 判断图片项是否是规则提交的“加载中占位”，只负责视觉替换。
 ///
 /// 返回值不会修改 [HikerItem]：规则仍可在后续脚本中用
@@ -135,9 +157,45 @@ class _PictureItem extends StatelessWidget {
           child: const HikerRuleLoadingIndicator(),
         );
       }
+      final image = _HikerImage(url: item.pic);
+      if (item.title.isEmpty) {
+        return _TapSurface(onTap: onTap, child: image);
+      }
+      final titleSize = item.extra.textSize > 0
+          ? item.extra.textSize.clamp(10, 48).toDouble()
+          : 16.0;
+      final titleColor = item.extra.textColor == 0
+          ? Colors.white
+          : Color(item.extra.textColor);
       return _TapSurface(
         onTap: onTap,
-        child: _HikerImage(url: item.pic),
+        child: Stack(
+          children: [
+            image,
+            Positioned.fill(
+              child: Align(
+                alignment: _hikerHomeOverlayAlignment(item.extra.textAlign),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: HikerStyledText(
+                    item.title,
+                    maxLines: 3,
+                    textAlign: _hikerHomeHorizontalAlign(
+                      item.extra.textAlign,
+                    ),
+                    style: TextStyle(
+                      color: titleColor,
+                      fontSize: titleSize,
+                      fontWeight: item.extra.textBold
+                          ? FontWeight.w700
+                          : FontWeight.w400,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
       );
     }
     if (type == 'pic_2') {
@@ -350,10 +408,20 @@ class _PictureItem extends StatelessWidget {
                 HikerStyledText(
                   item.title,
                   maxLines: 2,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
+                  textAlign: _hikerHomeHorizontalAlign(
+                    item.extra.textAlign,
+                  ),
+                  style: TextStyle(
+                    fontSize: item.extra.textSize > 0
+                        ? item.extra.textSize.clamp(10, 48).toDouble()
+                        : 18,
+                    fontWeight: (item.extra.textBoldOverride ?? true)
+                        ? FontWeight.bold
+                        : FontWeight.normal,
                     height: 1.2,
+                    color: item.extra.textColor == 0
+                        ? Theme.of(context).colorScheme.onSurface
+                        : Color(item.extra.textColor),
                   ),
                 ),
               ],
@@ -444,6 +512,18 @@ class _CardPictureItem extends StatelessWidget {
     final blur = usesBlurCard
         ? int.tryParse(item.desc.trim())?.clamp(0, 25) ?? 15
         : 0;
+    final configuredTitleSize = item.extra.textSize;
+    final titleSize = configuredTitleSize > 0
+        ? configuredTitleSize.clamp(10, 48).toDouble()
+        : 16.0;
+    final configuredTitleColor = item.extra.textColor;
+    final titleColor = configuredTitleColor == 0
+        ? Colors.white
+        : Color(configuredTitleColor);
+    final titleAlignment = _hikerHomeOverlayAlignment(item.extra.textAlign);
+    // 海阔 item_pic_square/item_pic_square2 的标题固定为 textStyle="bold"。
+    // 一言或主题只有在 extra.textBold 中显式设置时才覆盖这个组件默认值。
+    final titleBold = item.extra.textBoldOverride ?? true;
     final card = ClipRRect(
       borderRadius: BorderRadius.circular(15),
       child: Stack(
@@ -466,16 +546,16 @@ class _CardPictureItem extends StatelessWidget {
             ),
           if (item.title.isNotEmpty)
             Align(
-              alignment: center ? Alignment.center : Alignment.topLeft,
+              alignment: center ? Alignment.center : titleAlignment,
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: HikerStyledText(
                   item.title,
                   textAlign: center ? TextAlign.center : TextAlign.start,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
+                  style: TextStyle(
+                    color: titleColor,
+                    fontSize: titleSize,
+                    fontWeight: titleBold ? FontWeight.w700 : FontWeight.w400,
                   ),
                 ),
               ),
@@ -488,6 +568,17 @@ class _CardPictureItem extends StatelessWidget {
         if (type == 'card_pic_1') {
           // 883 CardPic2Holder: height = two-column card width
           // (screenWidth - 45dp) / 2；扣除栅格两侧 15dp 后等效为下方公式。
+          // 横屏下 hiker://images/home_bg 是原版唯一使用自适应原图高度的
+          // card_pic_1，其余卡片仍保持固定高度。
+          final landscape =
+              MediaQuery.sizeOf(context).width >
+              MediaQuery.sizeOf(context).height;
+          if (landscape && item.pic.trim() == 'hiker://images/home_bg') {
+            return _TapSurface(
+              onTap: onTap,
+              child: AspectRatio(aspectRatio: 3 / 2, child: card),
+            );
+          }
           final oneColumnHeight = constraints.hasBoundedHeight
               ? constraints.maxHeight
               : ((constraints.maxWidth - 15) / 2).clamp(

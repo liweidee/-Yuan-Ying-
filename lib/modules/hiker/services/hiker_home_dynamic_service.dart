@@ -48,11 +48,21 @@ class HikerHomeDynamicBatchResult {
     this.entries = const <HikerHomeDynamicEvaluation>[],
     this.error,
     this.warnings = const <String>[],
+    this.updatedSettings,
+    this.updatedModules,
   });
 
   final List<HikerHomeDynamicEvaluation> entries;
   final String? error;
   final List<String> warnings;
+
+  /// 主题脚本可能调用 `settings.set()`；原版会立即写回当前主题。
+  /// 这里把最终可见设置交还渲染器持久化，隐藏的 setting/DATE 不入库。
+  final Map<String, dynamic>? updatedSettings;
+
+  /// 前置代码模块可以通过 `HikerHome.getBookmarksList().modify(...)`
+  /// 修改后续元素的启停、折叠或字段。原版会写回当前主题，这里一并回传。
+  final List<HikerHomeModule>? updatedModules;
 }
 
 /// 在同一个隔离 JS 运行时中按海阔 `home.js` 的顺序执行首页 `pattern=2`
@@ -150,9 +160,32 @@ class HikerHomeDynamicService {
         ),
       );
     }
+    final updatedSettings = <String, dynamic>{};
+    final rawSettings = raw is Map ? raw['settings'] : null;
+    if (rawSettings is Map) {
+      for (final definition in HikerHomeTheme.settingDefinitions) {
+        if (!definition.hidden && rawSettings.containsKey(definition.key)) {
+          updatedSettings[definition.key] = rawSettings[definition.key];
+        }
+      }
+    }
+    List<HikerHomeModule>? updatedModules;
+    final rawModules = raw is Map ? raw['modules'] : null;
+    if (rawModules is List) {
+      updatedModules = rawModules
+          .whereType<Map>()
+          .map(
+            (module) => HikerHomeTheme.normalizeModule(
+              HikerHomeModule.fromMap(module),
+            ),
+          )
+          .toList(growable: false);
+    }
     return HikerHomeDynamicBatchResult(
       entries: List<HikerHomeDynamicEvaluation>.unmodifiable(entries),
       warnings: result.warnings,
+      updatedSettings: updatedSettings.isEmpty ? null : updatedSettings,
+      updatedModules: updatedModules,
     );
   }
 
@@ -160,10 +193,8 @@ class HikerHomeDynamicService {
     HikerHomeTheme theme,
     List<HikerHomeDynamicTask> tasks,
   ) {
-    final settings = <String, Object?>{
-      for (final definition in HikerHomeTheme.settingDefinitions)
-        definition.key: theme.valueOfSetting(definition.key),
-    };
+    final settings = theme.runtimeSettingValues();
+    final settingMetadata = theme.runtimeSettingMetadata(settings);
     final taskData = <Map<String, Object?>>[
       for (final task in tasks)
         <String, Object?>{
@@ -186,12 +217,30 @@ class HikerHomeDynamicService {
         .toList(growable: false);
     return '''
 var __homeSettings = ${jsonEncode(settings)};
+var __homeSettingMeta = ${jsonEncode(settingMetadata)};
 var settings = {
-  get: function(key) { return __homeSettings[key]; },
-  getV: function(key) { return __homeSettings[key]; },
-  set: function(key, value) { __homeSettings[key] = value; },
+  get: function(key) {
+    return Object.prototype.hasOwnProperty.call(__homeSettingMeta, key)
+      ? __homeSettingMeta[key].value
+      : undefined;
+  },
+  // 883 GlobalVariables.getV(): hide !== 0 才可被 \${key} 模板读取。
+  getV: function(key) {
+    if (Object.prototype.hasOwnProperty.call(__homeSettingMeta, key) &&
+        __homeSettingMeta[key].hide !== 0) {
+      return __homeSettingMeta[key].value;
+    }
+    return false;
+  },
+  set: function(key, value) {
+    if (!Object.prototype.hasOwnProperty.call(__homeSettingMeta, key)) {
+      throw new Error('未定义的全局设置：' + key);
+    }
+    __homeSettingMeta[key].value = value;
+    __homeSettings[key] = value;
+  },
   has: function(key) { return Object.prototype.hasOwnProperty.call(__homeSettings, key); },
-  getJson: function() { return __homeSettings; }
+  getJson: function() { return __homeSettingMeta; }
 };
 var topPic = __homeSettings.topPic || 'hiker://images/logo';
 var avatarPic = __homeSettings.avatarPic || '';
@@ -199,6 +248,22 @@ var myVariables = __homeSettings.myVariables || '';
 var hitokotoSwitch = !!__homeSettings.hitokotoSwitch;
 var logoType = __homeSettings.logoType || 'pic_1_card';
 var maxHomeCount = Number(__homeSettings.maxHomeCount) || 12;
+var yiYanTextSize = Number(__homeSettings.yiYanTextSize);
+if (!isFinite(yiYanTextSize) || yiYanTextSize < 10 || yiYanTextSize > 48) {
+  yiYanTextSize = 16;
+}
+var yiYanTextColor = String(__homeSettings.yiYanTextColor || '#FFFFFF');
+var yiYanTextBold = __homeSettings.yiYanTextBold !== false;
+var yiYanTextPosition = String(
+  __homeSettings.yiYanTextPosition || 'topLeft'
+);
+if ([
+  'topLeft', 'topCenter', 'topRight',
+  'middleLeft', 'center', 'middleRight',
+  'bottomLeft', 'bottomCenter', 'bottomRight'
+].indexOf(yiYanTextPosition) < 0) {
+  yiYanTextPosition = 'topLeft';
+}
 var myYiYan = String(__homeSettings.myYiYan || '');
 var __yan = myYiYan.split('||');
 var yiYan = __yan[Math.floor(Math.random() * __yan.length)] || '';
@@ -221,6 +286,10 @@ globalThis.myVariables = myVariables;
 globalThis.hitokotoSwitch = hitokotoSwitch;
 globalThis.logoType = logoType;
 globalThis.maxHomeCount = maxHomeCount;
+globalThis.yiYanTextSize = yiYanTextSize;
+globalThis.yiYanTextColor = yiYanTextColor;
+globalThis.yiYanTextBold = yiYanTextBold;
+globalThis.yiYanTextPosition = yiYanTextPosition;
 globalThis.myYiYan = myYiYan;
 globalThis.yiYan = yiYan;
 globalThis.collection = collection;
@@ -247,12 +316,78 @@ var bookMark = {
     return -1;
   },
   get: function(index) { return __homeModules[index]; },
-  modify: function() {},
+  hasName: function(name) {
+    var wanted = String(name == null ? '' : name);
+    for (var i = 0; i < __homeModules.length; i++) {
+      var item = __homeModules[i];
+      if (String(item.name || '') === wanted) return true;
+      if (item.pattern === 3 && Array.isArray(item.list)) {
+        for (var j = 0; j < item.list.length; j++) {
+          if (String(item.list[j].name || '') === wanted) return true;
+        }
+      }
+    }
+    return false;
+  },
+  add: function(book) { __homeModules.push(book); },
+  del: function(index) { __homeModules.splice(index, 1); },
+  exchange: function(i, j) {
+    var value = __homeModules[i];
+    __homeModules[i] = __homeModules[j];
+    __homeModules[j] = value;
+  },
+  move: function(i, j) {
+    var value = __homeModules.splice(i, 1)[0];
+    __homeModules.splice(j, 0, value);
+  },
+  insert: function(value, index) { __homeModules.splice(index, 0, value); },
+  modify: function(index, value) { __homeModules.splice(index, 1, value); },
+  getGroupName: function() {
+    var names = ['#空白组#'];
+    for (var i = 0; i < __homeModules.length; i++) {
+      if (__homeModules[i].pattern === 3) names.push(__homeModules[i].name);
+    }
+    return names;
+  },
+  getBookGroupName: function(name) {
+    var wanted = String(name == null ? '' : name);
+    for (var i = 0; i < __homeModules.length; i++) {
+      var group = __homeModules[i];
+      if (String(group.name || '') === wanted) return '#空白组#';
+      if (group.pattern === 3 && Array.isArray(group.list)) {
+        for (var j = 0; j < group.list.length; j++) {
+          if (String(group.list[j].name || '') === wanted) return group.name;
+        }
+      }
+    }
+    return '不存在该书签';
+  },
   get_group: function(index, groupIndex) {
     var group = __homeModules[groupIndex];
     return group && Array.isArray(group.list) ? group.list[index] : undefined;
   },
-  modify_group: function() {}
+  addBook_group: function(book, groupIndex) {
+    var group = __homeModules[groupIndex];
+    if (group && Array.isArray(group.list)) group.list.push(book);
+  },
+  del_group: function(index, groupIndex) {
+    var group = __homeModules[groupIndex];
+    if (group && Array.isArray(group.list)) group.list.splice(index, 1);
+  },
+  move_group: function(i, j, groupIndex) {
+    var group = __homeModules[groupIndex];
+    if (!group || !Array.isArray(group.list)) return;
+    var value = group.list.splice(i, 1)[0];
+    group.list.splice(j, 0, value);
+  },
+  insert_group: function(value, index, groupIndex) {
+    var group = __homeModules[groupIndex];
+    if (group && Array.isArray(group.list)) group.list.splice(index, 0, value);
+  },
+  modify_group: function(index, value, groupIndex) {
+    var group = __homeModules[groupIndex];
+    if (group && Array.isArray(group.list)) group.list.splice(index, 1, value);
+  }
 };
 globalThis.bookMark = bookMark;
 globalThis.HikerHome = {
@@ -434,6 +569,9 @@ for (var __taskIndex = 0; __taskIndex < __themeTaskDefs.length; __taskIndex++) {
     if (__hikerOutput.error) __moduleError = String(__hikerOutput.error);
   } catch (__error) {
     __moduleError = String(__error);
+    if (__error && __error.stack) {
+      __moduleError += '\\n' + String(__error.stack);
+    }
   }
   __themeBatch.push({
     index: __taskIndex,
@@ -446,26 +584,23 @@ for (var __taskIndex = 0; __taskIndex < __themeTaskDefs.length; __taskIndex++) {
 globalThis.order_Group = void 0;
 globalThis.This_Group = void 0;
 __hikerOutput.error = null;
-__hikerOutput.result = {data: __themeBatch};
+__hikerOutput.result = {
+  data: __themeBatch,
+  settings: __homeSettings,
+  modules: __homeModules
+};
 __hikerOutput.resultSet = true;
 ''';
   }
 
   String _prepareCode(HikerHomeTheme theme, String source) {
     var code = _sanitizeScript(source);
-    for (final definition in HikerHomeTheme.settingDefinitions) {
-      final value = theme.valueOfSetting(definition.key)?.toString() ?? '';
-      code = code.replaceAll(
-        r'${'
-        '${definition.key}'
-        '}',
-        value,
-      );
-    }
+    // 原版 setCode = template(templateCode(code))：先展开 built_in，
+    // 再一次性替换当前主题的 ${key} 常量。
     code = code.replaceAll('#{Front}', '[]');
     code = code.replaceAll('#{uommonly_Used}', _commonRulesSnippet);
     code = code.replaceAll('#{top_Pic}', _topPictureSnippet);
-    return code;
+    return theme.renderTemplate(code);
   }
 
   /// Rhino 会把零宽空格等字符当作不可见空白；QuickJS 会报 unexpected
@@ -502,10 +637,30 @@ const _commonRulesSnippet = r'''
 
 const _topPictureSnippet = r'''
 (function(){
+  function colorValue(value) {
+    var text = String(value == null ? '' : value).trim().toLowerCase();
+    if (text === 'white') text = '#ffffff';
+    if (text === 'black') text = '#000000';
+    if (text === 'red') text = '#ff0000';
+    var match = /^#([0-9a-f]{6}|[0-9a-f]{8})$/.exec(text);
+    if (!match) return 4294967295;
+    var hex = match[1];
+    if (hex.length === 6) hex = 'ff' + hex;
+    return parseInt(hex, 16) >>> 0;
+  }
   var out = {
     pic_url: topPic,
     url: topPic,
-    col_type: logoType
+    col_type: logoType,
+    // 0 表示不模糊；官方 top_Pic 模板使用清晰封面，需要模糊的主题
+    // 应在其代码模块中自行返回 desc(0-25)。
+    desc: '0',
+    extra: {
+      textSize: yiYanTextSize,
+      tc: colorValue(yiYanTextColor),
+      textBold: yiYanTextBold,
+      textAlign: yiYanTextPosition
+    }
   };
   if (hitokotoSwitch) out.title = yiYan;
   return [out];

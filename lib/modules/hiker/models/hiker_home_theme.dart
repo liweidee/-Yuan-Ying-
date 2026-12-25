@@ -9,6 +9,7 @@ class HikerHomeSettingDefinition {
     required this.defaultValue,
     this.kind = HikerHomeSettingKind.text,
     this.hidden = false,
+    this.templateReferenceable = true,
   });
 
   final String key;
@@ -16,6 +17,15 @@ class HikerHomeSettingDefinition {
   final Object defaultValue;
   final HikerHomeSettingKind kind;
   final bool hidden;
+
+  /// 海阔 883 的 `GlobalVariables.initialList` 用 `hide: 0` 区分“内置设置”
+  /// 和可用 `${key}` 引用的常量。这个状态不能只用一个布尔值表达：
+  /// `hide: false`、`hide: 0`、`hide: true` 在模板和 `getV()` 中语义不同。
+  final bool templateReferenceable;
+
+  /// 原版 `getJson()` 暴露的 `hide` 值。
+  Object get legacyHideValue =>
+      hidden ? true : (templateReferenceable ? false : 0);
 }
 
 class HikerHomeModule {
@@ -261,7 +271,7 @@ class HikerHomeTheme {
     ),
     HikerHomeSettingDefinition(
       key: 'topPic',
-      title: 'Logo 链接',
+      title: 'logo链接',
       defaultValue: 'hiker://images/logo',
     ),
     HikerHomeSettingDefinition(
@@ -271,20 +281,49 @@ class HikerHomeTheme {
     ),
     HikerHomeSettingDefinition(
       key: 'hitokotoSwitch',
-      title: 'Logo 一言开关',
+      title: '一言开关',
       defaultValue: true,
       kind: HikerHomeSettingKind.boolean,
+      templateReferenceable: false,
     ),
     HikerHomeSettingDefinition(
       key: 'logoType',
-      title: 'Logo 样式',
+      title: 'logo样式',
       defaultValue: 'pic_1_card',
+      templateReferenceable: false,
     ),
     HikerHomeSettingDefinition(
       key: 'maxHomeCount',
       title: '常用小程序加载数',
       defaultValue: 12,
       kind: HikerHomeSettingKind.integer,
+      templateReferenceable: false,
+    ),
+    HikerHomeSettingDefinition(
+      key: 'yiYanTextSize',
+      title: '一言字号',
+      defaultValue: 14,
+      kind: HikerHomeSettingKind.integer,
+      templateReferenceable: false,
+    ),
+    HikerHomeSettingDefinition(
+      key: 'yiYanTextColor',
+      title: '一言颜色',
+      defaultValue: '#FFFFFF',
+      templateReferenceable: false,
+    ),
+    HikerHomeSettingDefinition(
+      key: 'yiYanTextBold',
+      title: '一言加粗',
+      defaultValue: false,
+      kind: HikerHomeSettingKind.boolean,
+      templateReferenceable: false,
+    ),
+    HikerHomeSettingDefinition(
+      key: 'yiYanTextPosition',
+      title: '一言位置',
+      defaultValue: 'topLeft',
+      templateReferenceable: false,
     ),
     HikerHomeSettingDefinition(
       key: 'myVariables',
@@ -294,7 +333,7 @@ class HikerHomeTheme {
     HikerHomeSettingDefinition(
       key: 'setting',
       title: '设置路径',
-      defaultValue: '',
+      defaultValue: 'hiker://homeTheme',
       hidden: true,
     ),
     HikerHomeSettingDefinition(
@@ -347,9 +386,53 @@ class HikerHomeTheme {
   Object? valueOfSetting(String key) {
     final definition = settingDefinitionMap[key];
     final raw = settings[key];
+    // 原版 DATE 不写入 SettingConfig，每次构造 GlobalVariables 时重新取时间。
+    if (key == 'DATE') return DateTime.now().millisecondsSinceEpoch;
     if (raw == null) return definition?.defaultValue;
     return _normalizeSettingValue(definition, raw);
   }
+
+  /// 原版 `GlobalVariables.getV()` 只向 `${key}` 模板暴露非内置常量；
+  /// `hide: 0` 的 hitokotoSwitch/logoType/maxHomeCount 会返回 false。
+  Object? templateValueOfSetting(String key) {
+    final definition = settingDefinitionMap[key];
+    if (definition == null) return null;
+    if (!definition.templateReferenceable) return false;
+    return valueOfSetting(key);
+  }
+
+  /// 原版 `template(str)`：只做一次 `${key}` 替换，不递归解释插入的文本。
+  String renderTemplate(String source) {
+    return source.replaceAllMapped(
+      RegExp(r'\$\{([A-Za-z0-9_]+)\}'),
+      (match) {
+        final replacement = templateValueOfSetting(match.group(1)!);
+        return replacement == null || replacement == false
+            ? ''
+            : replacement.toString();
+      },
+    );
+  }
+
+  /// 传给动态主题 JS 的紧凑值表。它与当前主题绑定，不读取其他主题。
+  Map<String, Object?> runtimeSettingValues() => <String, Object?>{
+    for (final definition in settingDefinitions)
+      definition.key: valueOfSetting(definition.key),
+  };
+
+  /// 复刻原版 `GlobalVariables.getJson()` 的元数据形态。
+  Map<String, Map<String, Object?>> runtimeSettingMetadata([
+    Map<String, Object?>? runtimeValues,
+  ]) => <String, Map<String, Object?>>{
+    for (final definition in settingDefinitions)
+      definition.key: <String, Object?>{
+        'title': definition.title,
+        'value': runtimeValues == null
+            ? valueOfSetting(definition.key)
+            : runtimeValues[definition.key],
+        'hide': definition.legacyHideValue,
+      },
+  };
 
   bool settingEnabled(String key) {
     final value = valueOfSetting(key);
@@ -449,11 +532,15 @@ class HikerHomeTheme {
     int orderIndex = 0,
   }) {
     final now = DateTime.now();
+    final initial = builtInDefault();
     return HikerHomeTheme(
       id: id,
       name: name,
-      modules: const <HikerHomeModule>[],
-      settings: defaultSettings(),
+      // 883 新建主题只写入 name；首次打开时 BookmarksList 为空，
+      // BookmarksList 构造器会把 initialList 写进该主题。这里等价地先放入
+      // 一份初始内容，避免源影新主题打开后只显示“没有可用模块”。
+      modules: initial.modules,
+      settings: <String, dynamic>{...initial.settings},
       orderIndex: orderIndex,
       updatedAt: now,
     );
@@ -518,16 +605,23 @@ class HikerHomeTheme {
       updatedAt: DateTime.fromMillisecondsSinceEpoch(0),
       settings: <String, dynamic>{
         ...defaultSettings(),
-        'topPic': 'hiker://images/home_pic2',
+        // 海阔自带主页的封面是 home_bg，并使用单列大卡片。
+        'topPic': 'hiker://images/home_bg',
+        'logoType': 'card_pic_1',
+        'yiYanTextSize': 14,
+        'yiYanTextColor': '#FFFFFF',
+        'yiYanTextBold': false,
+        'yiYanTextPosition': 'topLeft',
       },
       modules: const <HikerHomeModule>[
         HikerHomeModule(
-          name: '海报',
-          title: '我的主页',
-          url: 'hiker://empty',
-          icon: '@js:logoPic',
+          name: '海报和一言',
+          // 与 883 自带主页相同的官方模板入口。Front 从当前主题设置中
+          // 随机取一言，top_Pic 再根据 hitokotoSwitch 决定是否显示标题。
+          // 导出到海阔后仍可执行；源影动态服务提供这两个 built_in。
+          pattern: 2,
           desc: '0',
-          type: 'card_pic_1',
+          code: '#{Front};\n#{top_Pic};',
         ),
         HikerHomeModule(
           name: '收藏',
@@ -577,9 +671,9 @@ class HikerHomeTheme {
         ),
         HikerHomeModule(
           name: '收藏卡片',
-          title: "@js:'““””我的收藏\\n\\n<small>'+collection.length+'条珍藏</small>'",
+          title: "@js:'收藏\\n\\n<small>'+collection.length+'条珍藏</small>'",
           url: 'hiker://collection',
-          icon: '@js:colPicUrl',
+          icon: 'hiker://images/card_bg',
           desc: '25',
           type: 'card_pic_2',
         ),

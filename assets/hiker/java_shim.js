@@ -371,6 +371,16 @@
   URLConnection.prototype.getErrorStream = function () {
     return new InputStream(this.ensureResponse().bytes);
   };
+  URLConnection.prototype.getHeaderField = function (name) {
+    var headers = this.ensureResponse().headers || {};
+    var expected = String(name == null ? '' : name).toLowerCase();
+    for (var key in headers) {
+      if (String(key).toLowerCase() !== expected) continue;
+      var value = headers[key];
+      return Array.isArray(value) ? value.join(', ') : String(value);
+    }
+    return null;
+  };
   URLConnection.prototype.disconnect = function () {};
   URLConnection.prototype.getDate = function () {
     var headers = this.ensureResponse().headers || {};

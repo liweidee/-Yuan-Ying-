@@ -1713,6 +1713,35 @@ return __handler(MY_PARAMS);
     final resolvedCache = <int, HikerPlaybackEntry>{
       if (hasLazyList) initialIndex: playbackEntries.single,
     };
+    final backend = MediaProxyBackend.instance;
+    HikerPlaybackEntry routeAudioEntry(HikerPlaybackEntry entry) {
+      if (entry.headers.isEmpty ||
+          _isLocalFileUrl(entry.url) ||
+          ProxyContract.isMediaProxyUrl(entry.url)) {
+        return entry;
+      }
+      // just_audio 在带自定义请求头时会自建 Dart 本地代理，其 HttpClient
+      // 不信任部分站点证书链；275 听书等 HTTPS 音频会先在这里握手失败。
+      // 交给应用统一媒体代理转发请求头和 Range，播放器只连接本机 HTTP。
+      return HikerPlaybackEntry(
+        name: entry.name,
+        url: ProxyContract.buildMediaProxyUrl(
+          port: backend.port,
+          targetUrl: entry.url,
+          headers: entry.headers,
+          auth: backend.auth,
+        ),
+        headers: const <String, String>{},
+      );
+    }
+
+    final routedCache = <int, HikerPlaybackEntry>{
+      for (final entry in resolvedCache.entries)
+        entry.key: routeAudioEntry(entry.value),
+    };
+    final routedEntries = playbackEntries
+        .map(routeAudioEntry)
+        .toList(growable: false);
     final pageTitle = hikerPlainText(title.value);
     final playbackTitle =
         hasLazyList && lazyList.items.length > 1 && pageTitle.isNotEmpty
@@ -1729,14 +1758,14 @@ return __handler(MY_PARAMS);
                 'title': hikerPlainText(lazyList.items[index].title).isEmpty
                     ? '第${index + 1}集'
                     : hikerPlainText(lazyList.items[index].title),
-                'url': resolvedCache[index]?.url ?? lazyList.items[index].url,
+                'url': routedCache[index]?.url ?? lazyList.items[index].url,
                 'sourceId': '$index',
                 'headers':
-                    resolvedCache[index]?.headers ?? const <String, String>{},
+                    routedCache[index]?.headers ?? const <String, String>{},
               },
           ]
         : [
-            for (final entry in playbackEntries)
+            for (final entry in routedEntries)
               {
                 'title': entry.name,
                 'url': entry.url,
@@ -1759,9 +1788,10 @@ return __handler(MY_PARAMS);
           if (resolved == null) return null;
           resolvedCache[index] = resolved;
         }
+        final routed = routeAudioEntry(resolved);
         return <String, dynamic>{
-          'url': resolved.url,
-          'headers': resolved.headers,
+          'url': routed.url,
+          'headers': routed.headers,
         };
       };
     }
@@ -1947,10 +1977,13 @@ return __handler(MY_PARAMS);
     bool persistHistory = true,
   }) async {
     final showLoading = flags?.noLoading != true;
+    final previousOverlayEnabled = loadingOverlayEnabled.value;
     if (showLoading) {
       loadingMessage.value = '动态解析中...';
-      // @lazyRule 是当前页交互，保持已有分类和列表可见，只使用页内进度反馈。
-      loadingOverlayEnabled.value = false;
+      // 883 ArticleListFragment.dealLazyRule 默认显示 XPopup loading；
+      // 只有链接显式带 #noLoading# 才跳过。剧集解析、线路切换和普通
+      // 原位操作都走这里，不能只把 loading 置真却关闭唯一可见的遮罩。
+      loadingOverlayEnabled.value = true;
       loading.value = true;
     }
     try {
@@ -1965,7 +1998,10 @@ return __handler(MY_PARAMS);
         persistHistory: persistHistory,
       );
     } finally {
-      if (showLoading) loading.value = false;
+      if (showLoading) {
+        loading.value = false;
+        loadingOverlayEnabled.value = previousOverlayEnabled;
+      }
     }
   }
 
@@ -4018,6 +4054,10 @@ return __handler(MY_PARAMS);
   }
 
   bool get _supportsPagination {
+    // 单个全视口 WebView 是完整嵌入文档，搜索、翻页和到底提示都在网页内部
+    // 完成。不能因为规则 URL 含 fypage 就把同一 WebView 再当下一页请求，
+    // 否则会在网页底部追加“没有更多了”和额外安全留白。
+    if (hikerIsFullViewportEmbeddedWeb(items)) return false;
     if (pageRule != null || _activeType == HikerExecutionType.detail) {
       final detailCandidates = <String>[
         currentUrl,
@@ -4037,7 +4077,9 @@ return __handler(MY_PARAMS);
         rule.searchUrl,
       ],
     ];
-    if (candidates.any((value) => value.contains('fypage'))) return true;
+    if (candidates.any(HikerUrlCodec.hasMeaningfulPaginationMarker)) {
+      return true;
+    }
     final script = switch (_activeType) {
       HikerExecutionType.search => _activeRule?.searchFind ?? rule.searchFind,
       _ => _activeRule?.findRule ?? rule.findRule,
@@ -4052,7 +4094,7 @@ return __handler(MY_PARAMS);
         cleanUrl.startsWith('hiker://page/')) {
       return false;
     }
-    return cleanUrl.contains('fypage');
+    return HikerUrlCodec.hasMeaningfulPaginationMarker(cleanUrl);
   }
 
   void _resetPaging() {
