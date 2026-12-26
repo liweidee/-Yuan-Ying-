@@ -273,7 +273,11 @@ class HikerRuleStore {
     final oldRaw = oldRule?.raw;
     var renamed = false;
     try {
-      if (oldTitle != null && nextTitle != oldTitle) {
+      // A draft created from an import carries the incoming title as
+      // originalTitle even though it is not in the store yet. Only rename a
+      // persisted rule; otherwise imports whose source title has surrounding
+      // spaces (trimmed on save) incorrectly report a title conflict.
+      if (oldRule != null && oldTitle != null && nextTitle != oldTitle) {
         final success = await renameRule(oldTitle, nextTitle);
         if (!success) throw HikerRuleTitleConflict(nextTitle);
         renamed = true;

@@ -272,6 +272,9 @@ flutter:
     - path: assets/js/lib/drpy3_fix/
       platforms: [ios, linux, macos]
     - path: assets/hiker/
+    - path: assets/hiker/components/zetalpha/
+    - path: assets/hiker/components/zetalpha/src/js/
+    - path: assets/hiker/components/zetalpha/src/css/
     - path: assets/hiker/icons/hiker_round_logo.png
     - path: assets/hiker/icons/
     - path: assets/hiker/manual/

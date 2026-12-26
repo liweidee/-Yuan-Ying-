@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_js/flutter_js.dart';
@@ -55,6 +56,7 @@ class HikerRuntimeService {
     this.pageLoadingHandler,
     this.loadingOwner,
     this.isUiVisible,
+    this.dioOverride,
   }) {
     final grants = store.settingsBox.get(
       HikerStorageKeys.externalFileGrantsKey,
@@ -82,6 +84,7 @@ class HikerRuntimeService {
   HikerPageLoadingHandler? pageLoadingHandler;
   final String? loadingOwner;
   final bool Function()? isUiVisible;
+  final Dio? dioOverride;
 
   final Set<String> _approvedExternalPaths = <String>{};
   String? _hikerUrlSource;
@@ -155,6 +158,7 @@ class HikerRuntimeService {
     final bridge = await HikerHostBridge.open(
       store,
       context.rule.title,
+      dio: dioOverride,
       onListener: callbackKey.isEmpty
           ? null
           : (event, source) {

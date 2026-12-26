@@ -10,7 +10,11 @@ abstract final class Assets {
   static const String logoLight = 'assets/images/logo/logo_light.png';
   static const String logoDark = 'assets/images/logo/logo_dark.png';
 
-  static const int bgCount = 21;
-  static String bg(int index) =>
-      'assets/images/bg/${index.toString().padLeft(2, '0')}.webp';
+  /// `assets/images/bg/` 中实际随应用打包的内置背景数量。
+  static const int bgCount = 15;
+
+  static String bg(int index) {
+    final safeIndex = index.clamp(1, bgCount);
+    return 'assets/images/bg/${safeIndex.toString().padLeft(2, '0')}.webp';
+  }
 }

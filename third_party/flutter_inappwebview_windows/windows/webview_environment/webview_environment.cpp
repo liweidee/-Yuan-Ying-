@@ -154,7 +154,11 @@ namespace flutter_inappwebview_plugin
               {
                 if (succeededOrLog(result)) {
                   webViewController_ = std::move(controller);
-                  webViewController_->get_CoreWebView2(&webView_);
+                  // get_CoreWebView2 expects an ICoreWebView2** out parameter.
+                  // Passing &com_ptr only wrote through wil's address operator and
+                  // left webView_ empty, so CookieManager's Storage.getCookies
+                  // dereferenced a null interface on the first getCookie call.
+                  failedAndLog(webViewController_->get_CoreWebView2(webView_.put()));
                   webViewController_->put_IsVisible(false);
                 }
                 if (completionHandler) {

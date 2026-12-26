@@ -29,9 +29,19 @@ abstract final class HikerWebViewRunner {
       headers: headers,
       userAgent: userAgent,
       timeout: timeout,
+      acceptValue: _isUsableFetchedHtml,
       evaluate:
           'document.documentElement ? document.documentElement.outerHTML : ""',
     );
+  }
+
+  static bool _isUsableFetchedHtml(String value) {
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return false;
+    final lower = trimmed.toLowerCase();
+    return !lower.contains('<title>just a moment...</title>') &&
+        !lower.contains('cf-mitigated') &&
+        !lower.contains('/cdn-cgi/challenge-platform/');
   }
 
   static Future<String> executeRule(
@@ -309,6 +319,7 @@ abstract final class HikerWebViewRunner {
     bool injectAtDocumentStart = false,
     bool repeatUntilNonEmpty = false,
     Duration pollInterval = const Duration(milliseconds: 250),
+    bool Function(String value)? acceptValue,
   }) async {
     final created = Completer<InAppWebViewController>();
     final loaded = Completer<void>();
@@ -381,6 +392,12 @@ abstract final class HikerWebViewRunner {
                   return result.toString();
                 }
               }();
+        if (acceptValue != null) {
+          if (acceptValue(value)) return value;
+          if (!DateTime.now().isBefore(deadline)) return value;
+          await Future<void>.delayed(pollInterval);
+          continue;
+        }
         if (!repeatUntilNonEmpty || value.trim().isNotEmpty) {
           return value;
         }

@@ -29,6 +29,7 @@ import 'package:yuanying/modules/hiker/services/hiker_system_navigator.dart';
 import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_import_service.dart';
 import 'package:yuanying/modules/hiker/services/hiker_lazy_rule_script.dart';
+import 'package:yuanying/modules/hiker/services/hiker_novel_reader_source.dart';
 import 'package:yuanying/modules/hiker/services/hiker_route_resolver.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_script_builder.dart';
@@ -1093,6 +1094,16 @@ class HikerContentController extends GetxController {
           'detail_col_type': rule.detailColType,
         },
       );
+      if ((flags.readTheme || flags.autoReader) &&
+          _looksLikeHikerNovelChapterUrl(ruleParts.baseUrl)) {
+        final opened = await _openHikerNovelReader(
+          sourceUrl: sourceUrl,
+          ruleParts: ruleParts,
+          itemTitle: itemTitle,
+          itemParams: itemParams,
+        );
+        if (opened) return;
+      }
       if (ruleParts.lazy) {
         // 海阔 883 的 lazyRule 在当前 Fragment 的会话里执行。线路/剧集
         // 的 updateItem、deleteItemByCls、addItemBefore 只修改当前列表，
@@ -1538,6 +1549,8 @@ return __handler(MY_PARAMS);
           name: hikerPlainText(entry.name),
           url: _normalizePlaybackUrl(entry.url),
           headers: entry.headers,
+          isMusic: entry.isMusic,
+          isVideo: entry.isVideo,
         ),
     ].where((entry) => entry.url.isNotEmpty).toList();
     if (playbackEntries.isEmpty) {
@@ -1553,7 +1566,9 @@ return __handler(MY_PARAMS);
       showHikerToast(message);
       return;
     }
-    if (playbackEntries.every((entry) => _looksLikeAudioMedia(entry.url))) {
+    if (playbackEntries.every(
+      (entry) => entry.isMusic || _looksLikeAudioMedia(entry.url),
+    )) {
       await _openAudioEntries(playbackEntries, itemTitle);
       return;
     }
@@ -1688,7 +1703,8 @@ return __handler(MY_PARAMS);
       Uri.tryParse(value)?.scheme.toLowerCase() == 'file';
 
   static bool _isDynamicCurrentPageUrl(String value) {
-    return value.startsWith('hiker://empty') && value.contains(r'$page{');
+    return value.startsWith('hiker://empty') &&
+        (value.contains(r'$page{') || value.startsWith('hiker://empty##'));
   }
 
   Future<void> _openAudioEntries(
@@ -2155,10 +2171,13 @@ return __handler(MY_PARAMS);
     HikerRule codeRule, {
     required String baseUrl,
     Map<String, dynamic> itemParams = const {},
+    String pageUrlOverride = '',
   }) {
     final lazyCode = codeRule.detailFindRule.trim();
     final isJsLazy = HikerLazyRuleScript.isJavaScript(lazyCode);
-    final pageUrl = _lazyRulePageUrl();
+    final pageUrl = pageUrlOverride.trim().isNotEmpty
+        ? pageUrlOverride.trim()
+        : _lazyRulePageUrl();
     String? scriptOverride;
     if (!isJsLazy) {
       final documentUrl = _lazyRuleDocumentUrl(baseUrl, pageUrl);
@@ -3253,6 +3272,191 @@ return __handler(MY_PARAMS);
     }
   }
 
+  /// 执行内嵌网页通过 `fy_bridge_app.parseLazyRuleAsync` 提交的懒规则。
+  ///
+  /// 海阔 883 的 JsBridgeHolder 并不在 WebView 里模拟 `$.require`，而是把
+  /// `@lazyRule=.js:...` 交回宿主 JSEngine，以网页当前地址作为 MY_URL 求值，
+  /// 再把结果注入网页执行回调。微博 x5 的 `$.require('hiker://page/x5')`
+  /// 正是在这个宿主环境里读取规则子页面；浏览器同步 XHR 无法访问
+  /// hiker://，因此必须保留同样的宿主执行边界。
+  Future<String> evaluateWebLazyRule(
+    String code, {
+    String baseUrl = '',
+  }) async {
+    final raw = code.trim();
+    if (raw.isEmpty) return '';
+    final parts = _splitRuleModifiers(raw);
+    final lazyCode = parts.ruleCode;
+    if (!parts.lazy || lazyCode == null) return raw;
+    final codeRule = HikerRule(
+      raw: {
+        ...(_activeRule ?? rule).raw,
+        'detail_find_rule': lazyCode,
+      },
+    );
+    HikerExecutionResult result;
+    try {
+      result = await _runLazyRule(
+        codeRule,
+        baseUrl: parts.baseUrl,
+        pageUrlOverride: baseUrl,
+      );
+    } catch (error, stackTrace) {
+      debugPrint('[Hiker][webview-lazy] $error\n$stackTrace');
+      return '';
+    }
+    if (result.error != null) {
+      debugPrint('[Hiker][webview-lazy] ${result.error}');
+      return '';
+    }
+    final action = result.actionUrl?.trim() ?? '';
+    if (action.isNotEmpty) return action;
+    final value = result.rawResult;
+    if (value == null) return '';
+    if (value is String) return value;
+    try {
+      return jsonEncode(value);
+    } catch (_) {
+      return value.toString();
+    }
+  }
+
+  static bool _looksLikeHikerNovelChapterUrl(String value) {
+    final uri = Uri.tryParse(value.trim());
+    return uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty;
+  }
+
+  static bool _isHikerNovelTurnTitle(String value) {
+    final compact = hikerPlainText(
+      value,
+    ).replaceAll(RegExp(r'[\s【】\[\]<>《》]'), '');
+    return compact.contains('上一章') ||
+        compact.contains('下一章') ||
+        compact.contains('上一页') ||
+        compact.contains('下一页');
+  }
+
+  /// 海阔 883 用 `#readTheme#` / `#autoReader#` 标记阅读主题页。只有带该
+  /// 标记的章节链接才交给通用小说阅读器；普通详情、播放器和外链都不会经过。
+  Future<bool> _openHikerNovelReader({
+    required String sourceUrl,
+    required ({String baseUrl, String? ruleCode, bool lazy}) ruleParts,
+    required String itemTitle,
+    required Map<String, dynamic> itemParams,
+  }) async {
+    final fallbackRuleCode = ruleParts.ruleCode?.trim() ?? '';
+    if (fallbackRuleCode.isEmpty) return false;
+    final chapters = <HikerNovelReaderChapter>[];
+    final seen = <String>{};
+    for (final item in items) {
+      final navigationUrl = item.url.trim();
+      if (navigationUrl.isEmpty) continue;
+      final itemFlags = HikerUrlFlags.parse(navigationUrl);
+      if (!itemFlags.readTheme && !itemFlags.autoReader) continue;
+      final parts = _splitRuleModifiers(itemFlags.cleanUrl);
+      if (!_looksLikeHikerNovelChapterUrl(parts.baseUrl)) continue;
+      final displayTitle = hikerPlainText(item.title).trim();
+      if (_isHikerNovelTurnTitle(displayTitle)) continue;
+      final id = hikerNovelChapterId(navigationUrl);
+      if (id.isEmpty || !seen.add(id)) continue;
+      final extraTitle = hikerPlainText(
+        item.extra.raw['title']?.toString() ?? '',
+      ).trim();
+      chapters.add(
+        HikerNovelReaderChapter(
+          id: id,
+          title: extraTitle.isNotEmpty ? extraTitle : displayTitle,
+          navigationUrl: navigationUrl,
+          params: Map<String, dynamic>.of(item.extra.raw),
+        ),
+      );
+    }
+
+    final clickedId = hikerNovelChapterId(sourceUrl);
+    var initialIndex = chapters.indexWhere(
+      (chapter) => chapter.id == clickedId,
+    );
+    if (initialIndex < 0) {
+      chapters.insert(
+        0,
+        HikerNovelReaderChapter(
+          id: clickedId,
+          title: hikerPlainText(itemTitle).trim(),
+          navigationUrl: sourceUrl,
+          params: Map<String, dynamic>.of(itemParams),
+        ),
+      );
+      initialIndex = 0;
+    }
+
+    final identitySeed = currentUrl.trim().isNotEmpty
+        ? currentUrl.trim()
+        : chapters[initialIndex].id;
+    final bookName = title.value.trim().isNotEmpty
+        ? title.value.trim()
+        : rule.displayTitle;
+    final source = HikerNovelReaderSource(
+      bookId:
+          'hiker_${Uri.encodeComponent(rule.title)}_'
+          '${Uri.encodeComponent(identitySeed)}',
+      bookName: bookName,
+      bookCover: pagePic.value.trim() == '*' ? '' : pagePic.value.trim(),
+      sourceName: rule.displayTitle,
+      chapters: chapters,
+      initialIndex: initialIndex,
+      fallbackRuleCode: fallbackRuleCode,
+      loader: _loadHikerNovelPageData,
+    );
+    await Get.toNamed(
+      AppPages.novelReader,
+      arguments: <String, dynamic>{
+        'chapterSource': source,
+        'vodName': bookName,
+      },
+    );
+    return true;
+  }
+
+  Future<HikerNovelPageData> _loadHikerNovelPageData(
+    HikerNovelReaderChapter chapter,
+    String fallbackRuleCode,
+  ) async {
+    final flags = HikerUrlFlags.parse(chapter.navigationUrl);
+    final parts = _splitRuleModifiers(flags.cleanUrl);
+    final code = parts.ruleCode?.trim().isNotEmpty == true
+        ? parts.ruleCode!.trim()
+        : fallbackRuleCode;
+    if (code.isEmpty) throw StateError('阅读规则缺少正文解析代码');
+    final pageRule = HikerRule(
+      raw: {
+        ...rule.raw,
+        'displayName': chapter.title,
+        'detail_find_rule': code,
+        'detail_col_type': 'rich_text',
+      },
+    );
+    final params = <String, dynamic>{...chapter.params};
+    if ((params['url']?.toString().trim() ?? '').isEmpty) {
+      params['url'] = parts.baseUrl;
+    }
+    final result = await _runLazyRule(
+      pageRule,
+      baseUrl: parts.baseUrl,
+      itemParams: params,
+    );
+    if (result.error != null) throw StateError(result.error!);
+    final data = decodeHikerNovelPage(
+      result.items,
+      fallbackTitle: chapter.title,
+    );
+    if (data.text.trim().isEmpty) {
+      throw StateError('本章正文为空或规则返回了错误页面');
+    }
+    return data;
+  }
+
   Future<void> executeLongAction(
     HikerItem item,
     Map<String, dynamic> action,
@@ -3716,10 +3920,17 @@ return __handler(MY_PARAMS);
       _pendingPageFlags = null;
     }
     final pageColType = page?.colType.trim() ?? '';
+    final detailColType = executionRule.detailColType.trim();
+    final effectiveColType =
+        _activeType == HikerExecutionType.detail &&
+            detailColType.isNotEmpty &&
+            detailColType != '*'
+        ? detailColType
+        : executionRule.colType.trim();
     final fallbackColType = pageColType.isNotEmpty && pageColType != '*'
         ? pageColType
-        : executionRule.colType.trim().isNotEmpty
-        ? executionRule.colType.trim()
+        : effectiveColType.isNotEmpty
+        ? effectiveColType
         : 'movie_3';
     final normalizedItems = [
       for (final item in result.items)
@@ -3814,10 +4025,17 @@ return __handler(MY_PARAMS);
     }
     final executionRule = context.rule;
     final pageColType = context.page?.colType.trim() ?? '';
+    final detailColType = executionRule.detailColType.trim();
+    final effectiveColType =
+        context.type == HikerExecutionType.detail &&
+            detailColType.isNotEmpty &&
+            detailColType != '*'
+        ? detailColType
+        : executionRule.colType.trim();
     final fallbackColType = pageColType.isNotEmpty && pageColType != '*'
         ? pageColType
-        : executionRule.colType.trim().isNotEmpty
-        ? executionRule.colType.trim()
+        : effectiveColType.isNotEmpty
+        ? effectiveColType
         : 'movie_3';
     items.assignAll([
       for (final item in parsed)
@@ -3987,6 +4205,17 @@ return __handler(MY_PARAMS);
           );
       final mapped = _mapAndroidStoragePath(normalized);
       if (mapped != null) return Uri.file(mapped).toString();
+    }
+    if (uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.path.contains('//')) {
+      // just_audio 的本地请求头代理按 URI.path 注册处理器。熊猫 DJ 的接口
+      // 返回 `https://host//uploadfiles/...`，双斜杠会被代理归一成单斜杠，
+      // 随后查找处理器得到 null。入口路径重复斜杠在 HTTP 语义上等价，
+      // 这里统一折叠，查询参数中的回调地址保持不动。
+      return uri
+          .replace(path: uri.path.replaceAll(RegExp(r'/+'), '/'))
+          .toString();
     }
     return value;
   }

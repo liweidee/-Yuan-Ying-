@@ -358,6 +358,11 @@ class _HikerContentPageState extends State<HikerContentPage> {
                       onWebPlayback: (payload) =>
                           controller.openWebPlayback(payload),
                       onWebRule: (payload) => controller.openWebRule(payload),
+                      onWebLazyRule: (code, pageUrl) =>
+                          controller.evaluateWebLazyRule(
+                            code,
+                            baseUrl: pageUrl,
+                          ),
                       onWebUrlInterceptor: controller.evaluateWebUrlInterceptor,
                       pageHorizontalInset: 0,
                       immersiveTheme:

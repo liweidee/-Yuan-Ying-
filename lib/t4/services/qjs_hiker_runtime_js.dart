@@ -549,9 +549,18 @@ const qjsHikerHtmlParserJs = r'''
     if (value.indexOf('Text') === 0) {
       // 883 pdfh=CommonParser.parseDomForUrl，最终仍走 getUrl 的 Text
       // 分支；Jsoup 的 Element.text() 会折叠连续空白并裁剪首尾空白。
-      text = normalizeCommonText(element.text ? element.text() : '');
+      return evalJsRule(
+        jsCode,
+        normalizeCommonText(element.text ? element.text() : '')
+      );
     } else if (value === 'Html') {
-      text = element.html ? element.html() : '';
+      // Text/Html 是终端提取，不是待猜测的链接。网页 HTML 常含 CSS
+      // `url(...)`；若继续走下面的 URL 启发式，会把整段 innerHTML 错当成
+      // 第一张背景图的地址（下厨房详情因此只剩一张图片 URL）。
+      return evalJsRule(
+        jsCode,
+        trimBlanks(element.html ? element.html() : '')
+      );
     } else if (value.indexOf('AttrNo') === 0) {
       return String(origin || '') +
         (element.attr(value.replace('AttrNo', '')) || '');

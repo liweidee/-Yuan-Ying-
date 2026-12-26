@@ -58,6 +58,7 @@ class _HikerGridItem extends StatelessWidget {
     this.onOpenWebsiteHome,
     required this.onWebPlayback,
     required this.onWebRule,
+    this.onWebLazyRule,
     this.onWebUrlInterceptor,
     required this.pageHorizontalInset,
     required this.revision,
@@ -81,6 +82,7 @@ class _HikerGridItem extends StatelessWidget {
   final Future<void> Function(HikerItem item)? onOpenWebsiteHome;
   final Future<void> Function(String payload) onWebPlayback;
   final Future<void> Function(String payload) onWebRule;
+  final Future<String> Function(String code, String pageUrl)? onWebLazyRule;
   final Future<String?> Function(HikerItem item, String url)?
   onWebUrlInterceptor;
   final int pageHorizontalInset;
@@ -175,6 +177,7 @@ class _HikerGridItem extends StatelessWidget {
           onPlayback: onWebPlayback,
           onRule: onWebRule,
           onUrlInterceptor: onWebUrlInterceptor,
+          onLazyRule: onWebLazyRule,
           pageViewportHeight: pageViewportHeight,
         ),
       );
@@ -196,6 +199,21 @@ class _HikerGridItem extends StatelessWidget {
       final contentPadding = type == 'long_text'
           ? const EdgeInsets.symmetric(horizontal: 14, vertical: 10)
           : const EdgeInsets.symmetric(horizontal: 9, vertical: 15);
+      final effectiveTextColor = textColor == 0
+          ? type == 'rich_text'
+                ? const Color(0xFF222222)
+                : Theme.of(context).colorScheme.onSurface
+          : Color(textColor);
+      final richTextStyle = TextStyle(
+        fontSize: fontSize,
+        height: lineHeight,
+        color: effectiveTextColor,
+      );
+      final richImageHeaders = <String, String>{
+        ...item.extra.headers,
+        if (item.extra.referer.trim().isNotEmpty)
+          'Referer': item.extra.referer.trim(),
+      };
       return withMenu(
         _TapSurface(
           onTap: () => onOpen(
@@ -211,19 +229,27 @@ class _HikerGridItem extends StatelessWidget {
                   padding: type == 'long_text'
                       ? const EdgeInsets.only(top: 12, bottom: 5)
                       : EdgeInsets.zero,
-                  child: SimpleHtmlText(
-                    data: source,
-                    allowCssStyles: true,
-                    baseStyle: TextStyle(
-                      fontSize: fontSize,
-                      height: lineHeight,
-                      color: textColor == 0
-                          ? type == 'rich_text'
-                                ? const Color(0xFF222222)
-                                : Theme.of(context).colorScheme.onSurface
-                          : Color(textColor),
-                    ),
-                  ),
+                  child: type == 'rich_text'
+                      ? _HikerRichTextContent(
+                          source: source,
+                          baseStyle: richTextStyle,
+                          imageHeaders: richImageHeaders,
+                          onImageTap: (url) => onOpen(
+                            item.copyWith({
+                              'url': url,
+                              'col_type': 'pic_1',
+                            }),
+                          ),
+                          onLinkTap: (href) {
+                            if (href.trim().isEmpty) return;
+                            onOpen(item.copyWith({'url': href.trim()}));
+                          },
+                        )
+                      : SimpleHtmlText(
+                          data: source,
+                          allowCssStyles: true,
+                          baseStyle: richTextStyle,
+                        ),
                 ),
               ],
             ),

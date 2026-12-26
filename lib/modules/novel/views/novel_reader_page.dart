@@ -10,9 +10,9 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
-import 'package:yuanying/t4/services/i_spider_service.dart';
 import 'package:yuanying/modules/novel/settings/novel_reader_settings.dart';
 import 'package:yuanying/modules/novel/models/novel_chapter_content.dart';
+import 'package:yuanying/modules/novel/models/novel_reader_chapter_source.dart';
 import 'package:yuanying/modules/novel/services/novel_chapter_content_service.dart';
 import 'package:yuanying/modules/novel/services/novel_tts_service.dart';
 import 'package:yuanying/modules/novel/services/novel_tts_reading_session.dart';
@@ -31,6 +31,34 @@ import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
         hideSystemBar,
         showSystemBar;
 
+/// 阅读正文的手势层。抽成公开组件便于回归测试“长按打开阅读设置”，
+/// 页面本身仍只保留一套点击翻页、横向切章和长按设置的手势语义。
+class NovelReaderTouchSurface extends StatelessWidget {
+  const NovelReaderTouchSurface({
+    super.key,
+    required this.child,
+    this.onTapUp,
+    this.onLongPress,
+    this.onHorizontalDragEnd,
+  });
+
+  final Widget child;
+  final GestureTapUpCallback? onTapUp;
+  final GestureLongPressCallback? onLongPress;
+  final GestureDragEndCallback? onHorizontalDragEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapUp: onTapUp,
+      onLongPress: onLongPress,
+      onHorizontalDragEnd: onHorizontalDragEnd,
+      child: child,
+    );
+  }
+}
+
 class NovelReaderPage extends StatefulWidget {
   const NovelReaderPage({super.key});
 
@@ -43,17 +71,16 @@ class _NovelReaderPageState extends State<NovelReaderPage>
   // 参数
   late String _vodId;
   late String _vodName;
-  late String _vodPic;
   late List<Episode> _episodes;
   late int _initialChapter;
   late String _pwd;
   late Map<String, dynamic>? _site;
   late String _sourceName;
+  NovelReaderChapterSource? _externalSource;
 
   // 服务
-  late ISpiderService _apiService;
   late NovelTtsService _ttsService;
-  late NovelChapterContentService _chapterContentService;
+  NovelChapterContentService? _chapterContentService;
   final NovelTtsReadingSession _ttsSession = NovelTtsReadingSession();
 
   // 阅读状态
@@ -126,41 +153,53 @@ class _NovelReaderPageState extends State<NovelReaderPage>
     _ttsService = Get.find<NovelTtsService>();
     WidgetsBinding.instance.addObserver(this);
     final args = Get.arguments as Map?;
-    _vodId = args?['vodId']?.toString() ?? '';
-    _vodName = args?['vodName']?.toString() ?? '未命名';
-    _vodPic = args?['vodPic']?.toString() ?? '';
-    _initialChapter = args?['initialChapter'] as int? ?? 0;
-    _pwd = args?['pwd']?.toString() ?? 'tinydust';
-    _site = args?['site'] as Map<String, dynamic>?;
-    _sourceName = args?['sourceName']?.toString() ?? '';
-    final episodesData = args?['episodes'] as List?;
-    if (episodesData != null) {
-      _episodes = episodesData
-          .map(
-            (e) => Episode(
-              name: e['name']?.toString() ?? '',
-              url: e['url']?.toString() ?? '',
-            ),
-          )
-          .toList();
-    } else {
+    _externalSource = args?['chapterSource'] as NovelReaderChapterSource?;
+    final external = _externalSource;
+    if (external != null) {
+      _vodId = external.bookId;
+      _vodName = external.bookName;
+      _initialChapter = external.initialIndex;
+      _pwd = '';
+      _site = null;
+      _sourceName = external.sourceName;
       _episodes = [];
+    } else {
+      _vodId = args?['vodId']?.toString() ?? '';
+      _vodName = args?['vodName']?.toString() ?? '未命名';
+      _initialChapter = args?['initialChapter'] as int? ?? 0;
+      _pwd = args?['pwd']?.toString() ?? 'tinydust';
+      _site = args?['site'] as Map<String, dynamic>?;
+      _sourceName = args?['sourceName']?.toString() ?? '';
+      final episodesData = args?['episodes'] as List?;
+      if (episodesData != null) {
+        _episodes = episodesData
+            .map(
+              (e) => Episode(
+                name: e['name']?.toString() ?? '',
+                url: e['url']?.toString() ?? '',
+              ),
+            )
+            .toList();
+      } else {
+        _episodes = [];
+      }
+      final apiService = _site != null
+          ? Get.find<SourceManager>().createIndependentService(_site!)
+          : Get.find<SourceManager>().currentApiService;
+      _chapterContentService = NovelChapterContentService(
+        apiService: apiService,
+        sourceName: _sourceName,
+        pwd: _pwd,
+        apiUrl: _site?['api']?.toString() ?? '',
+      );
     }
-    _apiService = _site != null
-        ? Get.find<SourceManager>().createIndependentService(_site!)
-        : Get.find<SourceManager>().currentApiService;
-    _chapterContentService = NovelChapterContentService(
-      apiService: _apiService,
-      sourceName: _sourceName,
-      pwd: _pwd,
-      apiUrl: _site?['api']?.toString() ?? '',
-    );
-    _index = _initialChapter.clamp(0, _episodes.length - 1);
-    if (_episodes.isEmpty) {
+    final chapterCount = _chapterCount;
+    _index = _initialChapter.clamp(0, max(0, chapterCount - 1));
+    if (chapterCount == 0) {
       _error = '没有章节';
       _loading = false;
     } else {
-      _titles = _episodes.map((e) => e.name).toList();
+      _titles = _chapterTitles();
       _loadBookmarks();
       _loadPurifyRules();
       _loadChapter(_index);
@@ -333,9 +372,53 @@ class _NovelReaderPageState extends State<NovelReaderPage>
     );
   }
 
+  int get _chapterCount => _externalSource?.chapters.length ?? _episodes.length;
+
+  List<String> _chapterTitles() {
+    final external = _externalSource;
+    if (external == null) {
+      return _episodes.map((episode) => episode.name).toList();
+    }
+    return [
+      for (var index = 0; index < external.chapters.length; index++)
+        external.chapters[index].title.trim().isEmpty
+            ? '第${index + 1}章'
+            : external.chapters[index].title.trim(),
+    ];
+  }
+
+  Future<({NovelChapterContent content, int index})> _loadChapterData(
+    int index,
+  ) async {
+    final external = _externalSource;
+    if (external != null) {
+      final chapter = external.chapters[index];
+      final payload = await external.loadChapter(chapter);
+      final refreshed = external.chapters;
+      final resolved = refreshed.indexWhere((item) => item.id == chapter.id);
+      final target = resolved < 0 ? index : resolved;
+      return (
+        content: NovelChapterContent.fromText(
+          chapterIndex: target,
+          text: payload.text,
+          separator: _paragraphSeparator,
+        ),
+        index: target,
+      );
+    }
+    final content = await _chapterContentService!.load(
+      chapterIndex: index,
+      vodId: _vodId,
+      playParams: _episodes[index].url,
+      separator: _paragraphSeparator,
+      purifyRules: _purifyRules,
+    );
+    return (content: content, index: index);
+  }
+
   // ---------- 章节内容加载 ----------
   Future<void> _loadChapter(int idx, {bool fromTts = false}) async {
-    if (idx < 0 || idx >= _episodes.length) return;
+    if (idx < 0 || idx >= _chapterCount) return;
     if (_ttsActive && !fromTts && idx != _index) {
       _ttsSession.takeOver();
     }
@@ -344,16 +427,13 @@ class _NovelReaderPageState extends State<NovelReaderPage>
       _error = null;
     });
     try {
-      final content = await _chapterContentService.load(
-        chapterIndex: idx,
-        vodId: _vodId,
-        playParams: _episodes[idx].url,
-        separator: _paragraphSeparator,
-        purifyRules: _purifyRules,
-      );
+      final loaded = await _loadChapterData(idx);
+      final content = loaded.content;
+      final resolvedIndex = loaded.index;
 
       if (mounted) {
         setState(() {
+          _titles = _chapterTitles();
           _currentChapterContent = content;
           _content = content.text;
           _readerParagraphs = content.paragraphs;
@@ -365,7 +445,7 @@ class _NovelReaderPageState extends State<NovelReaderPage>
           _pendingTtsOffset = null;
           _ttsProgrammaticPageChange = false;
           _readingOffset = 0;
-          _index = idx;
+          _index = resolvedIndex;
           _pageIndex = 0;
           _pagedReady = false;
           _pageUnits = const [];
@@ -383,6 +463,13 @@ class _NovelReaderPageState extends State<NovelReaderPage>
               if (max > 0) _scroll.jumpTo(max * ratio);
             });
           }
+        } else if (_externalSource != null && !fromTts) {
+          // 小程序阅读页的上下章是明确跳转，必须从新章节开头阅读；滚动位置
+          // 若沿用上一章，缓存命中时会直接停在章末。
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || !_scroll.hasClients) return;
+            _scroll.jumpTo(0);
+          });
         }
         if (_pendingSearchHit != null) {
           _applySearchHit();
@@ -408,7 +495,7 @@ class _NovelReaderPageState extends State<NovelReaderPage>
   }
 
   void _nextChapter({bool fromTts = false}) {
-    if (_index < _episodes.length - 1) {
+    if (_index < _chapterCount - 1) {
       _loadChapter(_index + 1, fromTts: fromTts);
     } else {
       SmartDialog.showToast('已经是最后一章');
@@ -854,21 +941,15 @@ class _NovelReaderPageState extends State<NovelReaderPage>
   // ---------- 书内搜索 ----------
   Future<void> _openSearchSheet() async {
     if (_titles.isEmpty || _loading) return;
-    final indexes = List.generate(_episodes.length, (i) => i);
+    final indexes = List.generate(_chapterCount, (i) => i);
     await showInBookSearchSheet(
       context,
       searchableChapters: indexes,
       titles: _titles,
       chapterText: (i) async {
         try {
-          final content = await _chapterContentService.load(
-            chapterIndex: i,
-            vodId: _vodId,
-            playParams: _episodes[i].url,
-            separator: _paragraphSeparator,
-            purifyRules: _purifyRules,
-          );
-          return content.text;
+          final loaded = await _loadChapterData(i);
+          return loaded.content.text;
         } catch (_) {
           return '';
         }
@@ -1182,20 +1263,14 @@ class _NovelReaderPageState extends State<NovelReaderPage>
           onChunk: (index) => _onTtsChunk(chunks[index]),
         );
         if (!_ttsActive || !mounted) break;
-        if ((_ttsSession.readingChapter ?? _index) < _episodes.length - 1) {
+        if ((_ttsSession.readingChapter ?? _index) < _chapterCount - 1) {
           final nextChapter = (_ttsSession.readingChapter ?? _index) + 1;
           _ttsStartAtChapterTop = true;
           if (_ttsSession.manualTakeover) {
             final nextContent =
                 _index == nextChapter && _currentChapterContent != null
                 ? _currentChapterContent!
-                : await _chapterContentService.load(
-                    chapterIndex: nextChapter,
-                    vodId: _vodId,
-                    playParams: _episodes[nextChapter].url,
-                    separator: _paragraphSeparator,
-                    purifyRules: _purifyRules,
-                  );
+                : (await _loadChapterData(nextChapter)).content;
             if (!_ttsActive || !mounted) break;
             _ttsSession.advance(nextContent);
           } else {
@@ -2355,13 +2430,13 @@ class _NovelReaderPageState extends State<NovelReaderPage>
           children: [
             // ---------- 主体内容 ----------
             Positioned.fill(
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
+              child: NovelReaderTouchSurface(
                 onTapUp: _handleTapZone,
+                onLongPress: _showSettings,
                 onHorizontalDragEnd: _paged
                     ? null
                     : (details) {
-                        if (_loading || _episodes.length < 2) return;
+                        if (_loading || _chapterCount < 2) return;
                         final velocity = details.primaryVelocity ?? 0;
                         if (velocity.abs() < 350) return;
                         if (velocity < 0)
@@ -2395,7 +2470,7 @@ class _NovelReaderPageState extends State<NovelReaderPage>
                               NovelReaderSettings.pagePadding,
                               20,
                               NovelReaderSettings.pagePadding,
-                              160,
+                              _externalSource != null ? 64 : 160,
                             ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,

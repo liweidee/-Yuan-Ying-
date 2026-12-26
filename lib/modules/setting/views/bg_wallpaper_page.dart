@@ -130,7 +130,7 @@ class _BgWallpaperPageState extends State<BgWallpaperPage> {
             const SizedBox(height: 16),
 
             // ==========================================
-            // 3. 预设图 (1~21)
+            // 3. 内置预设图
             // ==========================================
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,

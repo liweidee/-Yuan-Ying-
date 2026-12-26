@@ -13,6 +13,8 @@ import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
+import 'package:html/dom.dart' as html_dom;
+import 'package:html/parser.dart' as html_parser;
 import 'package:path/path.dart' as path;
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
@@ -34,12 +36,14 @@ import 'package:yuanying/modules/hiker/widgets/hiker_network_image.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_staggered_layout.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_style_tokens.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_styled_text.dart';
+import 'package:yuanying/utils/adaptive_webview_layout.dart';
 
 part 'hiker_icon_items.dart';
 part 'hiker_text_line_items.dart';
 part 'hiker_shared_items.dart';
 part 'hiker_form_items.dart';
 part 'hiker_grid_item.dart';
+part 'hiker_rich_text.dart';
 part 'hiker_movie_items.dart';
 part 'hiker_picture_items.dart';
 part 'hiker_native_items.dart';
@@ -196,6 +200,7 @@ class HikerListRenderer extends StatelessWidget {
     this.onOpenWebsiteHome,
     required this.onWebPlayback,
     required this.onWebRule,
+    this.onWebLazyRule,
     this.onWebUrlInterceptor,
     this.pageHorizontalInset = 0,
     this.immersiveTheme = false,
@@ -218,6 +223,7 @@ class HikerListRenderer extends StatelessWidget {
   final Future<void> Function(HikerItem item)? onOpenWebsiteHome;
   final Future<void> Function(String payload) onWebPlayback;
   final Future<void> Function(String payload) onWebRule;
+  final Future<String> Function(String code, String pageUrl)? onWebLazyRule;
   final Future<String?> Function(HikerItem item, String url)?
   onWebUrlInterceptor;
   final int pageHorizontalInset;
@@ -273,6 +279,7 @@ class HikerListRenderer extends StatelessWidget {
               onOpenWebsiteHome: onOpenWebsiteHome,
               onWebPlayback: onWebPlayback,
               onWebRule: onWebRule,
+              onWebLazyRule: onWebLazyRule,
               onWebUrlInterceptor: onWebUrlInterceptor,
               pageHorizontalInset: pageHorizontalInset,
               immersiveTheme: immersiveTheme,

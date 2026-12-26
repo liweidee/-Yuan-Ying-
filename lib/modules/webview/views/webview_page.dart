@@ -25,6 +25,7 @@ import 'package:yuanying/services/media/web_media_sniff_script.dart';
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/services/proxy/proxy_contract.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
+import 'package:yuanying/utils/adaptive_webview_layout.dart';
 import 'package:yuanying/utils/cache_manager.dart';
 import 'package:yuanying/utils/page_utils.dart';
 import 'package:yuanying/utils/utils.dart';
@@ -35,6 +36,7 @@ InAppWebViewSettings buildWebviewPageSettings({
   required bool autoSniffMedia,
   required String userAgent,
 }) {
+  final contentProfile = webViewContentProfileForUserAgent(userAgent);
   return InAppWebViewSettings(
     clearCache: true,
     javaScriptEnabled: true,
@@ -52,7 +54,8 @@ InAppWebViewSettings buildWebviewPageSettings({
     interceptOnlyAsyncAjaxRequests: false,
     horizontalScrollBarEnabled: false,
     verticalScrollBarEnabled: false,
-    disableHorizontalScroll: true,
+    // 移动页面压成视口宽度并禁止横向滚动；桌面页面保留左右拖动。
+    disableHorizontalScroll: contentProfile == WebViewContentProfile.mobile,
     overScrollMode: OverScrollMode.NEVER,
     supportZoom: false,
     builtInZoomControls: false,
@@ -181,47 +184,10 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
   late final UnmodifiableListView<UserScript> _initialUserScripts;
   late final URLRequest _initialRequest;
 
-  static const _webviewFitScript = r'''
-(() => {
-  const apply = () => {
-    let viewport = document.querySelector('meta[name="viewport"]');
-    if (!viewport) {
-      viewport = document.createElement('meta');
-      viewport.name = 'viewport';
-      viewport.content =
-        'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';
-      (document.head || document.documentElement).appendChild(viewport);
-    }
-    let style = document.getElementById('__yuanying_webview_fit__');
-    if (!style) {
-      style = document.createElement('style');
-      style.id = '__yuanying_webview_fit__';
-      style.textContent = `
-        html, body {
-          width: 100% !important;
-          max-width: 100% !important;
-          overflow-x: hidden !important;
-          overscroll-behavior-x: none !important;
-          scrollbar-width: none !important;
-        }
-        html::-webkit-scrollbar,
-        body::-webkit-scrollbar,
-        *::-webkit-scrollbar {
-          width: 0 !important;
-          height: 0 !important;
-          display: none !important;
-        }
-      `;
-      (document.head || document.documentElement).appendChild(style);
-    }
-  };
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', apply, {once: true});
-  } else {
-    apply();
-  }
-})();
-''';
+  String get _webviewFitScript => buildAdaptiveWebViewFitScript(
+    userAgent: userAgent,
+    styleId: '__yuanying_webview_fit__',
+  );
 
   static String? _headerValue(
     Map<String, String> headers,

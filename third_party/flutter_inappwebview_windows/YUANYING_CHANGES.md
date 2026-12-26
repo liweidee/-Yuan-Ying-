@@ -143,6 +143,29 @@ Looking up a deactivated widget's ancestor is unsafe
 
 不要恢复异步回调中的裸 `setState`。
 
+### 4.3 Cookie 读取的原生空指针（鸽子网盘登录页）
+
+`WebViewEnvironment::create` 曾经把 `wil::com_ptr` 的地址直接传给
+`get_CoreWebView2(&webView_)`。该 API 要求 `ICoreWebView2**`，结果默认环境
+创建成功但保存的 `webView_` 仍为空。海阔规则每 500ms 调用
+`fy_bridge_app.getCookie()` 时，`collectCookiesForUrl` 在
+`cookie_manager.cpp` 直接解引用空接口，Windows 原生崩溃签名为：
+
+```text
+flutter_inappwebview_windows_plugin.dll + 0x26806A
+ICoreWebView2::CallDevToolsProtocolMethod(Storage.getCookies)
+异常代码 0xC0000005
+```
+
+当前修复：
+
+- 使用 `get_CoreWebView2(webView_.put())`，并记录失败的 HRESULT。
+- `collectCookiesForUrl` 在调用 CDP 前检查 WebView 接口；尚未就绪时返回空
+  Cookie 列表，禁止解引用空指针。
+
+这个修复必须保留；它决定所有依赖 `fba.getCookie` 的网盘登录规则能否在
+Windows 上存活。
+
 ## 5. 元影项目侧的配套配置
 
 以下配置位于元影主项目，不在本插件目录：

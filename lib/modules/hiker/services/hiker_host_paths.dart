@@ -117,7 +117,10 @@ class HikerHostPathResolver {
         // segments 已过滤空段；这里必须使用规范化后的相对段，不能把
         // 带前导分隔符的 relative 交给 Windows path.join，否则会拼出
         // 当前盘根目录而被越界检查拒绝。
-        rest = segments.skip(1).join('/');
+        // `Documents/...` 等目录本身就是 hiker://files 下的第一段，不能
+        // 像 libs/data/cache/rules 那样剥掉。微博、阅读等规则会把页面
+        // 写到 hiker://files/Documents/rules/...，再由 getPath() 取真实路径。
+        rest = segments.join('/');
     }
     final candidate = path.normalize(path.join(root, rest));
     if (!isWithinRoot(candidate)) {

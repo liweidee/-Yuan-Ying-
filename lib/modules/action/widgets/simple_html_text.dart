@@ -71,11 +71,19 @@ class SimpleHtmlText extends StatelessWidget {
     void flush() {
       if (buffer.isEmpty) return;
       final currentStyle = styleStack.last;
+      // HTML 源码中的换行/缩进属于排版空白，浏览器和 Android Html 会折叠
+      // 为空格；真正的换行来自 <br>/<p>。规则常直接截取包含缩进的表格
+      // 单元格，若把源码换行原样画出来，会把“1斤、山药”等内容拆成竖列。
+      // 显式写入的 \n（<br>、<p>）不经过这里的源码换行折叠。
+      final normalizedWhitespace = buffer.toString().replaceAll(
+        RegExp(r'\r?\n[ \t]*'),
+        ' ',
+      );
 
       // 有未处理的段落换行，前置换行符
       final text = pendingParagraphBreak && spans.isNotEmpty
-          ? '\n${_decodeEntities(buffer.toString())}'
-          : _decodeEntities(buffer.toString());
+          ? '\n${_decodeEntities(normalizedWhitespace)}'
+          : _decodeEntities(normalizedWhitespace);
       pendingParagraphBreak = false;
 
       spans.add(TextSpan(text: text, style: currentStyle));

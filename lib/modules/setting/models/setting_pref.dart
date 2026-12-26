@@ -1,4 +1,5 @@
 import 'package:get/get.dart';
+import 'package:yuanying/common/assets.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/models/common/bar_hide_type.dart';
 import 'package:yuanying/models/common/nav_bar_config.dart';
@@ -508,10 +509,42 @@ abstract final class SettingPref {
   static set bgGradientIndex(int v) =>
       StorageManager.setSetting(SettingBoxKey.bgGradientIndex, v);
 
-  static int get bgPresetIndex =>
-      StorageManager.getSetting<int>(SettingBoxKey.bgPresetIndex) ?? 1;
-  static set bgPresetIndex(int v) =>
-      StorageManager.setSetting(SettingBoxKey.bgPresetIndex, v);
+  static int normalizeBgPresetIndex(int value) =>
+      value.clamp(1, Assets.bgCount);
+
+  static int _readBgPresetIndex(dynamic raw) {
+    if (raw is int) return normalizeBgPresetIndex(raw);
+    if (raw is double && raw.isFinite) {
+      return normalizeBgPresetIndex(raw.toInt());
+    }
+    return 1;
+  }
+
+  static int get bgPresetIndex => _readBgPresetIndex(
+    StorageManager.getSetting<dynamic>(SettingBoxKey.bgPresetIndex),
+  );
+
+  static set bgPresetIndex(int v) => StorageManager.setSetting(
+    SettingBoxKey.bgPresetIndex,
+    normalizeBgPresetIndex(v),
+  );
+
+  /// 修正旧版本可能写入 Hive 的无效预设索引。
+  ///
+  /// 16..21 收敛到最后一张真实存在的 15 号背景；非正数或错误类型回退到
+  /// 1 号。值已经正确时不写 Hive，避免每次启动产生无意义写入。
+  static Future<void> repairBackgroundWallpaperStorage() async {
+    final raw = StorageManager.getSetting<dynamic>(
+      SettingBoxKey.bgPresetIndex,
+    );
+    if (raw == null) return;
+    final normalized = _readBgPresetIndex(raw);
+    if (raw is int && raw == normalized) return;
+    await StorageManager.setSetting(
+      SettingBoxKey.bgPresetIndex,
+      normalized,
+    );
+  }
 
   static String get bgCustomPath =>
       StorageManager.getSetting<String>(SettingBoxKey.bgCustomPath) ?? '';

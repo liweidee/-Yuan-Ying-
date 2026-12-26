@@ -233,6 +233,7 @@ void main() async {
   // ==========================================================================
   await GStorage.init();
   await StorageManager.init();
+  await SettingPref.repairBackgroundWallpaperStorage();
 
   // 打开播放器相关 Box
   await Hive.openBox('player_settings');

@@ -470,63 +470,11 @@ class _GalleryViewerState extends State<GalleryViewer>
 
   void _onLongPress() {
     final item = widget.sources[_currIndex.value];
-    if (item.sourceType == SourceType.fileImage) return;
-    HapticFeedback.mediumImpact();
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        clipBehavior: Clip.hardEdge,
-        contentPadding: const EdgeInsets.symmetric(vertical: 12),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            // if (PlatformUtils.isDesktop)
-            //   ListTile(
-            //     onTap: () {
-            //       Get.back();
-            //       ImageUtils.onShareImg(item.url);
-            //     },
-            //     dense: true,
-            //     title: const Text('分享', style: TextStyle(fontSize: 14)),
-            //   ),
-            ListTile(
-              onTap: () {
-                Get.back();
-                Utils.copyText(item.url);
-              },
-              dense: true,
-              title: const Text('复制链接', style: TextStyle(fontSize: 14)),
-            ),
-            ListTile(
-              onTap: () {
-                Get.back();
-                ImageUtils.downloadImg([item.url]);
-              },
-              dense: true,
-              title: const Text('保存图片', style: TextStyle(fontSize: 14)),
-            ),
-            if (PlatformUtils.isDesktop)
-              ListTile(
-                onTap: () {
-                  Get.back();
-                  PageUtils.launchURL(item.url);
-                },
-                dense: true,
-                title: const Text('网页打开', style: TextStyle(fontSize: 14)),
-              )
-            else if (widget.sources.length > 1)
-              ListTile(
-                onTap: () {
-                  Get.back();
-                  ImageUtils.downloadImg(
-                    widget.sources.map((item) => item.url).toList(),
-                  );
-                },
-                dense: true,
-                title: const Text('保存全部图片', style: TextStyle(fontSize: 14)),
-              ),
-          ],
-        ),
+    unawaited(
+      showImageViewerActionDialog(
+        context,
+        item,
+        sources: widget.sources,
       ),
     );
   }
@@ -588,6 +536,66 @@ class _GalleryViewerState extends State<GalleryViewer>
       ],
     );
   }
+}
+
+/// 大图查看器与漫画阅读页共用的图片长按操作。
+///
+/// 桌面端提供复制链接、保存图片、网页打开；移动端多图时保留“保存全部图片”。
+Future<void> showImageViewerActionDialog(
+  BuildContext context,
+  SourceModel item, {
+  List<SourceModel> sources = const <SourceModel>[],
+}) async {
+  if (item.sourceType == SourceType.fileImage) return;
+  HapticFeedback.mediumImpact();
+  await showDialog<void>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      clipBehavior: Clip.hardEdge,
+      contentPadding: const EdgeInsets.symmetric(vertical: 12),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            onTap: () {
+              Get.back();
+              Utils.copyText(item.url);
+            },
+            dense: true,
+            title: const Text('复制链接', style: TextStyle(fontSize: 14)),
+          ),
+          ListTile(
+            onTap: () {
+              Get.back();
+              ImageUtils.downloadImg([item.url]);
+            },
+            dense: true,
+            title: const Text('保存图片', style: TextStyle(fontSize: 14)),
+          ),
+          if (PlatformUtils.isDesktop)
+            ListTile(
+              onTap: () {
+                Get.back();
+                PageUtils.launchURL(item.url);
+              },
+              dense: true,
+              title: const Text('网页打开', style: TextStyle(fontSize: 14)),
+            )
+          else if (sources.length > 1)
+            ListTile(
+              onTap: () {
+                Get.back();
+                ImageUtils.downloadImg(
+                  sources.map((source) => source.url).toList(),
+                );
+              },
+              dense: true,
+              title: const Text('保存全部图片', style: TextStyle(fontSize: 14)),
+            ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Matrix 过渡组件（用于下拉动画）

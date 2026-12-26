@@ -78,10 +78,16 @@ class HikerPrefetchResult {
   final Map<String, String> headers;
   final bool virtualResponse;
 
-  bool get needsHtmlFallback =>
-      !virtualResponse &&
-      body.trim().isEmpty &&
-      (statusCode == 400 || statusCode == 403);
+  bool get needsHtmlFallback {
+    if (virtualResponse || (statusCode != 400 && statusCode != 403)) {
+      return false;
+    }
+    if (body.trim().isEmpty) return true;
+    final lower = body.toLowerCase();
+    return lower.contains('<title>just a moment...</title>') ||
+        lower.contains('cf-mitigated') ||
+        lower.contains('/cdn-cgi/challenge-platform/');
+  }
 }
 
 typedef HikerHostUiAction =
@@ -150,7 +156,10 @@ class HikerHostBridge {
     ruleTitle: ruleTitle,
     fileService: _fileService,
     stateStore: _stateStore,
-    onResponseBody: (body) => _lastResponseBody = body,
+    // getResCode() is the response of this page request only. In 883 it lives
+    // in a per-run resCodeMap and later fetch()/request() calls cannot replace
+    // it. Arbitrary network responses are therefore not written here.
+    onResponseBody: (_) {},
     activityStore: activityStore,
   );
   late final HikerWebDavService _webDav = HikerWebDavService(
@@ -285,8 +294,10 @@ class HikerHostBridge {
     try {
       final envelope = jsonDecode(rawResult?.toString() ?? '');
       if (envelope is Map) {
+        final body = envelope['body']?.toString() ?? '';
+        _lastResponseBody = body;
         return HikerPrefetchResult(
-          body: envelope['body']?.toString() ?? _lastResponseBody,
+          body: body,
           statusCode:
               int.tryParse(envelope['statusCode']?.toString() ?? '') ?? 0,
           headers: Map<String, String>.unmodifiable(headers),
@@ -295,8 +306,10 @@ class HikerHostBridge {
     } on FormatException {
       // Keep the plain response as a successful prefetch for unusual adapters.
     }
+    final body = rawResult?.toString() ?? '';
+    _lastResponseBody = body;
     return HikerPrefetchResult(
-      body: rawResult?.toString() ?? _lastResponseBody,
+      body: body,
       statusCode: 200,
       headers: Map<String, String>.unmodifiable(headers),
     );

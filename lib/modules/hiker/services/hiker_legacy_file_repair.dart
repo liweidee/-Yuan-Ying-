@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import 'package:yuanying/modules/hiker/services/hiker_paths.dart';
 
@@ -31,6 +32,47 @@ abstract final class HikerLegacyFileRepair {
     }
     await _repairLyricsThemeManifests(paths);
     await _repairHomeThemeCalendarCache(paths);
+    await _repairZetalphaCarousel(paths);
+  }
+
+  /// 熊猫DJAPP 等规则把轮播交给 zetalpha 的 SlideX 网页组件。
+  /// 分享口令只包含小程序 JSON，不携带 hiker://files 下的网页依赖；
+  /// 官方导入脚本又只写 SlideX.html，漏掉相对路径下的 jQuery/Slick。
+  /// 这里补齐 MIT 许可的完整运行文件，已有文件始终不覆盖。
+  static Future<void> _repairZetalphaCarousel(HikerPaths paths) async {
+    const assets = <String, String>{
+      'SlideX.html': 'assets/hiker/components/zetalpha/SlideX.html',
+      'src/js/jquery.min.js':
+          'assets/hiker/components/zetalpha/src/js/jquery.min.js',
+      'src/js/slick.min.js':
+          'assets/hiker/components/zetalpha/src/js/slick.min.js',
+      'src/css/slick.min.css':
+          'assets/hiker/components/zetalpha/src/css/slick.min.css',
+      'src/css/slick-theme.min.css':
+          'assets/hiker/components/zetalpha/src/css/slick-theme.min.css',
+    };
+    final root = path.join(paths.rules.path, 'zetalpha');
+    for (final entry in assets.entries) {
+      final target = File(path.join(root, entry.key));
+      if (target.existsSync()) {
+        // 仅升级此前由源影写入的原版 SlideX。用户自行修改的网页不改；
+        // 原版只监听 touch，Windows 鼠标 click 无响应，需要补桌面事件。
+        if (entry.key != 'SlideX.html') continue;
+        final existing = target.readAsStringSync();
+        const originalSlideXSha256 =
+            '4c701151f0907210f1c4f02bdcc468e294a6bfe13f4e36cbd1812ad29738899d';
+        final digest = sha256.convert(utf8.encode(existing)).toString();
+        if (existing.contains('yuan_ying_pointer_compat_v1') ||
+            digest != originalSlideXSha256) {
+          continue;
+        }
+      }
+      await target.parent.create(recursive: true);
+      await target.writeAsString(
+        await rootBundle.loadString(entry.value),
+        flush: true,
+      );
+    }
   }
 
   /// “自用个性主题”的“一言日历”在首次冷启动时会先读取

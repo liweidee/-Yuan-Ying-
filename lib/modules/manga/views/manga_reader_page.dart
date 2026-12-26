@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:yuanying/common/widgets/image_viewer/gallery_viewer.dart';
 import 'package:yuanying/common/widgets/image_viewer/header_network_image.dart';
 import 'package:get/get.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -23,6 +24,28 @@ import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
 
 typedef MangaDirectChapterLoader =
     Future<List<Map<String, dynamic>>> Function(int index);
+
+/// 单张漫画图的长按手势层。只注册长按，不声明点击或拖动，避免抢走
+/// PageView / SingleChildScrollView 的翻页与滚动识别器。
+class MangaImageLongPressSurface extends StatelessWidget {
+  const MangaImageLongPressSurface({
+    super.key,
+    required this.onLongPress,
+    required this.child,
+  });
+
+  final VoidCallback onLongPress;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onLongPress: onLongPress,
+      child: child,
+    );
+  }
+}
 
 class MangaReaderPage extends StatefulWidget {
   const MangaReaderPage({super.key});
@@ -727,6 +750,38 @@ class _MangaReaderPageState extends State<MangaReaderPage>
     }
   }
 
+  List<SourceModel> _gallerySources() {
+    return [
+      for (final url in _imageUrls)
+        SourceModel(
+          url: url,
+          headers: _imageHeaders[url],
+          sourceType: Uri.tryParse(url)?.scheme.toLowerCase() == 'file'
+              ? SourceType.fileImage
+              : SourceType.networkImage,
+        ),
+    ];
+  }
+
+  Future<void> _showImageActions(int index) async {
+    if (_loading || index < 0 || index >= _imageUrls.length) return;
+    final sources = _gallerySources();
+    final autoScrollWasActive = _autoScrollTimer != null;
+    if (autoScrollWasActive) {
+      _autoScrollTimer?.cancel();
+      _autoScrollTimer = null;
+    }
+    await showImageViewerActionDialog(
+      context,
+      sources[index],
+      sources: sources,
+    );
+    if (!mounted) return;
+    if (MangaReaderSettings.autoScroll && _autoScrollTimer == null) {
+      _startAutoScroll();
+    }
+  }
+
   void _toggleToolbar() {
     setState(() {
       _toolbar = !_toolbar;
@@ -1223,35 +1278,41 @@ class _MangaReaderPageState extends State<MangaReaderPage>
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: _imageUrls.map((url) {
-              return Image(
-                image: _networkImage(url),
-                width: screenSize.width,
-                fit: BoxFit.fitWidth,
-                loadingBuilder: (context, child, loadingProgress) {
-                  if (loadingProgress == null) return child;
-                  return const Center(
-                    child: SizedBox(
-                      width: 40,
-                      height: 40,
-                      child: CircularProgressIndicator(strokeWidth: 3),
-                    ),
-                  );
-                },
-                errorBuilder: (context, error, stackTrace) {
-                  return Container(
-                    constraints: const BoxConstraints(minHeight: 100),
-                    width: screenSize.width,
-                    color: Colors.white.withValues(alpha: 0.05),
-                    child: const Center(
-                      child: Icon(
-                        Icons.broken_image_outlined,
-                        size: 48,
-                        color: Colors.white30,
+            children: _imageUrls.asMap().entries.map((entry) {
+              final index = entry.key;
+              final url = entry.value;
+              return MangaImageLongPressSurface(
+                key: ValueKey('manga-strip-image-$index'),
+                onLongPress: () => unawaited(_showImageActions(index)),
+                child: Image(
+                  image: _networkImage(url),
+                  width: screenSize.width,
+                  fit: BoxFit.fitWidth,
+                  loadingBuilder: (context, child, loadingProgress) {
+                    if (loadingProgress == null) return child;
+                    return const Center(
+                      child: SizedBox(
+                        width: 40,
+                        height: 40,
+                        child: CircularProgressIndicator(strokeWidth: 3),
                       ),
-                    ),
-                  );
-                },
+                    );
+                  },
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      constraints: const BoxConstraints(minHeight: 100),
+                      width: screenSize.width,
+                      color: Colors.white.withValues(alpha: 0.05),
+                      child: const Center(
+                        child: Icon(
+                          Icons.broken_image_outlined,
+                          size: 48,
+                          color: Colors.white30,
+                        ),
+                      ),
+                    );
+                  },
+                ),
               );
             }).toList(),
           ),
@@ -1269,63 +1330,67 @@ class _MangaReaderPageState extends State<MangaReaderPage>
       return const SizedBox.shrink();
     }
 
-    return Container(
-      width: screenSize.width,
-      height: screenSize.height,
-      color: Colors.transparent,
-      child: ClipRect(
-        child: Center(
-          child: Transform.scale(
-            scale: _scale,
-            alignment: Alignment.center,
-            child: Image(
-              image: _networkImage(url),
-              fit: BoxFit.contain,
-              loadingBuilder: (context, child, loadingProgress) {
-                if (loadingProgress == null) return child;
-                return Center(
-                  child: SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: CircularProgressIndicator(
-                      value: loadingProgress.expectedTotalBytes != null
-                          ? loadingProgress.cumulativeBytesLoaded /
-                                loadingProgress.expectedTotalBytes!
-                          : null,
-                      color: _theme.primaryColor,
-                      strokeWidth: 3,
+    return MangaImageLongPressSurface(
+      key: ValueKey('manga-page-image-$index'),
+      onLongPress: () => unawaited(_showImageActions(index)),
+      child: Container(
+        width: screenSize.width,
+        height: screenSize.height,
+        color: Colors.transparent,
+        child: ClipRect(
+          child: Center(
+            child: Transform.scale(
+              scale: _scale,
+              alignment: Alignment.center,
+              child: Image(
+                image: _networkImage(url),
+                fit: BoxFit.contain,
+                loadingBuilder: (context, child, loadingProgress) {
+                  if (loadingProgress == null) return child;
+                  return Center(
+                    child: SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: CircularProgressIndicator(
+                        value: loadingProgress.expectedTotalBytes != null
+                            ? loadingProgress.cumulativeBytesLoaded /
+                                  loadingProgress.expectedTotalBytes!
+                            : null,
+                        color: _theme.primaryColor,
+                        strokeWidth: 3,
+                      ),
                     ),
-                  ),
-                );
-              },
-              errorBuilder: (context, error, stackTrace) {
-                return Container(
-                  height: 200,
-                  width: screenSize.width,
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.05),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.broken_image_outlined,
-                        size: 48,
-                        color: Colors.white.withValues(alpha: 0.3),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        '图片加载失败',
-                        style: TextStyle(
+                  );
+                },
+                errorBuilder: (context, error, stackTrace) {
+                  return Container(
+                    height: 200,
+                    width: screenSize.width,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.05),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.broken_image_outlined,
+                          size: 48,
                           color: Colors.white.withValues(alpha: 0.3),
-                          fontSize: 13,
                         ),
-                      ),
-                    ],
-                  ),
-                );
-              },
+                        const SizedBox(height: 8),
+                        Text(
+                          '图片加载失败',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.3),
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),

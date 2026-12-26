@@ -239,9 +239,14 @@ namespace flutter_inappwebview_plugin
   // 不筛，返回整个 browser context 的 cookie（getAllCookies）。
   static void collectCookiesForUrl(WebViewEnvironment* webViewEnvironment, const std::optional<std::string>& url, std::function<void(std::vector<nlohmann::json>)> completionHandler)
   {
+    auto webView = webViewEnvironment ? webViewEnvironment->getWebView() : nullptr;
+    if (!webView) {
+      completionHandler({});
+      return;
+    }
     const std::optional<ParsedCookieUrl> parsed =
       url.has_value() ? std::optional<ParsedCookieUrl>(parseCookieUrl(url.value())) : std::nullopt;
-    auto hr = webViewEnvironment->getWebView()->CallDevToolsProtocolMethod(L"Storage.getCookies", L"{}", Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
+    auto hr = webView->CallDevToolsProtocolMethod(L"Storage.getCookies", L"{}", Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
       [completionHandler, parsed](HRESULT errorCode, LPCWSTR returnObjectAsJson)
       {
         std::vector<nlohmann::json> matched;

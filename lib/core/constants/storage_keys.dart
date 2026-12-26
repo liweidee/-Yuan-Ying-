@@ -293,7 +293,7 @@ abstract final class SettingBoxKey {
   static const String bgEnabled = 'bgEnabled'; // bool 总开关
   static const String bgSourceType = 'bgSourceType'; // int BgSourceType.index
   static const String bgGradientIndex = 'bgGradientIndex'; // int 0..6
-  static const String bgPresetIndex = 'bgPresetIndex'; // int 1..21
+  static const String bgPresetIndex = 'bgPresetIndex'; // int 1..15
   static const String bgCustomPath = 'bgCustomPath'; // String
   static const String bgOpacity = 'bgOpacity'; // double 0..1
   static const String bgBlur = 'bgBlur'; // double 0..1

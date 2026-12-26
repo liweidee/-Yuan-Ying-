@@ -7,6 +7,7 @@ class _HikerEmbeddedWebView extends StatefulWidget {
     required this.onPlayback,
     required this.onRule,
     this.onUrlInterceptor,
+    this.onLazyRule,
     this.pageViewportHeight,
   });
 
@@ -15,6 +16,7 @@ class _HikerEmbeddedWebView extends StatefulWidget {
   final Future<void> Function(String payload) onPlayback;
   final Future<void> Function(String payload) onRule;
   final Future<String?> Function(HikerItem item, String url)? onUrlInterceptor;
+  final Future<String> Function(String code, String pageUrl)? onLazyRule;
   final double? pageViewportHeight;
 
   @override
@@ -22,45 +24,10 @@ class _HikerEmbeddedWebView extends StatefulWidget {
 }
 
 class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
-  static const _fitScript = r'''
-(() => {
-  const apply = () => {
-    let viewport = document.querySelector('meta[name="viewport"]');
-    if (!viewport) {
-      viewport = document.createElement('meta');
-      viewport.name = 'viewport';
-      viewport.content =
-        'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no';
-      (document.head || document.documentElement).appendChild(viewport);
-    }
-    if (!document.getElementById('__yuan_ying_hiker_fit__')) {
-      const style = document.createElement('style');
-      style.id = '__yuan_ying_hiker_fit__';
-      style.textContent = `
-        html, body {
-          width: 100% !important;
-          max-width: 100% !important;
-          overflow-x: hidden !important;
-          overscroll-behavior-x: none !important;
-        }
-        html::-webkit-scrollbar,
-        body::-webkit-scrollbar,
-        *::-webkit-scrollbar {
-          width: 0 !important;
-          height: 0 !important;
-          display: none !important;
-        }
-      `;
-      (document.head || document.documentElement).appendChild(style);
-    }
-  };
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', apply, {once: true});
-  } else {
-    apply();
-  }
-})();
-''';
+  String get _fitScript => buildAdaptiveWebViewFitScript(
+    userAgent: _userAgent,
+    styleId: '__yuan_ying_hiker_layout__',
+  );
 
   bool _loaded = false;
   bool _initialLoadCompleted = false;
@@ -77,6 +44,9 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
   late URLRequest? _initialRequest;
   late String _bridgeSource;
   final HikerWebResourceRegistry _resourceRegistry = HikerWebResourceRegistry();
+  final Map<String, Future<String>> _bridgeCookieRequests = {};
+  final Map<String, String> _bridgeCookieValues = {};
+  final Map<String, DateTime> _bridgeCookieTimes = {};
   InAppWebViewController? _webViewController;
   late final String _handlerName =
       'hikerBridge${identityHashCode(this).toRadixString(16)}';
@@ -120,6 +90,7 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
     _resolvedUrl = hikerResolveEmbeddedWebViewUrl(widget.item.url);
     _initialDocument = _initialData(widget.item.url);
     _bridgeSource = _bridgeScript();
+    final contentProfile = webViewContentProfileForUserAgent(_userAgent);
     final injectedScript = widget.item.extra.js.trim();
     final blockRules = widget.item.extra.blockRules;
     final windowsContentBlocking =
@@ -153,7 +124,8 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
       supportZoom: false,
       horizontalScrollBarEnabled: false,
       verticalScrollBarEnabled: false,
-      disableHorizontalScroll: true,
+      // 移动页面必须锁成视口宽度；网盘桌面登录页等宽页面保留左右拖动。
+      disableHorizontalScroll: contentProfile == WebViewContentProfile.mobile,
       overScrollMode: OverScrollMode.NEVER,
       useWideViewPort: true,
       loadWithOverviewMode: true,
@@ -847,7 +819,29 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
         _siteKey(target.host) != _siteKey(current.host)) {
       return 'error:cannot get cookie from another domain';
     }
-    return _cookieForUrl(url);
+    final now = DateTime.now();
+    final cachedAt = _bridgeCookieTimes[url];
+    if (cachedAt != null &&
+        now.difference(cachedAt) < const Duration(milliseconds: 750)) {
+      return _bridgeCookieValues[url] ?? '';
+    }
+    final pending = _bridgeCookieRequests[url];
+    if (pending != null) return pending;
+    if (!mounted) return _bridgeCookieValues[url] ?? '';
+    late final Future<String> request;
+    request = _cookieForUrl(url)
+        .then((value) {
+          _bridgeCookieValues[url] = value;
+          _bridgeCookieTimes[url] = DateTime.now();
+          return value;
+        })
+        .whenComplete(() {
+          if (identical(_bridgeCookieRequests[url], request)) {
+            _bridgeCookieRequests.remove(url);
+          }
+        });
+    _bridgeCookieRequests[url] = request;
+    return request;
   }
 
   static String _siteKey(String host) {
@@ -909,6 +903,13 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
         return false;
       case 'fetchAsync':
         return HikerWebBridgeHost.fetch(
+          first?.toString() ?? '',
+          bridgeArgs.length > 1 ? bridgeArgs[1]?.toString() ?? '' : '',
+        );
+      case 'parseLazyRuleAsync':
+        final evaluator = widget.onLazyRule;
+        if (evaluator == null) return '';
+        return evaluator(
           first?.toString() ?? '',
           bridgeArgs.length > 1 ? bridgeArgs[1]?.toString() ?? '' : '',
         );
@@ -1311,18 +1312,48 @@ class _HikerEmbeddedWebViewState extends State<_HikerEmbeddedWebView> {
     var source = String(code || '');
     var marker = source.indexOf('.js:');
     if (marker >= 0) source = source.slice(marker + 4);
-    try { return String(new Function('input', source)(location.href)); }
-    catch (e) { return 'toast://' + String(e); }
+    try {
+      // @lazyRule 的主体通常是 `(function(...){...})(...)` 表达式。
+      // new Function 的函数体不会自动返回最后一个表达式；海阔的 eval
+      // 会返回完成值。微博 x5 页面依赖它同步拿到 #wx5=...# 数据。
+      var value = new Function('input', 'return (' + source + '\\n);')(location.href);
+      return value == null ? '' : String(value);
+    } catch (expressionError) {
+      try { return String(new Function('input', source)(location.href)); }
+      catch (e) { return 'toast://' + String(e); }
+    }
   };
   bridge.parseLazyRuleAsync = function(code, callback) {
-    setTimeout(function() {
-      var result = bridge.parseLazyRule(code);
+    if (!${widget.onLazyRule != null}) {
+      setTimeout(function() {
+        var result = bridge.parseLazyRule(code);
+        window.input = result;
+        if (typeof callback === 'function') callback(result);
+        else if (typeof callback === 'string') {
+          try { eval(callback); } catch (_) {}
+        }
+      }, 0);
+      return;
+    }
+    return call('parseLazyRuleAsync', [
+      String(code || ''),
+      String(currentPageUrl || location.href || '')
+    ]).then(function(value) {
+      var result = value == null ? '' : String(value);
       window.input = result;
       if (typeof callback === 'function') callback(result);
       else if (typeof callback === 'string') {
         try { eval(callback); } catch (_) {}
       }
-    }, 0);
+      return result;
+    }).catch(function() {
+      window.input = '';
+      if (typeof callback === 'function') callback('');
+      else if (typeof callback === 'string') {
+        try { eval(callback); } catch (_) {}
+      }
+      return '';
+    });
   };
   bridge.parsePaste = function(value) { return String(value || ''); };
   bridge.getHeaderUrl = function(url) {

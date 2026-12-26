@@ -501,11 +501,11 @@ class _HikerBuiltinImage {
           ),
         );
       }
-      return Image.asset(
-        catalogAsset,
+      return _HikerBuiltinAssetImage(
         key: ValueKey('hiker-builtin-image-$name'),
+        name: name,
+        asset: catalogAsset,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _icon(context),
       );
     }
     if (name == 'placeholder') {
@@ -515,11 +515,11 @@ class _HikerBuiltinImage {
     }
     final photo = _photoAssets[name];
     if (photo != null) {
-      return Image.asset(
-        photo,
+      return _HikerBuiltinAssetImage(
         key: ValueKey('hiker-builtin-image-$name'),
+        name: name,
+        asset: photo,
         fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _icon(context),
       );
     }
     final asset = _svgAssets[name];
@@ -582,6 +582,201 @@ class _HikerBuiltinImage {
     if (name.contains('download')) return Icons.download_rounded;
     if (name.contains('code')) return Icons.code_rounded;
     return Icons.widgets_outlined;
+  }
+}
+
+/// 本地资源图片专用加载器。
+///
+/// Flutter 会把资源解码阶段的异步错误保留在 ImageCache.pendingImages 中；
+/// 后续相同资源会继续拿到已经失败的 completer，直到进程重启。这里只淘汰
+/// 当前失败资源，并用有限次数退避重试，不清理其他正常图片的缓存。
+class _HikerBuiltinAssetImage extends StatefulWidget {
+  const _HikerBuiltinAssetImage({
+    super.key,
+    required this.name,
+    required this.asset,
+    required this.fit,
+  });
+
+  final String name;
+  final String asset;
+  final BoxFit fit;
+
+  @override
+  State<_HikerBuiltinAssetImage> createState() =>
+      _HikerBuiltinAssetImageState();
+}
+
+class _HikerBuiltinAssetImageState extends State<_HikerBuiltinAssetImage> {
+  static const _retryDelays = <Duration>[
+    Duration(milliseconds: 80),
+    Duration(milliseconds: 240),
+    Duration(milliseconds: 600),
+  ];
+
+  late AssetImage _provider;
+  late ImageConfiguration _configuration;
+  Timer? _retryTimer;
+  int _attempt = 0;
+  int _generation = 0;
+  bool _retryPending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _provider = AssetImage(widget.asset);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _configuration = createLocalImageConfiguration(context);
+  }
+
+  @override
+  void didUpdateWidget(covariant _HikerBuiltinAssetImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.asset == widget.asset) return;
+    _cancelRetry();
+    _provider = AssetImage(widget.asset);
+    _attempt = 0;
+    _generation++;
+  }
+
+  @override
+  void dispose() {
+    _cancelRetry();
+    _generation++;
+    super.dispose();
+  }
+
+  void _cancelRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+    _retryPending = false;
+  }
+
+  void _scheduleRetry() {
+    if (_retryPending || _attempt >= _retryDelays.length) return;
+    _retryPending = true;
+    final generation = _generation;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || generation != _generation || !_retryPending) return;
+      _retryTimer = Timer(_retryDelays[_attempt], () {
+        _retryFailedAsset(generation);
+      });
+    });
+  }
+
+  Future<void> _retryFailedAsset(int generation) async {
+    if (!mounted || generation != _generation || !_retryPending) return;
+    final failedProvider = _provider;
+    await failedProvider.evict(configuration: _configuration);
+    if (!mounted || generation != _generation || !_retryPending) return;
+    setState(() {
+      _retryTimer = null;
+      _retryPending = false;
+      _attempt++;
+      _provider = AssetImage(widget.asset);
+    });
+  }
+
+  Widget _handleError(
+    BuildContext context,
+    Object error,
+    StackTrace? stackTrace,
+  ) {
+    if (_attempt >= _retryDelays.length) {
+      return _HikerBuiltinImageUnavailable(
+        key: ValueKey('hiker-builtin-image-${widget.name}-unavailable'),
+      );
+    }
+    _scheduleRetry();
+    return SizedBox.shrink(
+      key: ValueKey('hiker-builtin-image-${widget.name}-retrying'),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Image(
+      key: ValueKey(
+        'hiker-builtin-image-${widget.name}-request-$_attempt',
+      ),
+      image: _provider,
+      fit: widget.fit,
+      errorBuilder: _handleError,
+    );
+  }
+}
+
+/// 有限重试全部失败后的明确提示；正常加载永远不会显示。
+///
+/// 大图区域使用低饱和灰底和文字，避免白色标题在空白背景上消失；
+/// 小图标仍只显示简洁的损坏图片图标，不改变原有占位尺寸。
+class _HikerBuiltinImageUnavailable extends StatelessWidget {
+  const _HikerBuiltinImageUnavailable({super.key});
+
+  static const _panelColor = Color(0xFF5F6368);
+  static const _foregroundColor = Color(0xE6FFFFFF);
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final showPanel =
+            constraints.hasBoundedWidth &&
+            constraints.hasBoundedHeight &&
+            constraints.maxWidth >= 112 &&
+            constraints.maxHeight >= 56;
+        if (!showPanel) {
+          return Semantics(
+            image: true,
+            label: '图片暂不可用',
+            child: const SizedBox.square(
+              dimension: 22,
+              child: Center(
+                child: Icon(
+                  Icons.broken_image_outlined,
+                  size: 18,
+                  color: Color(0x995F6368),
+                ),
+              ),
+            ),
+          );
+        }
+        return Semantics(
+          image: true,
+          label: '图片暂不可用',
+          child: const ColoredBox(
+            color: _panelColor,
+            child: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.broken_image_outlined,
+                    size: 17,
+                    color: _foregroundColor,
+                  ),
+                  SizedBox(width: 6),
+                  Text(
+                    '图片暂不可用',
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: _foregroundColor,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                      height: 1.2,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 }
 

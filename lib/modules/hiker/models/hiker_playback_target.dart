@@ -6,11 +6,15 @@ class HikerPlaybackEntry {
     required this.name,
     required this.url,
     this.headers = const {},
+    this.isMusic = false,
+    this.isVideo = false,
   });
 
   final String name;
   final String url;
   final Map<String, String> headers;
+  final bool isMusic;
+  final bool isVideo;
 }
 
 class HikerPlaybackTarget {
@@ -58,6 +62,7 @@ class HikerPlaybackTarget {
   }
 
   static HikerPlaybackEntry? parseMediaEntry(String raw) {
+    final rawFlags = raw.toLowerCase();
     var value = HikerUrlFlags.parse(raw).cleanUrl.trim();
     if (value.isEmpty) return null;
     if (value.startsWith('video://')) {
@@ -90,6 +95,8 @@ class HikerPlaybackTarget {
       name: '',
       url: value,
       headers: headers,
+      isMusic: rawFlags.contains('#ismusic=true#'),
+      isVideo: rawFlags.contains('#isvideo=true#'),
     );
   }
 
@@ -124,10 +131,18 @@ class HikerPlaybackTarget {
       name: entryName.isEmpty ? '线路 ${index + 1}' : entryName,
       url: parsed.url,
       headers: {..._headers(headers), ...parsed.headers},
+      isMusic: parsed.isMusic,
+      isVideo: parsed.isVideo,
     );
   }
 
-  static ({String url, Map<String, String> headers}) _parseMediaUrl(
+  static ({
+    String url,
+    Map<String, String> headers,
+    bool isMusic,
+    bool isVideo,
+  })
+  _parseMediaUrl(
     String value,
   ) {
     var target = value.trim();
@@ -140,7 +155,13 @@ class HikerPlaybackTarget {
     if (url.endsWith('#')) {
       url = url.substring(0, url.length - 1);
     }
-    return (url: url, headers: request.headers);
+    final lower = value.toLowerCase();
+    return (
+      url: url,
+      headers: request.headers,
+      isMusic: lower.contains('#ismusic=true#'),
+      isVideo: lower.contains('#isvideo=true#'),
+    );
   }
 
   static Map<String, String> _headers(Object? value) {
