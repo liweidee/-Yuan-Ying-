@@ -55,6 +55,19 @@ class MediaProxyBackend {
     return authorizeLocalProxyUrl(url, port: _port, auth: _auth);
   }
 
+  /// 仅供无法自行传递请求头的消费端（如 DLNA）按需创建媒体代理地址。
+  String buildMediaProxyUrl({
+    required String targetUrl,
+    Map<String, String> headers = const <String, String>{},
+  }) {
+    return ProxyContract.buildMediaProxyUrl(
+      port: _port,
+      targetUrl: targetUrl,
+      headers: headers,
+      auth: _auth,
+    );
+  }
+
   @visibleForTesting
   static String authorizeLocalProxyUrl(
     String url, {

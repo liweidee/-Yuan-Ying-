@@ -157,7 +157,13 @@ class _PictureItem extends StatelessWidget {
           child: const HikerRuleLoadingIndicator(),
         );
       }
-      final image = _HikerImage(url: item.pic);
+      // 883 item_pic 的 layout_width=match_parent。封面缩略图原始像素可能
+      // 只有百余像素，不能按固有宽度收缩，否则详情页封面无法占满 100%。
+      final image = SizedBox(
+        key: const ValueKey('hiker-pic-1-full-image'),
+        width: double.infinity,
+        child: _HikerImage(url: item.pic, width: double.infinity),
+      );
       if (item.title.isEmpty) {
         return _TapSurface(onTap: onTap, child: image);
       }

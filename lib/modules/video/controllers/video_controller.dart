@@ -21,8 +21,6 @@ import 'package:yuanying/services/resource_sniffer.dart';
 import 'package:yuanying/services/parser_service.dart';
 import 'package:yuanying/t4/models/play_url.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
-import 'package:yuanying/t4/services/t4_api_service.dart';
-import 'package:yuanying/core/constants/app_constants.dart';
 import 'package:yuanying/t4/services/source_manager.dart';
 // import 'package:yuanying/modules/audio/controllers/audio_controller.dart';
 // import 'package:yuanying/modules/audio/views/audio_page.dart';
@@ -36,7 +34,6 @@ import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/utils/storage.dart';
 import 'package:yuanying/http/browser_ua.dart';
 import 'package:yuanying/t4/services/i_spider_service.dart';
-import 'package:yuanying/t4/services/drpy2_api_service.dart';
 import 'package:yuanying/modules/video/widgets/introduction/intro_detail_panel.dart';
 import 'package:yuanying/modules/video/widgets/magnet_file_picker_sheet.dart';
 import 'package:yuanying/plugin/pl_player/models/play_repeat.dart';
@@ -2125,7 +2122,9 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
   Future<({String url, Map<String, String> headers})?> _resolveDirectPushMedia(
     Episode episode,
   ) async {
-    final headers = <String, String>{...?_initHeaders};
+    var headers = episode.effectiveHeaders(
+      <String, String>{...?_initHeaders},
+    );
     var url = episode.url;
     final resolver = _directEpisodeResolver;
     if (resolver != null) {
@@ -2136,10 +2135,13 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
       url = resolvedUrl;
       final rawHeaders = resolved['headers'];
       if (rawHeaders is Map) {
-        for (final entry in rawHeaders.entries) {
-          if (entry.value != null) {
-            headers[entry.key.toString()] = entry.value.toString();
-          }
+        final resolvedHeaders = <String, String>{
+          for (final entry in rawHeaders.entries)
+            if (entry.value != null)
+              entry.key.toString(): entry.value.toString(),
+        };
+        if (resolvedHeaders.isNotEmpty) {
+          headers = normalizePlaybackHeaders(resolvedHeaders);
         }
       }
     } else if (!_isDirectMediaUrl(url) && _webResolver != null) {
@@ -3857,9 +3859,20 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     );
 
     // ===== 2. 获取播放地址 =====
-    final playUrl = MediaProxyBackend.instance.authorizeLocalUrl(
-      currentPlayUrl.value,
-    );
+    final backend = MediaProxyBackend.instance;
+    var playUrl = backend.authorizeLocalUrl(currentPlayUrl.value);
+    if (currentHeaders.value.isNotEmpty &&
+        !backend.isMediaProxyUrl(playUrl) &&
+        !ProxyContract.isSourceProxyUrl(playUrl) &&
+        const {'http', 'https'}.contains(
+          Uri.tryParse(playUrl)?.scheme.toLowerCase(),
+        )) {
+      // DLNA 接收端无法携带 Referer/User-Agent，仅在投屏时按需创建代理。
+      playUrl = backend.buildMediaProxyUrl(
+        targetUrl: playUrl,
+        headers: currentHeaders.value,
+      );
+    }
     if (playUrl.isEmpty) {
       SmartDialog.dismiss();
       SmartDialog.showToast('当前没有可投屏的视频');
@@ -4632,8 +4645,10 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     _currentPlayUrlIsDash = null;
     _currentAudioUrl = null;
 
-    // 应用请求头
-    final headers = _initHeaders ?? <String, String>{};
+    // 当前剧集静态头覆盖页面级备用头；没有剧集头时才继承页面备用头。
+    final fallbackHeaders = <String, String>{...?_initHeaders};
+    final headers =
+        _currentEpisode?.effectiveHeaders(fallbackHeaders) ?? fallbackHeaders;
     currentHeaders.value = headers;
 
     final isLocalFile =

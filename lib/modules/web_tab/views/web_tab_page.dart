@@ -12,9 +12,9 @@ import 'package:get/get.dart';
 import 'package:yuanying/common/widgets/adaptive_bottom_sheet_size.dart';
 import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
 import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
+import 'package:yuanying/common/widgets/web_resource_tools.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
-import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/http/browser_ua.dart';
 import 'package:yuanying/main.dart' show webViewEnvironment;
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
@@ -28,7 +28,6 @@ import 'package:yuanying/modules/web_tab/services/ds_bridge_service.dart';
 import 'package:yuanying/modules/web_tab/services/ds_handlers.dart';
 import 'package:yuanying/modules/web_tab/services/webhome_runtime_service.dart';
 import 'package:yuanying/services/media/web_media_link_utils.dart';
-import 'package:yuanying/modules/web_tab/widgets/web_tab_link_card.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_source_switch_dialog.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_tab_topbar.dart';
 import 'package:yuanying/modules/manual_source/widgets/webhome_source_dialog.dart';
@@ -41,8 +40,6 @@ import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
         showSystemBar;
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/services/webhome/webhome_store.dart';
-import 'package:yuanying/t4/models/video_detail.dart';
-import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 
 class WebTabPage extends StatefulWidget {
@@ -542,29 +539,7 @@ class _WebTabPageState extends State<WebTabPage>
 
   // ================== 媒体/网盘检测 ==================
   bool _isMediaUrl(String url) {
-    if (url.isEmpty) return false;
-    final lower = url.toLowerCase();
-    if (lower.startsWith('blob:') || lower.startsWith('data:')) return false;
-    // 排除干扰
-    if (lower.contains('.js') ||
-        lower.contains('.css') ||
-        lower.contains('.png') ||
-        lower.contains('.jpg') ||
-        lower.contains('.jpeg') ||
-        lower.contains('.gif') ||
-        lower.contains('.webp') ||
-        lower.contains('.svg') ||
-        lower.contains('.woff') ||
-        lower.contains('.ttf')) {
-      return false;
-    }
-    return RegExp(
-          r'\.(m3u8|mp4|flv|mpd|mkv|mov|m4v|ts|webm)(\?|#|$)',
-          caseSensitive: false,
-        ).hasMatch(lower) ||
-        lower.contains('videoplayback') ||
-        lower.contains('/video/') ||
-        lower.contains('/stream/');
+    return isWebMediaUrl(url);
   }
 
   void _onSniffedVideo(
@@ -615,36 +590,13 @@ class _WebTabPageState extends State<WebTabPage>
 
   // ================== 播放行为 ==================
   void _playSniffedVideo(Map<String, dynamic> video) {
-    final url = video['url'] ?? '';
-    if (url.isEmpty) return;
-    final title = video['title']?.toString().trim().isNotEmpty == true
-        ? video['title'].toString()
-        : '嗅探视频';
-    final headers = normalizeWebRequestHeaders(video['headers']);
-    const sourceName = 'Web Tab';
-    final detail = VideoDetail(
-      vodId: 'web_sniff_${DateTime.now().millisecondsSinceEpoch}',
-      vodName: title,
-      vodPic: '',
-      typeName: sourceName,
-      playSources: [
-        PlaySource(
-          name: sourceName,
-          episodes: [Episode(name: title, url: url)],
-        ),
-      ],
-    );
-    Get.toNamed(
-      AppPages.detail,
-      arguments: {
-        'isPush': true,
-        'directUrl': url,
-        'directTitle': title,
-        'videoDetail': detail,
-        if (headers.isNotEmpty) 'headers': headers,
-        'sourceName': sourceName,
-        'isDirectPushMode': true,
-      },
+    unawaited(
+      playWebSniffedMedia(
+        context,
+        video,
+        sourceName: 'Web Tab',
+        fallbackTitle: '嗅探视频',
+      ),
     );
   }
 
@@ -652,197 +604,29 @@ class _WebTabPageState extends State<WebTabPage>
   void _showSniffedVideosSheet() {
     if (!_mediaSnifferEnabled.value) return;
     if (_sniffedVideos.isEmpty) return;
-
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => Obx(() {
-        final videos = prioritizeSniffedMedia(_sniffedVideos);
-        return AdaptiveBottomSheetSize(
-          child: SafeArea(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                  child: Row(
-                    children: [
-                      Text(
-                        '嗅探到 ${videos.length} 个直链',
-                        style: const TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      const Spacer(),
-                      IconButton(
-                        tooltip: '清空',
-                        icon: const Icon(Icons.delete_sweep_outlined, size: 20),
-                        onPressed: () {
-                          _sniffedVideos.clear();
-                          Navigator.pop(ctx);
-                        },
-                      ),
-                      IconButton(
-                        tooltip: '关闭',
-                        icon: const Icon(Icons.close, size: 20),
-                        onPressed: () => Navigator.pop(ctx),
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                Flexible(
-                  child: ListView.separated(
-                    padding: const EdgeInsets.all(12),
-                    shrinkWrap: true,
-                    itemCount: videos.length,
-                    separatorBuilder: (_, _) =>
-                        const SizedBox(height: Style.cardSpace),
-                    itemBuilder: (_, i) {
-                      final video = videos[i];
-                      final url = video['url']?.toString() ?? '';
-                      final title = video['title']?.toString().trim() ?? '';
-                      final type = detectWebMediaType(url);
-                      return WebTabLinkCard(
-                        icon: Icons.play_circle_outline,
-                        title: title.isEmpty ? '直链资源' : title,
-                        url: url,
-                        badge: type,
-                        meta: [type == 'ts' ? 'HLS 分片' : '可推送播放'],
-                        actions: [
-                          WebTabLinkCardAction(
-                            icon: Icons.copy_all_outlined,
-                            tooltip: '复制直链',
-                            onPressed: () => _copyText(url, '直链已复制'),
-                          ),
-                          WebTabLinkCardAction(
-                            tooltip: '播放',
-                            primary: true,
-                            onPressed: () {
-                              Navigator.pop(ctx);
-                              _playSniffedVideo(video);
-                            },
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
+    unawaited(
+      showWebSniffedMediaSheet(
+        context,
+        _sniffedVideos,
+        onClear: _sniffedVideos.clear,
+      ).then((selected) {
+        if (selected != null && mounted) _playSniffedVideo(selected);
       }),
     );
   }
 
-  Future<void> _copyText(String text, String message) async {
-    if (text.isEmpty) return;
-    await Clipboard.setData(ClipboardData(text: text));
-    SmartDialog.showToast(message);
-  }
-
   void _pushCloudLink(Map<String, dynamic> link) {
-    final url = link['url']?.toString() ?? '';
-    if (url.isEmpty) return;
-
-    final sm = Get.find<SourceManager>();
-    final pushAgent = sm.pushAgentSite;
-    if (pushAgent == null) {
-      SmartDialog.showToast('请先在源配置中添加 push_agent 源');
-      return;
-    }
-
-    final api = pushAgent['api']?.toString() ?? '';
-    final pwd = Uri.tryParse(api)?.queryParameters['pwd'] ?? 'tinydust';
-
-    Get.toNamed(
-      AppPages.detail,
-      arguments: {
-        'vodId': url,
-        'pwd': pwd,
-        'site': pushAgent,
-      },
-    );
+    pushWebCloudLink(link);
   }
 
   void _showCloudLinksSheet() {
     if (!_cloudDetectorEnabled.value) return;
     if (_cloudLinks.isEmpty) return;
-    showModalBottomSheet(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (ctx) => _buildSheet(
-        context: ctx,
-        title: '网盘链接 (${_cloudLinks.length})',
-        child: ListView.separated(
-          padding: const EdgeInsets.all(12),
-          shrinkWrap: true,
-          itemCount: _cloudLinks.length,
-          separatorBuilder: (_, _) => const SizedBox(height: Style.cardSpace),
-          itemBuilder: (_, i) {
-            final link = _cloudLinks[i];
-            final url = link['url']?.toString() ?? '';
-            final code = link['extractCode']?.toString() ?? '';
-            final title = link['title']?.toString().trim() ?? '';
-            final type = _detectCloudType(url);
-            return WebTabLinkCard(
-              icon: Icons.cloud_outlined,
-              title: title.isNotEmpty
-                  ? title
-                  : (type.isNotEmpty ? type : '网盘链接'),
-              url: url,
-              badge: type.isNotEmpty ? type : '网盘',
-              meta: [
-                if (code.isNotEmpty) '提取码：$code',
-                '可推送到详情页',
-              ],
-              actions: [
-                WebTabLinkCardAction(
-                  icon: Icons.copy_all_outlined,
-                  tooltip: '复制链接',
-                  onPressed: () => _copyText(url, '网盘链接已复制'),
-                ),
-                if (code.isNotEmpty)
-                  WebTabLinkCardAction(
-                    icon: Icons.password_outlined,
-                    tooltip: '复制提取码',
-                    onPressed: () => _copyText(code, '提取码已复制'),
-                  ),
-                WebTabLinkCardAction(
-                  tooltip: '推送',
-                  primary: true,
-                  onPressed: () {
-                    Navigator.pop(ctx);
-                    _pushCloudLink(link);
-                  },
-                ),
-              ],
-            );
-          },
-        ),
-      ),
+    unawaited(
+      showWebCloudLinksSheet(context, _cloudLinks).then((selected) {
+        if (selected != null && mounted) _pushCloudLink(selected);
+      }),
     );
-  }
-
-  String _detectCloudType(String url) {
-    if (url.contains('pan.quark.cn')) return '夸克网盘';
-    if (url.contains('pan.baidu.com')) return '百度网盘';
-    if (url.contains('pan.xunlei.com')) return '迅雷云盘';
-    if (url.contains('aliyundrive.com') || url.contains('alipan.com')) {
-      return '阿里云盘';
-    }
-    if (url.contains('115.com')) return '115 网盘';
-    if (url.contains('123pan.com')) return '123 云盘';
-    if (url.contains('cloud.189.cn')) return '天翼云盘';
-    if (url.contains('drive.uc.cn')) return 'UC 网盘';
-    return '';
   }
 
   // ================== 弹窗 ==================
@@ -1411,70 +1195,19 @@ class _WebTabPageState extends State<WebTabPage>
     required bool hasCloud,
     required bool hasSniffed,
   }) {
-    final buttons = <Widget>[];
-
-    if (hasSniffed) {
-      buttons.add(
-        _fabButton(
-          icon: Icons.play_circle_fill_rounded,
-          tooltip: '嗅探到 ${_sniffedVideos.length} 个视频',
-          onTap: _showSniffedVideosSheet,
-        ),
-      );
-    }
-    if (hasCloud) {
-      buttons.add(
-        _fabButton(
-          icon: Icons.cloud_outlined,
-          tooltip: '网盘链接（${_cloudLinks.length}）',
-          onTap: _showCloudLinksSheet,
-        ),
-      );
-    }
-    if (full) {
-      buttons.add(
-        _fabButton(
-          icon: Icons.fullscreen_exit_rounded,
-          tooltip: '退出全屏',
-          onTap: _exitFullscreen,
-        ),
-      );
-    }
-
-    if (buttons.isEmpty) return const SizedBox.shrink();
-
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.end,
-      children: [
-        for (int i = 0; i < buttons.length; i++) ...[
-          if (i > 0) const SizedBox(height: 8),
-          buttons[i],
-        ],
-      ],
-    );
-  }
-
-  Widget _fabButton({
-    required IconData icon,
-    required String tooltip,
-    required VoidCallback onTap,
-  }) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.black.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(12),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: SizedBox(
-            width: 44,
-            height: 44,
-            child: Icon(icon, size: 22, color: Colors.white),
+    return WebResourceFabGroup(
+      sniffedCount: hasSniffed ? _sniffedVideos.length : 0,
+      cloudCount: hasCloud ? _cloudLinks.length : 0,
+      onSniffed: _showSniffedVideosSheet,
+      onCloud: _showCloudLinksSheet,
+      trailing: [
+        if (full)
+          WebResourceFabButton(
+            icon: Icons.fullscreen_exit_rounded,
+            tooltip: '退出全屏',
+            onTap: _exitFullscreen,
           ),
-        ),
-      ),
+      ],
     );
   }
 

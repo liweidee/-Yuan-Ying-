@@ -1587,14 +1587,11 @@ return __handler(MY_PARAMS);
         : hikerPlainText(playbackEntries.first.name);
     final fallbackTitle = overallTitle.isEmpty ? '小程序视频' : overallTitle;
     final backend = MediaProxyBackend.instance;
-    String playUrl(HikerPlaybackEntry entry) =>
-        entry.headers.isEmpty || _isLocalFileUrl(entry.url)
-        ? entry.url
-        : ProxyContract.buildMediaProxyUrl(
-            port: backend.port,
-            targetUrl: entry.url,
-            headers: entry.headers,
-          );
+    String playUrl(HikerPlaybackEntry entry) => HikerPlaybackUrlRouter.resolve(
+      entry,
+      proxyPort: backend.port,
+      proxyAuth: backend.auth,
+    );
     final resolvedCache = <int, HikerPlaybackEntry>{
       if (hasEpisodeList) initialEpisodeIndex: playbackEntries.single,
     };
@@ -1613,6 +1610,9 @@ return __handler(MY_PARAMS);
                 url: lazyList.items.length == 1
                     ? playUrl(playbackEntries.single)
                     : 'hiker://episode/$index',
+                headers: index == initialEpisodeIndex
+                    ? playbackEntries.single.headers
+                    : const <String, String>{},
               ),
           ],
         ),
@@ -1655,6 +1655,7 @@ return __handler(MY_PARAMS);
                     ? fallbackTitle
                     : hikerPlainText(playbackEntries[index].name),
                 url: playUrl(playbackEntries[index]),
+                headers: playbackEntries[index].headers,
               ),
             ],
           ),

@@ -9,6 +9,14 @@ String detectWebMediaType(String url) {
   if (lower.contains('.mov')) return 'mov';
   if (lower.contains('.webm')) return 'webm';
   if (lower.contains('.ts')) return 'ts';
+  if (lower.contains('.mp3')) return 'mp3';
+  if (lower.contains('.m4a')) return 'm4a';
+  if (lower.contains('.aac')) return 'aac';
+  if (lower.contains('.flac')) return 'flac';
+  if (lower.contains('.wav')) return 'wav';
+  if (lower.contains('.ogg')) return 'ogg';
+  if (lower.contains('.opus')) return 'opus';
+  if (lower.contains('/audio/') || lower.contains('mime=audio')) return 'audio';
   return 'video';
 }
 
@@ -20,18 +28,20 @@ bool isWebMediaUrl(String url) {
     return false;
   }
   return RegExp(
-        r'\.(m3u8|mpd|mp4|flv|m4v|mkv|mov|webm|ts|mp3|m4a|aac|flac|wav|ogg)(\?|#|$)',
+        r'\.(m3u8|mpd|mp4|flv|m4v|mkv|mov|webm|ts|mp3|m4a|aac|flac|wav|ogg|opus)(\?|#|$)',
       ).hasMatch(lower) ||
       lower.contains('videoplayback') ||
       lower.contains('mime=video%2f') ||
+      lower.contains('mime=audio%2f') ||
       lower.contains('/video/stream') ||
-      lower.contains('/audio/stream');
+      lower.contains('/audio/');
 }
 
 bool isAudioWebMediaUrl(String url) {
   final lower = url.toLowerCase();
-  return RegExp(r'\.(mp3|m4a|aac|flac|wav|ogg)(\?|#|$)').hasMatch(lower) ||
-      lower.contains('/audio/');
+  return RegExp(r'\.(mp3|m4a|aac|flac|wav|ogg|opus)(\?|#|$)').hasMatch(lower) ||
+      lower.contains('/audio/') ||
+      lower.contains('mime=audio');
 }
 
 int webMediaTypePriority(String type) {
@@ -45,6 +55,8 @@ int webMediaTypePriority(String type) {
     'mov' => 55,
     'webm' => 50,
     'video' => 40,
+    'mp3' || 'm4a' || 'aac' || 'flac' || 'wav' || 'ogg' || 'opus' => 35,
+    'audio' => 30,
     'ts' => 10,
     _ => 0,
   };

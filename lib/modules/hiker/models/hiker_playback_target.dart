@@ -1,5 +1,6 @@
 import 'package:json5/json5.dart';
 import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
+import 'package:yuanying/services/proxy/proxy_contract.dart';
 
 class HikerPlaybackEntry {
   const HikerPlaybackEntry({
@@ -15,6 +16,40 @@ class HikerPlaybackEntry {
   final Map<String, String> headers;
   final bool isMusic;
   final bool isVideo;
+}
+
+/// Hiker 视频播放前的地址规范化。
+///
+/// 播放器内核支持随数据源传递完整请求头，因此普通远端地址应保持直链，
+/// 请求头由 Episode/DataSource 一路传递。只有规则本身已经返回本地媒体代理
+/// 地址时，才在这里补齐插件代理要求的鉴权。
+abstract final class HikerPlaybackUrlRouter {
+  static String resolve(
+    HikerPlaybackEntry entry, {
+    required int proxyPort,
+    required String proxyAuth,
+  }) {
+    final uri = Uri.tryParse(entry.url);
+    if (uri != null && uri.scheme.toLowerCase() == 'file') {
+      return entry.url;
+    }
+
+    final localProxy = ProxyContract.parseLocalMediaProxyInput(
+      entry.url,
+      activePort: proxyPort,
+    );
+    if (localProxy != null) {
+      return ProxyContract.normalizeMediaProxyUrl(
+        entry.url,
+        port: proxyPort,
+        auth: proxyAuth,
+      );
+    }
+    if (ProxyContract.isSourceProxyUrl(entry.url)) {
+      return entry.url;
+    }
+    return entry.url;
+  }
 }
 
 class HikerPlaybackTarget {

@@ -5,6 +5,7 @@ import 'package:get/get.dart';
 import 'package:yuanying/common/widgets/stable_slider.dart';
 import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
 import 'package:yuanying/modules/music/models/direct_music_playlist.dart';
+import 'package:yuanying/modules/music/services/direct_music_playback.dart';
 import 'package:yuanying/modules/music/widgets/vinyl_record.dart';
 import 'package:yuanying/modules/music/widgets/lyric_scroller.dart';
 import 'package:yuanying/modules/music/widgets/player_list.dart';
@@ -38,13 +39,12 @@ class PlayerCardState extends State<PlayerCard>
   void initState() {
     super.initState();
     _pageController = PageController(initialPage: 0);
-    final directPlaylist = DirectMusicPlaylist.fromArguments(Get.arguments);
-    if (directPlaylist != null) {
+    if (DirectMusicPlaylist.fromArguments(Get.arguments) != null) {
       // PlayerCard 可能由已经挂载的 MusicPlayerView(Obx) 打开；初始化队列
       // 会更新多个 Rx，必须等路由首帧构建结束后执行，避免 build 阶段
       // 通知其他 Obx 触发 setState during build。
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _initializeDirectPlayback(directPlaylist);
+        if (mounted) DirectMusicPlayback.startFromArguments(Get.arguments);
       });
     } else {
       _loadFavoriteStatus();
@@ -56,39 +56,6 @@ class PlayerCardState extends State<PlayerCard>
       ever(controller.currentChannel, (_) => _loadFavoriteStatus());
       ever(controller.currentIndex, (_) => _loadFavoriteStatus());
     });
-  }
-
-  void _initializeDirectPlayback(DirectMusicPlaylist playlist) {
-    const directSite = <String, dynamic>{
-      'name': '小程序',
-      'api': '',
-      'key': 'hiker',
-      'type': 'hiker',
-    };
-    Get.find<MusicPlayerController>()
-      ..onPlayCompleted = null
-      ..setPlaybackSite(directSite)
-      ..setPlaylist(
-        playlist.toEpisodes(),
-        initialIndex: playlist.initialIndex,
-        vodId: playlist.vodId,
-        sourceName: playlist.sourceName,
-        channel: 't4',
-        playbackSite: directSite,
-        supportsFavorite: playlist.supportsFavorite,
-        supportsHistory: playlist.supportsHistory,
-        favoriteToggler: playlist.favoriteToggler,
-        favoriteInitial: playlist.favoriteInitial,
-        showLoadingWhileResolving: true,
-        urlFetcher: playlist.resolveEpisode,
-      )
-      ..updateSongInfo(
-        cover: playlist.cover,
-        author: '',
-        album: playlist.title,
-      )
-      ..playIndex(playlist.initialIndex);
-    _loadFavoriteStatus();
   }
 
   void _loadFavoriteStatus() {

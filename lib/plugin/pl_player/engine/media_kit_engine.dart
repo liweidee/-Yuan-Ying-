@@ -679,11 +679,10 @@ class MediaKitEngine implements IPlayerEngine {
     final Map<String, String> httpHeaders = _sanitizeHeaders(
       dataSource.headers,
     );
-    if (httpHeaders.isNotEmpty) {
-      _cachedHeaders = Map.from(httpHeaders);
-    }
+    // 每次 open 都覆盖缓存，空 headers 必须清掉上一集，不能复用旧值。
+    _cachedHeaders = httpHeaders.isEmpty ? null : Map.from(httpHeaders);
 
-    debugPrint('[media_kit] httpHeaders: $httpHeaders');
+    debugPrint('[media_kit] httpHeader names: ${httpHeaders.keys.toList()}');
     debugPrint('[media_kit] videoSource: ${dataSource.videoSource}');
 
     final String? audioUrl = dataSource.audioSource;
@@ -1311,11 +1310,15 @@ class MediaKitEngine implements IPlayerEngine {
       Map<String, String> httpHeaders;
       if (_cachedHeaders != null && _cachedHeaders!.isNotEmpty) {
         httpHeaders = _sanitizeHeaders(_cachedHeaders);
-        debugPrint('[media_kit] refreshPlayer 使用缓存的 headers: $httpHeaders');
+        debugPrint(
+          '[media_kit] refreshPlayer 使用缓存的 headers: '
+          '${httpHeaders.keys.toList()}',
+        );
       } else {
         httpHeaders = _sanitizeHeaders(dataSource.headers);
         debugPrint(
-          '[media_kit] refreshPlayer 使用 dataSource.headers: $httpHeaders',
+          '[media_kit] refreshPlayer 使用 dataSource.headers: '
+          '${httpHeaders.keys.toList()}',
         );
       }
 

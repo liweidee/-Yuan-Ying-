@@ -554,7 +554,7 @@ class FvpEngine implements IPlayerEngine {
         _controller = VideoPlayerController.file(File(filePath));
       } else if (dataSource.videoSource.startsWith('http')) {
         final headers = dataSource.headers ?? {};
-        debugPrint('[FvpEngine] Using headers: $headers');
+        debugPrint('[FvpEngine] Using header names: ${headers.keys.toList()}');
         _controller = VideoPlayerController.network(
           dataSource.videoSource,
           httpHeaders: headers,

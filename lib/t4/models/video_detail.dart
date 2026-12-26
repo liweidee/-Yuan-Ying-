@@ -5,19 +5,35 @@ class Episode {
   final String name;      // 如 "第1集"
   final String url;       // 播放参数，如 "vod_d_id=140998&vurl_id=3951566..."
   final String? flag;     // 线路名称（可选）
+  final Map<String, String> headers; // 当前剧集静态请求头
 
   Episode({
     required this.name,
     required this.url,
     this.flag,
+    this.headers = const <String, String>{},
   });
 
   factory Episode.fromJson(Map<String, dynamic> json) {
+    final rawHeaders = json['headers'] ?? json['header'];
     return Episode(
       name: json['name']?.toString() ?? '',
       url: json['url']?.toString() ?? '',
       flag: json['flag']?.toString(),
+      headers: rawHeaders is Map
+          ? {
+              for (final entry in rawHeaders.entries)
+                if (entry.value != null)
+                  entry.key.toString(): entry.value.toString(),
+            }
+          : const <String, String>{},
     );
+  }
+
+  /// 单集头覆盖线路公共头；没有单集头时完整继承线路头。
+  Map<String, String> effectiveHeaders(Map<String, String> lineHeaders) {
+    if (headers.isNotEmpty) return normalizePlaybackHeaders(headers);
+    return Map<String, String>.of(lineHeaders);
   }
 
   /// 从 "第1集$http://example.com/play.m3u8" 格式解析
@@ -39,6 +55,22 @@ class PlaySource {
     required this.name,
     required this.episodes,
   });
+}
+
+/// 复制一次请求头，并按大小写不敏感规则消除同名重复字段。
+Map<String, String> normalizePlaybackHeaders(Map<String, String> headers) {
+  final result = <String, String>{};
+  for (final entry in headers.entries) {
+    final lower = entry.key.toLowerCase();
+    final duplicate = result.keys
+        .where((existing) => existing.toLowerCase() == lower)
+        .toList();
+    for (final existing in duplicate) {
+      result.remove(existing);
+    }
+    result[entry.key] = entry.value;
+  }
+  return result;
 }
 
 /// 视频详情模型
@@ -70,7 +102,7 @@ class VideoDetail extends VideoItem {
   /// 从 JSON 创建 VideoDetail
   factory VideoDetail.fromJson(Map<String, dynamic> json) {
     final playSources = _parsePlaySources(json);
-    
+
     return VideoDetail(
       vodId: json['vod_id']?.toString() ?? '',
       vodName: json['vod_name']?.toString() ?? '',
@@ -92,12 +124,12 @@ class VideoDetail extends VideoItem {
   static List<PlaySource> _parsePlaySources(Map<String, dynamic> json) {
     final from = json['vod_play_from']?.toString() ?? '';
     final url = json['vod_play_url']?.toString() ?? '';
-    
+
     if (from.isEmpty || url.isEmpty) return [];
 
     final fromList = from.split('\$\$\$');
     final urlList = url.split('\$\$\$');
-    
+
     final sources = <PlaySource>[];
     for (int i = 0; i < fromList.length && i < urlList.length; i++) {
       final episodes = _parseEpisodes(urlList[i]);

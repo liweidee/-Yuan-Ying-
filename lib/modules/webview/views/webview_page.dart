@@ -10,7 +10,7 @@ import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:window_manager/window_manager.dart';
-import 'package:yuanying/core/routes/app_pages.dart';
+import 'package:yuanying/common/widgets/web_resource_tools.dart';
 import 'package:yuanying/main.dart';
 import 'package:yuanying/http/browser_ua.dart';
 import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
@@ -22,9 +22,6 @@ import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
         showSystemBar;
 import 'package:yuanying/services/media/web_media_link_utils.dart';
 import 'package:yuanying/services/media/web_media_sniff_script.dart';
-import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
-import 'package:yuanying/services/proxy/proxy_contract.dart';
-import 'package:yuanying/t4/models/video_detail.dart';
 import 'package:yuanying/utils/adaptive_webview_layout.dart';
 import 'package:yuanying/utils/cache_manager.dart';
 import 'package:yuanying/utils/page_utils.dart';
@@ -178,6 +175,10 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
       Get.arguments is Map && (Get.arguments as Map)['autoSniffMedia'] == true;
   late final String _sniffHandlerName =
       'webSniff${identityHashCode(this).toRadixString(16)}';
+  late final String _cloudSniffHandlerName =
+      'webCloud${identityHashCode(this).toRadixString(16)}';
+  final List<Map<String, dynamic>> _sniffedVideos = [];
+  final List<Map<String, dynamic>> _cloudLinks = [];
   bool _sniffNavigated = false;
   late String _currentPageUrl = _url;
   late final InAppWebViewSettings _initialSettings;
@@ -221,12 +222,16 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
           _ => BrowserUa.platform,
         };
     final userScripts = <UserScript>[
-      if (_autoSniffMedia)
-        UserScript(
-          source: buildWebMediaSniffScript(_sniffHandlerName),
-          injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
-          forMainFrameOnly: false,
-        ),
+      UserScript(
+        source: buildWebMediaSniffScript(_sniffHandlerName),
+        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        forMainFrameOnly: false,
+      ),
+      UserScript(
+        source: buildWebCloudLinkSniffScript(_cloudSniffHandlerName),
+        injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
+        forMainFrameOnly: false,
+      ),
       UserScript(
         source: _webviewFitScript,
         injectionTime: UserScriptInjectionTime.AT_DOCUMENT_START,
@@ -236,7 +241,8 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
     _initialUserScripts = UnmodifiableListView(userScripts);
     _initialSettings = buildWebviewPageSettings(
       fullscreen: _initialFullscreen,
-      autoSniffMedia: _autoSniffMedia,
+      // 采集始终开启；是否自动跳转仍只由 autoSniffMedia 控制。
+      autoSniffMedia: true,
       userAgent: userAgent,
     );
     _initialRequest = URLRequest(
@@ -381,14 +387,12 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
     }
   }
 
-  Future<void> _considerSniffedMedia(
+  Map<String, dynamic>? _recordSniffedMedia(
     String rawUrl,
     Object? rawHeaders,
-  ) async {
-    if (!_autoSniffMedia || _sniffNavigated) return;
+  ) {
     final mediaUrl = _absoluteMediaUrl(rawUrl);
-    if (mediaUrl == null) return;
-    _sniffNavigated = true;
+    if (mediaUrl == null) return null;
     final headers = normalizeWebRequestHeaders(rawHeaders);
     if (!headers.keys.any((key) => key.toLowerCase() == 'referer')) {
       final page = Uri.tryParse(_currentPageUrl);
@@ -396,70 +400,128 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
         headers['Referer'] = page.toString();
       }
     }
+    final existingIndex = _sniffedVideos.indexWhere(
+      (video) => video['url'] == mediaUrl,
+    );
+    if (existingIndex >= 0) {
+      final existing = _sniffedVideos[existingIndex];
+      if (headers.isEmpty) return existing;
+      final merged = normalizeWebRequestHeaders({
+        ...normalizeWebRequestHeaders(existing['headers']),
+        ...headers,
+      });
+      final updated = <String, dynamic>{...existing, 'headers': merged};
+      if (mounted) {
+        setState(() => _sniffedVideos[existingIndex] = updated);
+      } else {
+        _sniffedVideos[existingIndex] = updated;
+      }
+      return updated;
+    }
+    final displayTitle = title.value.trim().isNotEmpty
+        ? title.value.trim()
+        : widget.title?.trim().isNotEmpty == true
+        ? widget.title!.trim()
+        : '网页播放';
+    final video = <String, dynamic>{
+      'url': mediaUrl,
+      'title': displayTitle,
+      if (headers.isNotEmpty) 'headers': headers,
+    };
+    if (mounted) {
+      setState(() => _sniffedVideos.insert(0, video));
+    } else {
+      _sniffedVideos.insert(0, video);
+    }
+    return video;
+  }
+
+  void _recordCloudLinks(Object? rawLinks) {
+    Iterable<dynamic> values;
+    if (rawLinks is String) {
+      try {
+        final decoded = jsonDecode(rawLinks);
+        values = decoded is List ? decoded : const [];
+      } catch (_) {
+        return;
+      }
+    } else if (rawLinks is List) {
+      values = rawLinks;
+    } else {
+      return;
+    }
+    final existing = _cloudLinks
+        .map((link) => link['url']?.toString() ?? '')
+        .toSet();
+    final additions = <Map<String, dynamic>>[];
+    for (final value in values) {
+      if (value is! Map) continue;
+      final link = Map<String, dynamic>.from(value);
+      final url = link['url']?.toString().trim() ?? '';
+      if (url.isEmpty || !existing.add(url)) continue;
+      additions.add(link);
+    }
+    if (additions.isEmpty) return;
+    if (mounted) {
+      setState(() => _cloudLinks.addAll(additions));
+    } else {
+      _cloudLinks.addAll(additions);
+    }
+  }
+
+  Future<void> _considerSniffedMedia(
+    String rawUrl,
+    Object? rawHeaders,
+  ) async {
+    final video = _recordSniffedMedia(rawUrl, rawHeaders);
+    if (video == null || !_autoSniffMedia || _sniffNavigated) return;
+    _sniffNavigated = true;
     final displayTitle = title.value.trim().isNotEmpty
         ? title.value.trim()
         : widget.title?.trim().isNotEmpty == true
         ? widget.title!.trim()
         : '网页播放';
     SmartDialog.showToast('已嗅探到媒体地址，正在打开播放器');
-    if (isAudioWebMediaUrl(mediaUrl)) {
-      await Get.toNamed(
-        AppPages.musicDetail,
-        arguments: {
-          'vodId': 'web-sniff:$mediaUrl',
-          'pwd': '',
-          'directTitle': displayTitle,
-          'directPic': '',
-          'sourceName': '网页嗅探',
-          'directPlaylist': [
-            {'title': displayTitle, 'url': mediaUrl, 'headers': headers},
-          ],
-        },
-      );
+    await playWebSniffedMedia(
+      context,
+      video,
+      sourceName: '网页嗅探',
+      fallbackTitle: displayTitle,
+    );
+  }
+
+  Future<void> _showSniffedMediaSheet() async {
+    if (_sniffedVideos.isEmpty) {
+      SmartDialog.showToast('暂未嗅探到视频直链，请先播放或稍后重试');
       return;
     }
-    var playUrl = mediaUrl;
-    if (headers.isNotEmpty) {
-      final backend = MediaProxyBackend.instance;
-      try {
-        await backend.start();
-        playUrl = ProxyContract.buildMediaProxyUrl(
-          port: backend.port,
-          targetUrl: mediaUrl,
-          headers: headers,
-        );
-      } catch (_) {
-        // A proxy may already be running or unavailable; keep direct playback.
-      }
-    }
-    final detail = VideoDetail(
-      vodId: mediaUrl,
-      vodName: displayTitle,
-      vodPic: '',
-      vodContent: '',
-      vodYear: '',
-      vodActor: '',
-      vodDirector: '',
-      vodRemarks: '',
-      typeName: '网页嗅探',
-      playSources: [
-        PlaySource(
-          name: '网页嗅探',
-          episodes: [Episode(name: displayTitle, url: playUrl)],
-        ),
-      ],
-    );
-    await Get.toNamed(
-      AppPages.detail,
-      arguments: {
-        'isPush': true,
-        'directUrl': playUrl,
-        'directTitle': displayTitle,
-        'videoDetail': detail,
-        'sourceName': '网页嗅探',
-        'isDirectPushMode': true,
+    final selected = await showWebSniffedMediaSheet(
+      context,
+      _sniffedVideos,
+      onClear: () {
+        if (mounted) {
+          setState(_sniffedVideos.clear);
+        } else {
+          _sniffedVideos.clear();
+        }
       },
     );
+    if (selected == null || !mounted) return;
+    await playWebSniffedMedia(
+      context,
+      selected,
+      sourceName: '网页嗅探',
+      fallbackTitle: '网页播放',
+    );
+  }
+
+  Future<void> _showCloudLinksSheet() async {
+    if (_cloudLinks.isEmpty) {
+      SmartDialog.showToast('暂未检测到网盘链接，请稍后重试');
+      return;
+    }
+    final selected = await showWebCloudLinksSheet(context, _cloudLinks);
+    if (selected != null) pushWebCloudLink(selected);
   }
 
   Future<void> _showImmersiveMenu() async {
@@ -680,8 +742,8 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
               initialUrlRequest: _initialRequest,
               onWebViewCreated: (InAppWebViewController controller) {
                 _webViewController = controller;
-                if (_autoSniffMedia) {
-                  controller.addJavaScriptHandler(
+                controller
+                  ..addJavaScriptHandler(
                     handlerName: _sniffHandlerName,
                     callback: (arguments) {
                       if (arguments.length >= 3) {
@@ -700,8 +762,16 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
                       }
                       return true;
                     },
+                  )
+                  ..addJavaScriptHandler(
+                    handlerName: _cloudSniffHandlerName,
+                    callback: (arguments) {
+                      if (arguments.isNotEmpty) {
+                        _recordCloudLinks(arguments.first);
+                      }
+                      return true;
+                    },
                   );
-                }
               },
               onLoadStart: (_, url) {
                 _currentPageUrl = url?.toString() ?? _currentPageUrl;
@@ -721,44 +791,33 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
               onTitleChanged: (controller, title) {
                 this.title.value = title ?? '';
               },
-              onLoadResource: _autoSniffMedia
-                  ? (_, resource) {
-                      unawaited(
-                        _considerSniffedMedia(
-                          resource.url.toString(),
-                          const {},
-                        ),
-                      );
-                    }
-                  : null,
-              shouldInterceptAjaxRequest: _autoSniffMedia
-                  ? (_, request) async {
-                      await _considerSniffedMedia(
-                        request.url.toString(),
-                        request.headers?.getHeaders(),
-                      );
-                      return request;
-                    }
-                  : null,
-              shouldInterceptFetchRequest: _autoSniffMedia
-                  ? (_, request) async {
-                      await _considerSniffedMedia(
-                        request.url.toString(),
-                        request.headers,
-                      );
-                      return request;
-                    }
-                  : null,
-              onReceivedHttpError: _autoSniffMedia
-                  ? (_, request, _) {
-                      unawaited(
-                        _considerSniffedMedia(
-                          request.url.toString(),
-                          request.headers,
-                        ),
-                      );
-                    }
-                  : null,
+              onLoadResource: (_, resource) {
+                unawaited(
+                  _considerSniffedMedia(resource.url.toString(), const {}),
+                );
+              },
+              shouldInterceptAjaxRequest: (_, request) async {
+                await _considerSniffedMedia(
+                  request.url.toString(),
+                  request.headers?.getHeaders(),
+                );
+                return request;
+              },
+              shouldInterceptFetchRequest: (_, request) async {
+                await _considerSniffedMedia(
+                  request.url.toString(),
+                  request.headers,
+                );
+                return request;
+              },
+              onReceivedHttpError: (_, request, _) {
+                unawaited(
+                  _considerSniffedMedia(
+                    request.url.toString(),
+                    request.headers,
+                  ),
+                );
+              },
               onCloseWindow: (controller) => Get.back(),
               onDownloadStartRequest: Platform.isAndroid
                   ? (controller, request) {
@@ -810,12 +869,10 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
                     }
                   : null,
               shouldOverrideUrlLoading: (controller, navigationAction) async {
-                if (_autoSniffMedia) {
-                  await _considerSniffedMedia(
-                    navigationAction.request.url?.toString() ?? '',
-                    navigationAction.request.headers,
-                  );
-                }
+                await _considerSniffedMedia(
+                  navigationAction.request.url?.toString() ?? '',
+                  navigationAction.request.headers,
+                );
                 if (widget.inApp) {
                   return NavigationActionPolicy.ALLOW;
                 }
@@ -856,19 +913,25 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
                 ),
               ),
 
-            // 全屏时右下角悬浮退出按钮（兜底，防止用户被困）
-            if (isFullscreen.value && isWindows)
+            if (_sniffedVideos.isNotEmpty ||
+                _cloudLinks.isNotEmpty ||
+                (isFullscreen.value && isWindows))
               Positioned(
                 right: 16,
                 bottom: 16,
-                child: FloatingActionButton(
-                  mini: true,
-                  backgroundColor: Colors.black54,
-                  onPressed: _exitFullscreen,
-                  child: const Icon(
-                    Icons.fullscreen_exit,
-                    color: Colors.white,
-                  ),
+                child: WebResourceFabGroup(
+                  sniffedCount: _sniffedVideos.length,
+                  cloudCount: _cloudLinks.length,
+                  onSniffed: _showSniffedMediaSheet,
+                  onCloud: _showCloudLinksSheet,
+                  trailing: [
+                    if (isFullscreen.value && isWindows)
+                      WebResourceFabButton(
+                        icon: Icons.fullscreen_exit_rounded,
+                        tooltip: '退出全屏',
+                        onTap: _exitFullscreen,
+                      ),
+                  ],
                 ),
               ),
             if (isFullscreen.value && !isWindows)
