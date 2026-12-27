@@ -133,7 +133,8 @@ class _ButtonGroupState extends State<_ButtonGroup> {
               : TextAlign.center,
           style: TextStyle(
             color: foreground,
-            fontWeight: selected ? FontWeight.w600 : null,
+            fontSize: 14,
+            fontWeight: FontWeight.w400,
           ),
         ),
       ),
@@ -260,7 +261,7 @@ class _HikerInputState extends State<_HikerInput> {
         : extra.height < 0
         ? null
         : 44.0 * heightMultiplier;
-    const inputTextSize = 16.0;
+    const inputTextSize = 14.0;
     final explicitColor = extra.textColor == 0 ? null : Color(extra.textColor);
     final actionTitle = widget.item.title.isEmpty ? '确定' : widget.item.title;
     final searchGlyph = const {
@@ -274,7 +275,7 @@ class _HikerInputState extends State<_HikerInput> {
     // 不会触发右侧搜索/确定动作。
     final showClearButton = !textarea && _hasText;
     const actionTextStyle = TextStyle(
-      fontSize: 16,
+      fontSize: 14,
       fontWeight: FontWeight.bold,
     );
     final actionTextPainter = TextPainter(

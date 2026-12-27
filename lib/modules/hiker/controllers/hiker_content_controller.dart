@@ -3942,6 +3942,9 @@ return __handler(MY_PARAMS);
           ),
         ),
     ];
+    final detailItems = _activeType == HikerExecutionType.detail
+        ? hikerNormalizeDetailHeaderItems(normalizedItems)
+        : normalizedItems;
     if (result.rawResult is String && result.items.isEmpty) {
       items.assignAll([
         HikerItem(
@@ -3954,20 +3957,20 @@ return __handler(MY_PARAMS);
     } else if (append) {
       final existing = items.map(_itemFingerprint).toSet();
       final additions = [
-        for (final item in normalizedItems)
+        for (final item in detailItems)
           if (existing.add(_itemFingerprint(item))) item,
       ];
-      if (normalizedItems.isNotEmpty && additions.isEmpty) {
+      if (detailItems.isNotEmpty && additions.isEmpty) {
         hasNextPage.value = false;
         noMore.value = true;
         return;
       }
       items.addAll(additions);
     } else {
-      items.assignAll(normalizedItems);
+      items.assignAll(detailItems);
     }
     if (append) {
-      if (normalizedItems.isEmpty) {
+      if (detailItems.isEmpty) {
         hasNextPage.value = false;
         noMore.value = true;
       }
@@ -4038,7 +4041,7 @@ return __handler(MY_PARAMS);
         : effectiveColType.isNotEmpty
         ? effectiveColType
         : 'movie_3';
-    items.assignAll([
+    final normalized = [
       for (final item in parsed)
         _preferNativeDetailHeader(
           _resolveItemUrls(
@@ -4046,7 +4049,12 @@ return __handler(MY_PARAMS);
             context.url,
           ),
         ),
-    ]);
+    ];
+    items.assignAll(
+      context.type == HikerExecutionType.detail
+          ? hikerNormalizeDetailHeaderItems(normalized)
+          : normalized,
+    );
     error.value = '';
     return null;
   }

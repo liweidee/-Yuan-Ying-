@@ -183,14 +183,16 @@ class _HikerGridItem extends StatelessWidget {
       );
     }
     if (type == 'long_text' || type == 'rich_text') {
-      final source = item.title;
+      // 883 的详情规则普遍把长正文提交在 desc，也有规则使用 title/content；
+      // 三者必须按同一优先级解析，否则规则结果完整但正文会被渲染成空白。
+      final source = item.title.trim().isNotEmpty
+          ? item.title
+          : item.desc.trim().isNotEmpty
+          ? item.desc
+          : item.content;
       final actionHref = _firstAnchorHref(source);
       final configuredSize = item.extra.textSize;
-      final fontSize = configuredSize > 0
-          ? configuredSize.toDouble()
-          : type == 'rich_text'
-          ? 16.0
-          : 16.5;
+      final fontSize = configuredSize > 0 ? configuredSize.toDouble() : 14.0;
       final spacing = type == 'rich_text' && item.extra.lineSpacing == 0
           ? 10
           : item.extra.lineSpacing;

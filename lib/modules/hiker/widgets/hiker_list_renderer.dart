@@ -312,6 +312,15 @@ class HikerListRenderer extends StatelessWidget {
             return pageHorizontalInset.toDouble();
           }
 
+          double gridLeftInset(int column, int columns, double inset) {
+            return ((columns - column) / columns * inset).truncateToDouble();
+          }
+
+          double gridRightInset(int column, int columns, double inset) {
+            final left = gridLeftInset(column, columns, inset);
+            return (inset * (columns + 1) / columns - left).truncateToDouble();
+          }
+
           Widget withVerticalSpacing(Widget child, String type) {
             final padding = switch (type) {
               'pic_2_card' => const EdgeInsets.only(bottom: 12),
@@ -393,6 +402,87 @@ class HikerListRenderer extends StatelessWidget {
                           ),
                         ),
                     ],
+                  ),
+                ),
+              );
+              continue;
+            }
+            if (type == 'icon_5' || type == 'icon_5_no_crop') {
+              final groupStart = index;
+              final group = <HikerItem>[item];
+              while (index + 1 < items.length) {
+                final next = items[index + 1];
+                final nextType = HikerColTypeRegistry.normalize(next);
+                if (next.raw['_hikerFillRow'] == true ||
+                    (nextType != 'icon_5' && nextType != 'icon_5_no_crop')) {
+                  break;
+                }
+                group.add(items[++index]);
+              }
+              // 883 的 `ICON_5` 固定为 5 列，由 60 单位 GridLayoutManager 按行
+              // 顺序放置。不能用最短列填充，否则尾行只有一个按钮时会跑到
+              // 中间列；海阔始终让它留在首列。
+              const columns = 5;
+              const horizontalInset = 10.0;
+              final rows = <Widget>[];
+              for (
+                var rowStart = 0;
+                rowStart < group.length;
+                rowStart += columns
+              ) {
+                rows.add(
+                  Row(
+                    key: ValueKey('hiker-icon5-row-$rowStart'),
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (var column = 0; column < columns; column++)
+                        Expanded(
+                          child: rowStart + column < group.length
+                              ? Padding(
+                                  key: ValueKey(
+                                    'hiker-icon5-cell-${groupStart + rowStart + column}',
+                                  ),
+                                  padding: EdgeInsets.only(
+                                    left: gridLeftInset(
+                                      column,
+                                      columns,
+                                      horizontalInset,
+                                    ),
+                                    right: gridRightInset(
+                                      column,
+                                      columns,
+                                      horizontalInset,
+                                    ),
+                                  ),
+                                  child: withVerticalSpacing(
+                                    present(
+                                      group[rowStart + column],
+                                      HikerColTypeRegistry.normalize(
+                                        group[rowStart + column],
+                                      ),
+                                      index: groupStart + rowStart + column,
+                                    ),
+                                    HikerColTypeRegistry.normalize(
+                                      group[rowStart + column],
+                                    ),
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                        ),
+                    ],
+                  ),
+                );
+              }
+              children.add(
+                HikerStaggeredEntry(
+                  span: 60,
+                  horizontalInset: 0,
+                  edgeInset: edgeInsetFor(item, type),
+                  child: Column(
+                    key: ValueKey('hiker-icon5-grid-$groupStart'),
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: rows,
                   ),
                 ),
               );

@@ -318,6 +318,31 @@ class HikerItem {
   }
 }
 
+/// 详情页的首个 movie_1 是规则详情头。海阔详情展示使用“封面左、信息右”，
+/// 而 movie_1 在普通列表中仍是“文字左、图片右”，因此只在详情结果里将
+/// 首个详情头条目映射为 left_pic，不能全局反转 movie_1。
+List<HikerItem> hikerNormalizeDetailHeaderItems(List<HikerItem> items) {
+  final result = List<HikerItem>.of(items);
+  for (var index = 0; index < result.length; index++) {
+    if (result[index].colType != 'movie_1') continue;
+    result[index] = result[index].copyWith({
+      'col_type': 'movie_1_left_pic',
+    });
+    break;
+  }
+  return result;
+}
+
+/// 只有带背景型头图时才允许内容穿到 AppBar 下方；普通 movie_1/long_text
+/// 详情必须保留标准工具栏占位，避免标题被重复绘制或被透明栏覆盖。
+bool hikerItemsNeedOverlayToolbar(Iterable<HikerItem> items) {
+  return items.take(6).any((item) {
+    if (item.colType == 'movie_1_vertical_pic_blur') return true;
+    final kind = item.extra.nativeView?.kind;
+    return kind == 'movieDetailHeader' || kind == 'fullCoverDetailHeader';
+  });
+}
+
 /// 单个 WebView 自己占据整个内容视口并由网页内部滚动。
 ///
 /// `auto` 是海阔全屏自适应写法；`float&&100%` 是聚阅、字幕吐槽、御图网等

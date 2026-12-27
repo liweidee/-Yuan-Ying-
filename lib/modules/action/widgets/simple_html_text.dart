@@ -150,6 +150,8 @@ class SimpleHtmlText extends StatelessWidget {
           'code',
           'font',
           'span',
+          'small',
+          'big',
         ].contains(tagName)) {
           flush();
 
@@ -273,6 +275,12 @@ class SimpleHtmlText extends StatelessWidget {
         if (!allowCssStyles) return base;
         final color = _extractColorFromStyle(attrs, cs);
         return color != null ? base.copyWith(color: color) : base;
+
+      case 'small':
+        return base.copyWith(fontSize: (base.fontSize ?? 14) * 0.8);
+
+      case 'big':
+        return base.copyWith(fontSize: (base.fontSize ?? 14) * 1.25);
 
       default:
         return base;

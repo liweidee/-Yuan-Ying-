@@ -15,7 +15,7 @@ class _NativeMovieDetailHeader extends StatelessWidget {
         .clamp(180, 480)
         .toDouble();
     final topInset = view.number('topInset', 140).clamp(80, 240).toDouble();
-    final titleSize = view.number('titleSize', 25).clamp(18, 32).toDouble();
+    final titleSize = view.number('titleSize', 14).clamp(10, 32).toDouble();
     var cover = view.itemString(
       'cover',
       view.itemString('coverUrl'),
@@ -173,7 +173,7 @@ class _NativeMovieDetailHeader extends StatelessWidget {
                                         ),
                                         style: const TextStyle(
                                           color: Color(0xFFD95082),
-                                          fontSize: 32,
+                                          fontSize: 14,
                                           fontWeight: FontWeight.w700,
                                           height: 1,
                                         ),
@@ -345,7 +345,7 @@ class _NativeFullCoverDetailHeader extends StatelessWidget {
                           maxLines: 2,
                           style: TextStyle(
                             color: colors.onSurface.withValues(alpha: 0.82),
-                            fontSize: 21,
+                            fontSize: 14,
                             fontWeight: FontWeight.w600,
                             height: 1.3,
                             letterSpacing: 0.5,
@@ -409,7 +409,7 @@ class _NativeExpandableIntroState extends State<_NativeExpandableIntro> {
     final title = view.string('title', '剧情简介');
     final previewLines = view.integer('previewLines', 3).clamp(1, 30);
     final textSize = view.number('textSize', 14).clamp(10, 26).toDouble();
-    final titleSize = view.number('titleSize', 15).clamp(10, 26).toDouble();
+    final titleSize = view.number('titleSize', 14).clamp(10, 26).toDouble();
     final inset = view.number('inset', 16).clamp(0, 32).toDouble();
     final spacing = view.number('lineSpacing', 3).clamp(0, 16).toDouble();
     var textColor = _hikerColor(view.string('textColor')) ?? colors.onSurface;
@@ -727,7 +727,7 @@ class _NativeFloatingCategoryButton extends StatelessWidget {
           maxLines: 1,
           style: TextStyle(
             color: selected ? colors.primary : colors.onSurface,
-            fontSize: 16,
+            fontSize: 14,
             fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
           ),
         ),
@@ -866,7 +866,7 @@ class _NativeCarouselItemState extends State<_NativeCarouselItem> {
                                 maxLines: 2,
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 17,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),

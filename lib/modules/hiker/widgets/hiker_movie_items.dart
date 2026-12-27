@@ -39,10 +39,12 @@ class _MovieItem extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 5),
           child: _MovieText(
             item: item,
-            titleFontSize: 16,
+            titleFontSize: 14,
             descFontSize: 14,
             descMaxLines: 2,
             descGap: 10,
+            fixedHeight: 90,
+            descAtBottom: true,
           ),
         ),
       );
@@ -88,7 +90,7 @@ class _MovieItem extends StatelessWidget {
                 Expanded(
                   child: _MovieText(
                     item: item,
-                    titleFontSize: 16.5,
+                    titleFontSize: 14,
                     descFontSize: 14,
                     descMaxLines: 3,
                     descGap: 15,
@@ -258,9 +260,15 @@ class _MovieBlurCard extends StatelessWidget {
           ),
         ),
         Positioned.fill(
-          child: _MovieBlurBackdrop(
-            url: item.pic,
-            fallbackReferer: imageReferer,
+          child: Padding(
+            // ImageFiltered 的模糊边缘会在取整后的底边渗出一行深色像素；
+            // 883 的渐变底部本来就是纯 surface，因此让背景在底边前 1dp
+            // 收住，再由渐变/底部实色收尾。
+            padding: EdgeInsets.only(bottom: item.extra.gradient ? 1 : 0),
+            child: _MovieBlurBackdrop(
+              url: item.pic,
+              fallbackReferer: imageReferer,
+            ),
           ),
         ),
         Positioned.fill(
@@ -315,7 +323,7 @@ class _MovieBlurCard extends StatelessWidget {
                         maxLines: 3,
                         style: TextStyle(
                           color: colors.onSurface,
-                          fontSize: 16.5,
+                          fontSize: 14,
                         ),
                       ),
                       if (item.desc.isNotEmpty &&
@@ -329,8 +337,7 @@ class _MovieBlurCard extends StatelessWidget {
                             maxLines: 3,
                             style: TextStyle(
                               color: colors.onSurfaceVariant,
-                              fontSize: 15,
-                              height: 1.45,
+                              fontSize: 14,
                             ),
                           ),
                         ),
@@ -341,6 +348,17 @@ class _MovieBlurCard extends StatelessWidget {
             ],
           ),
         ),
+        if (item.extra.gradient)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 1,
+            child: ColoredBox(
+              key: const ValueKey('hiker-movie-blur-bottom-mask'),
+              color: fadeColor,
+            ),
+          ),
       ],
     );
   }
@@ -392,6 +410,8 @@ class _MovieText extends StatelessWidget {
     this.descMaxLines = 1,
     this.descGap = 0,
     this.titleMinHeight = 0,
+    this.fixedHeight,
+    this.descAtBottom = false,
   });
 
   final HikerItem item;
@@ -400,37 +420,75 @@ class _MovieText extends StatelessWidget {
   final int descMaxLines;
   final double descGap;
   final double titleMinHeight;
+  final double? fixedHeight;
+  final bool descAtBottom;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        ConstrainedBox(
-          constraints: BoxConstraints(minHeight: titleMinHeight),
-          child: HikerStyledText(
-            item.title,
-            maxLines: 2,
-            style: TextStyle(
-              fontSize: titleFontSize,
-              fontWeight: FontWeight.w500,
-            ),
-          ),
+    final showDesc =
+        item.desc.isNotEmpty && item.desc != '*' && item.desc != 'null';
+    final title = ConstrainedBox(
+      constraints: BoxConstraints(minHeight: titleMinHeight),
+      child: HikerStyledText(
+        item.title,
+        key: const ValueKey('hiker-movie-row-title'),
+        maxLines: 2,
+        style: TextStyle(
+          fontSize: titleFontSize,
+          fontWeight: FontWeight.w400,
         ),
-        if (item.desc.isNotEmpty && item.desc != '*' && item.desc != 'null')
-          Padding(
-            padding: EdgeInsets.only(top: descGap),
-            child: HikerStyledText(
-              item.desc,
-              maxLines: descMaxLines,
-              style: TextStyle(
-                fontSize: descFontSize,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
+    final desc = HikerStyledText(
+      item.desc,
+      key: const ValueKey('hiker-movie-row-desc'),
+      maxLines: descMaxLines,
+      style: TextStyle(
+        fontSize: descFontSize,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+    );
+    if (fixedHeight == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          title,
+          if (showDesc)
+            Padding(
+              padding: EdgeInsets.only(top: descGap),
+              child: desc,
+            ),
+        ],
+      );
+    }
+    if (!showDesc || !descAtBottom) {
+      return SizedBox(
+        key: const ValueKey('hiker-movie-row-text-box'),
+        height: fixedHeight,
+        child: Align(alignment: Alignment.topLeft, child: title),
+      );
+    }
+    // 883 `item_movie_one_col_left_pic.xml` 中文字区高 90dp，标题在上沿，
+    // AdaptiveTextView 正文 height=match_parent 且 gravity=bottom。
+    return SizedBox(
+      key: const ValueKey('hiker-movie-row-text-box'),
+      height: fixedHeight,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          title,
+          Expanded(
+            child: Padding(
+              padding: EdgeInsets.only(top: descGap),
+              child: Align(
+                alignment: Alignment.bottomLeft,
+                child: desc,
               ),
             ),
           ),
-      ],
+        ],
+      ),
     );
   }
 }

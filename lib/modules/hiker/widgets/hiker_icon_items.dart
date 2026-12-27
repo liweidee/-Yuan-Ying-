@@ -58,7 +58,7 @@ class _IconItem extends StatelessWidget {
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             color: HikerStyleTokens.text,
-                            fontSize: 15,
+                            fontSize: 14,
                           ),
                         ),
                       ),
@@ -101,7 +101,7 @@ class _IconItem extends StatelessWidget {
                       HikerStyledText(
                         item.title,
                         maxLines: 2,
-                        style: const TextStyle(fontSize: 16),
+                        style: const TextStyle(fontSize: 14),
                       ),
                       if (item.desc.isNotEmpty &&
                           item.desc != '*' &&
@@ -180,7 +180,7 @@ class _IconItem extends StatelessWidget {
                         )
                       : const TextStyle(
                           color: Color(0xFF666666),
-                          fontSize: 18,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                         ),
                   errorPlaceholderColor: errorPlaceholderColor,
@@ -209,7 +209,7 @@ class _IconItem extends StatelessWidget {
                   )
                 : const TextStyle(
                     color: Color(0xFF666666),
-                    fontSize: 18,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
           );
@@ -260,7 +260,7 @@ class _IconItem extends StatelessWidget {
                     item.title,
                     maxLines: 1,
                     style: TextStyle(
-                      fontSize: 15,
+                      fontSize: 14,
                       color: fill
                           ? Theme.of(context).colorScheme.onSurface
                           : null,
@@ -295,7 +295,7 @@ class _IconItem extends StatelessWidget {
               item.title,
               maxLines: 1,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 15),
+              style: const TextStyle(fontSize: 14),
             ),
           ],
         ),
@@ -371,8 +371,8 @@ class _TextIconItem extends StatelessWidget {
                 item.title,
                 maxLines: 1,
                 style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ),

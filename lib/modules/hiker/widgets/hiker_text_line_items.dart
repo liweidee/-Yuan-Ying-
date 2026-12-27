@@ -133,11 +133,11 @@ class _TextItem extends StatelessWidget {
                   fontSize: switch (type) {
                     'text_3' ||
                     'text_4' => HikerStyleTokens.textCompactFontSize,
-                    'text_5' => 15,
+                    'text_5' => 14,
                     _ => HikerStyleTokens.textCompactFontSize,
                   },
                   color: compactColor,
-                  fontWeight: item.selected ? FontWeight.w600 : null,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ),
@@ -168,7 +168,7 @@ class _TextItem extends StatelessWidget {
                 textAlign: alignment,
                 style: TextStyle(
                   fontSize: HikerStyleTokens.textOneFontSize,
-                  fontWeight: FontWeight.w500,
+                  fontWeight: FontWeight.w400,
                   color: explicitColor ?? selectedColor,
                 ),
               ),

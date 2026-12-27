@@ -11,6 +11,7 @@ import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_content_controller.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_workspace_controller.dart';
 import 'package:yuanying/modules/hiker/models/hiker_content_record.dart';
+import 'package:yuanying/modules/hiker/models/hiker_item.dart';
 import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
 import 'package:yuanying/modules/hiker/models/hiker_rule.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
@@ -40,6 +41,16 @@ bool _hikerWallpaperActive() {
     // Widget tests and early bootstrap may render before settings storage opens.
     return false;
   }
+}
+
+@visibleForTesting
+bool hikerShouldShowRootFilters({
+  required bool secondaryPage,
+  required bool historyEmpty,
+}) {
+  // 883 的 class/area/year/sort 筛选栏只属于规则根列表；二级详情页
+  // （包括从历史直接恢复、history 为空的详情）不能把根筛选栏带进来。
+  return !secondaryPage && historyEmpty;
 }
 
 /// 计算页面内嵌 WebView 可使用的真实高度。
@@ -230,7 +241,10 @@ class _HikerContentPageState extends State<HikerContentPage> {
               controller.pageFlags.value ??
               HikerUrlFlags.parse(controller.currentUrl);
           final secondaryPage = controller.isSecondaryPage;
-          final overlayToolbar = secondaryPage && flags.usesOverlayToolbar;
+          final overlayToolbar =
+              secondaryPage &&
+              flags.usesOverlayToolbar &&
+              hikerItemsNeedOverlayToolbar(controller.items);
           final fullBleed = secondaryPage && flags.usesFullBleed;
           final gameClose = flags.usesGameCloseButton;
           final hideAppBar =
@@ -395,7 +409,10 @@ class _HikerContentPageState extends State<HikerContentPage> {
                       controller: _scrollController,
                       physics: const AlwaysScrollableScrollPhysics(),
                       slivers: [
-                        if (controller.history.isEmpty)
+                        if (hikerShouldShowRootFilters(
+                          secondaryPage: secondaryPage,
+                          historyEmpty: controller.history.isEmpty,
+                        ))
                           SliverToBoxAdapter(
                             child: _HeaderFilters(controller: controller),
                           ),
@@ -1272,7 +1289,7 @@ class _FilterChip extends StatelessWidget {
                 title,
                 maxLines: 1,
                 style: TextStyle(
-                  fontSize: 16,
+                  fontSize: 14,
                   color: foreground,
                   fontWeight: selected ? FontWeight.w600 : null,
                 ),

@@ -169,7 +169,7 @@ class _PictureItem extends StatelessWidget {
       }
       final titleSize = item.extra.textSize > 0
           ? item.extra.textSize.clamp(10, 48).toDouble()
-          : 16.0;
+          : 14.0;
       final titleColor = item.extra.textColor == 0
           ? Colors.white
           : Color(item.extra.textColor);
@@ -300,7 +300,7 @@ class _PictureItem extends StatelessWidget {
                         maxLines: 2,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 16,
+                          fontSize: 14,
                         ),
                       ),
                     ),
@@ -420,7 +420,7 @@ class _PictureItem extends StatelessWidget {
                   style: TextStyle(
                     fontSize: item.extra.textSize > 0
                         ? item.extra.textSize.clamp(10, 48).toDouble()
-                        : 18,
+                        : 14,
                     fontWeight: (item.extra.textBoldOverride ?? true)
                         ? FontWeight.bold
                         : FontWeight.normal,
@@ -521,7 +521,7 @@ class _CardPictureItem extends StatelessWidget {
     final configuredTitleSize = item.extra.textSize;
     final titleSize = configuredTitleSize > 0
         ? configuredTitleSize.clamp(10, 48).toDouble()
-        : 16.0;
+        : 14.0;
     final configuredTitleColor = item.extra.textColor;
     final titleColor = configuredTitleColor == 0
         ? Colors.white

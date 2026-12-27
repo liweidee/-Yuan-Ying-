@@ -70,7 +70,7 @@ class _AvatarItem extends StatelessWidget {
                       .imageFailurePlaceholders[index.abs() % 6],
                   placeholderTextStyle: const TextStyle(
                     color: Color(0xFF666666),
-                    fontSize: 18,
+                    fontSize: 14,
                     fontWeight: FontWeight.w700,
                   ),
                 ),
@@ -82,8 +82,8 @@ class _AvatarItem extends StatelessWidget {
                 item.title,
                 maxLines: 1,
                 style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w400,
                 ),
               ),
             ),

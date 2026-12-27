@@ -35,6 +35,6 @@ abstract final class HikerStyleTokens {
         : imagePlaceholder;
   }
 
-  static const double textOneFontSize = 16.5;
-  static const double textCompactFontSize = 16;
+  static const double textOneFontSize = 14;
+  static const double textCompactFontSize = 14;
 }
