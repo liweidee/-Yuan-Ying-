@@ -87,17 +87,10 @@ class _ButtonGroupState extends State<_ButtonGroup> {
     final explicitBackground = _parseHikerColor(
       item.extra.backgroundColor,
     );
-    final selected = item.selected;
-    final defaultForeground = selected
-        ? dark
-              ? colors.primary
-              : HikerStyleTokens.selectedText
-        : colors.onSurface;
-    final defaultBackground = selected
-        ? dark
-              ? colors.primaryContainer.withValues(alpha: 0.68)
-              : HikerStyleTokens.selectedFill
-        : dark
+    // 883 的 scroll_button / flex_button 完全不读取 isSel。点击分类或线路
+    // 后不能先套一层主题选中态，等待规则刷新后再替换。
+    final defaultForeground = colors.onSurface;
+    final defaultBackground = dark
         ? colors.surfaceContainerHighest
         : HikerStyleTokens.compactFill;
     final foreground = explicitColor ?? defaultForeground;
@@ -147,34 +140,57 @@ class _ButtonGroupState extends State<_ButtonGroup> {
       context: context,
       title: '请选择',
       entries: [
-        for (final item in widget.items)
-          HikerChoiceEntry(
-            value: item,
-            label: item.title,
-            selected: item.selected,
-            textColor: item.extra.textColor == 0
-                ? null
-                : Color(item.extra.textColor),
-            builder: (context) => HikerStyledText(
-              item.title,
-              maxLines: 1,
-              allowCssStyles: !widget.scroll,
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: item.extra.textColor == 0
-                    ? item.selected
-                          ? colors.primary
-                          : colors.onSurface
-                    : Color(item.extra.textColor),
-                fontWeight: item.selected ? FontWeight.w600 : null,
-              ),
-            ),
-          ),
+        for (final item in widget.items) _expandedEntry(item, colors),
       ],
     ).then((item) {
       if (item != null) widget.onOpen(item);
     });
   }
+
+  HikerChoiceEntry<HikerItem> _expandedEntry(
+    HikerItem item,
+    ColorScheme colors,
+  ) {
+    final explicitColor = item.extra.textColor == 0
+        ? null
+        : Color(item.extra.textColor);
+    // 883 展开弹窗通过 with(list, 3, ...) 创建，未设置 selectedIndex。
+    // 深色背景按钮在弹窗中使用去掉富文本标记的标题，避免白字失去对比。
+    final plainTitle = _isDeepHighlightBackground(
+      item.extra.backgroundColor,
+    );
+    return HikerChoiceEntry(
+      value: item,
+      label: item.title,
+      selected: false,
+      textColor: plainTitle ? colors.onSurface : explicitColor,
+      builder: (context) => plainTitle
+          ? Text(
+              hikerPlainText(item.title),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(color: colors.onSurface, fontSize: 14),
+            )
+          : HikerStyledText(
+              item.title,
+              maxLines: 1,
+              allowCssStyles: !widget.scroll,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: explicitColor ?? colors.onSurface,
+                fontSize: 14,
+              ),
+            ),
+    );
+  }
+}
+
+bool _isDeepHighlightBackground(String value) {
+  final color = _parseHikerColor(value);
+  if (color == null) return false;
+  final luminance = color.r * 0.299 + color.g * 0.587 + color.b * 0.114;
+  return luminance <= 0.5;
 }
 
 Color? _parseHikerColor(String value) {

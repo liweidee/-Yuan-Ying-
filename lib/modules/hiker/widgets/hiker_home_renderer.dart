@@ -552,6 +552,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
                 'hideSearchPlaceholder': true,
               if (item.extra.isNotEmpty) 'extra': item.extra,
               if (_fillsDefaultIconRow(item)) '_hikerFillRow': true,
+              '_hikerHomeThemeItem': true,
             },
           ),
         );
@@ -617,6 +618,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
         if (module.extra.isNotEmpty) 'extra': module.extra,
         if (_fillsDefaultIconRow(module)) '_hikerFillRow': true,
         '_hikerFastActionId': actionId,
+        '_hikerHomeThemeItem': true,
       },
     );
   }
@@ -648,6 +650,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
         'col_type': module.type.trim().isEmpty ? 'text_1' : module.type.trim(),
         if (_fillsDefaultIconRow(module)) '_hikerFillRow': true,
         '_hikerFastActionId': actionId,
+        '_hikerHomeThemeItem': true,
       },
     );
   }
@@ -854,6 +857,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
           'title': '🕒',
           'url': 'hiker://home',
           'col_type': 'scroll_button',
+          '_hikerHomeThemeItem': true,
         },
       ),
       for (final rule in rules)
@@ -863,6 +867,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
             'url': 'hiker://home@${Uri.encodeComponent(rule.title)}',
             'col_type': 'scroll_button',
             'pic_url': rule.icon,
+            '_hikerHomeThemeItem': true,
           },
         ),
     ];
@@ -886,7 +891,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
             map['pic_url'] == null) {
           continue;
         }
-        items.add(HikerItem(raw: map));
+        items.add(HikerItem(raw: {...map, '_hikerHomeThemeItem': true}));
       }
       return items;
     } on Object {

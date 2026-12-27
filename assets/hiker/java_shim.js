@@ -381,6 +381,19 @@
     }
     return null;
   };
+  URLConnection.prototype.getHeaderFields = function () {
+    var headers = this.ensureResponse().headers || {};
+    var fields = new JavaLocalMap();
+    for (var key in headers) {
+      if (!Object.prototype.hasOwnProperty.call(headers, key)) continue;
+      var value = headers[key];
+      fields.put(
+        String(key),
+        Array.isArray(value) ? value.join(', ') : String(value)
+      );
+    }
+    return fields;
+  };
   URLConnection.prototype.disconnect = function () {};
   URLConnection.prototype.getDate = function () {
     var headers = this.ensureResponse().headers || {};
@@ -1983,13 +1996,25 @@
   JavaLocalMap.prototype.keySet = function () {
     var output = [];
     this.values.forEach(function (_, key) { output.push(key); });
-    output.iterator = JavaVector.prototype.iterator;
+    output.iterator = function () {
+      var index = 0;
+      return {
+        hasNext: function () { return index < output.length; },
+        next: function () { return output[index++]; },
+      };
+    };
     return output;
   };
   JavaLocalMap.prototype.values = function () {
     var output = [];
     this.values.forEach(function (value) { output.push(value); });
-    output.iterator = JavaVector.prototype.iterator;
+    output.iterator = function () {
+      var index = 0;
+      return {
+        hasNext: function () { return index < output.length; },
+        next: function () { return output[index++]; },
+      };
+    };
     return output;
   };
   JavaLocalMap.prototype.entrySet = function () {
@@ -1997,7 +2022,13 @@
     this.values.forEach(function (value, key) {
       output.push(new JavaMapEntry(key, value));
     });
-    output.iterator = JavaVector.prototype.iterator;
+    output.iterator = function () {
+      var index = 0;
+      return {
+        hasNext: function () { return index < output.length; },
+        next: function () { return output[index++]; },
+      };
+    };
     return output;
   };
   JavaLocalMap.prototype.forEach = function (callback) {

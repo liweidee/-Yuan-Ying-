@@ -337,7 +337,10 @@ List<HikerItem> hikerNormalizeDetailHeaderItems(List<HikerItem> items) {
 /// 详情必须保留标准工具栏占位，避免标题被重复绘制或被透明栏覆盖。
 bool hikerItemsNeedOverlayToolbar(Iterable<HikerItem> items) {
   return items.take(6).any((item) {
-    if (item.colType == 'movie_1_vertical_pic_blur') return true;
+    if (item.colType == 'movie_1_vertical_pic_blur' ||
+        item.colType == 'pic_1_full') {
+      return true;
+    }
     final kind = item.extra.nativeView?.kind;
     return kind == 'movieDetailHeader' || kind == 'fullCoverDetailHeader';
   });

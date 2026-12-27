@@ -452,22 +452,6 @@ class _HikerContentPageState extends State<HikerContentPage> {
                               ),
                             ),
                           ),
-                        if (controller.noMore.value)
-                          SliverToBoxAdapter(
-                            child: Padding(
-                              key: const ValueKey('hiker-no-more'),
-                              padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                              child: Center(
-                                child: Text(
-                                  '没有更多了',
-                                  style: TextStyle(
-                                    color: colors.onSurfaceVariant,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
                         SliverToBoxAdapter(
                           child: SizedBox(
                             key: const ValueKey('hiker-content-bottom-inset'),

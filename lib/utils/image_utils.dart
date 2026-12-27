@@ -4,6 +4,7 @@ import 'package:saver_gallery/saver_gallery.dart';
 import 'dart:io' show File, Platform;
 import 'dart:typed_data';
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -52,7 +53,9 @@ abstract final class ImageUtils {
     if (uri == null) return src;
 
     final host = uri.host.toLowerCase();
-    final isSupported = _supportedDomains.any((domain) => host.contains(domain));
+    final isSupported = _supportedDomains.any(
+      (domain) => host.contains(domain),
+    );
 
     // 只有支持的域名才应用缩略图处理
     if (isSupported) {
@@ -100,8 +103,9 @@ abstract final class ImageUtils {
       // ---- 1. 强制补扩展名 ----
       final lowerName = fileName.toLowerCase();
       final lowerExt = ext.toLowerCase();
-      final String finalFileName =
-          lowerName.endsWith('.$lowerExt') ? fileName : '$fileName.$ext';
+      final String finalFileName = lowerName.endsWith('.$lowerExt')
+          ? fileName
+          : '$fileName.$ext';
 
       // ---- 2. 写入临时目录（保留原有行为，便于调试 / 兜底）----
       final tempDir = await getTemporaryDirectory();
@@ -176,16 +180,26 @@ abstract final class ImageUtils {
   }
 
   /// 下载图片（单张或多张）
-  static Future<bool> downloadImg(List<String> imgList) async {
+  static Future<bool> downloadImg(
+    List<String> imgList, {
+    Map<String, String>? headers,
+    List<Map<String, String>?> headersList = const <Map<String, String>?>[],
+  }) async {
     try {
       SmartDialog.showLoading(msg: '正在下载');
       int successCount = 0;
 
-      for (final url in imgList) {
+      for (var index = 0; index < imgList.length; index++) {
+        final url = imgList[index];
         try {
+          final itemHeaders = imageDownloadHeaders(
+            index,
+            headers: headers,
+            headersList: headersList,
+          );
           final response = await Dio().get(
             url,
-            options: Options(responseType: ResponseType.bytes),
+            options: imageDownloadOptions(headers: itemHeaders),
           );
 
           if (response.statusCode == 200) {
@@ -202,8 +216,7 @@ abstract final class ImageUtils {
             } else {
               final downloadsPath = _getDownloadsPath();
               if (downloadsPath != null) {
-                final file = File('$downloadsPath/$fileName.jpg')
-                  ..writeAsBytesSync(bytes);
+                File('$downloadsPath/$fileName.jpg').writeAsBytesSync(bytes);
               }
             }
             successCount++;
@@ -229,6 +242,25 @@ abstract final class ImageUtils {
       SmartDialog.showToast('保存失败: $e');
       return false;
     }
+  }
+
+  @visibleForTesting
+  static Options imageDownloadOptions({Map<String, String>? headers}) {
+    return Options(
+      responseType: ResponseType.bytes,
+      headers: headers == null || headers.isEmpty
+          ? null
+          : Map<String, String>.of(headers),
+    );
+  }
+
+  @visibleForTesting
+  static Map<String, String>? imageDownloadHeaders(
+    int index, {
+    Map<String, String>? headers,
+    List<Map<String, String>?> headersList = const <Map<String, String>?>[],
+  }) {
+    return index < headersList.length ? headersList[index] : headers;
   }
 
   static String? _getDownloadsPath() {

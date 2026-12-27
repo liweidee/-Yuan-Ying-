@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show File, Platform;
+import 'dart:io' show File;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart' hide Image;
@@ -9,10 +9,7 @@ import 'package:yuanying/common/widgets/gesture/image_horizontal_drag_gesture_re
 import 'package:yuanying/common/widgets/image_viewer/header_network_image.dart';
 import 'package:yuanying/common/widgets/image_viewer/image.dart';
 import 'package:yuanying/common/widgets/image_viewer/loading_indicator.dart';
-import 'package:yuanying/common/widgets/image_viewer/viewer.dart';
 import 'package:yuanying/common/widgets/image_viewer/hero.dart';
-import 'package:yuanying/common/widgets/image_viewer/hero_dialog_route.dart';
-import 'package:yuanying/utils/extension/num_ext.dart';
 import 'package:yuanying/utils/image_utils.dart';
 import 'package:yuanying/utils/page_utils.dart';
 import 'package:yuanying/utils/platform_utils.dart';
@@ -88,7 +85,6 @@ class _GalleryViewerState extends State<GalleryViewer>
   late final LongPressGestureRecognizer _longPressGestureRecognizer;
 
   late final AnimationController _animateController;
-  late final Animation<Color?> _opacityAnimation;
   double dx = 0, dy = 0;
 
   Offset _offset = Offset.zero;
@@ -144,13 +140,6 @@ class _GalleryViewerState extends State<GalleryViewer>
     _animateController = AnimationController(
       duration: const Duration(milliseconds: 750),
       vsync: this,
-    );
-
-    _opacityAnimation = _animateController.drive(
-      ColorTween(
-        begin: Colors.black,
-        end: Colors.transparent,
-      ),
     );
   }
 
@@ -498,7 +487,10 @@ class _GalleryViewerState extends State<GalleryViewer>
         ),
         PopupMenuItem(
           height: 42,
-          onTap: () => ImageUtils.downloadImg([item.url]),
+          onTap: () => ImageUtils.downloadImg(
+            [item.url],
+            headers: item.headers,
+          ),
           child: const Text('保存图片', style: TextStyle(fontSize: 14)),
         ),
         PopupMenuItem(
@@ -567,7 +559,10 @@ Future<void> showImageViewerActionDialog(
           ListTile(
             onTap: () {
               Get.back();
-              ImageUtils.downloadImg([item.url]);
+              ImageUtils.downloadImg(
+                [item.url],
+                headers: item.headers,
+              );
             },
             dense: true,
             title: const Text('保存图片', style: TextStyle(fontSize: 14)),
@@ -587,6 +582,9 @@ Future<void> showImageViewerActionDialog(
                 Get.back();
                 ImageUtils.downloadImg(
                   sources.map((source) => source.url).toList(),
+                  headersList: [
+                    for (final source in sources) source.headers,
+                  ],
                 );
               },
               dense: true,

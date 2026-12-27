@@ -164,7 +164,10 @@ class _PictureItem extends StatelessWidget {
         width: double.infinity,
         child: _HikerImage(url: item.pic, width: double.infinity),
       );
-      if (item.title.isEmpty) {
+      // 883 `item_pic.xml` / PicOneFullHolder 只绑定图片，不绘制标题。
+      // 首页主题的一言全宽头图是源影主题预览的既有能力，单独由内部标记
+      // 保留标题叠加；规则详情中的 pic_1_full 必须保持纯图片。
+      if (item.title.isEmpty || item.raw['_hikerHomeThemeItem'] != true) {
         return _TapSurface(onTap: onTap, child: image);
       }
       final titleSize = item.extra.textSize > 0

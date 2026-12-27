@@ -32,6 +32,11 @@ class SimpleHtmlText extends StatelessWidget {
   final int? maxLines;
   final bool allowCssStyles;
 
+  // Private-use sentinel survives source-whitespace folding and is restored
+  // to a real newline after normalization. Using '\n' directly made <br>
+  // indistinguishable from formatting whitespace in the HTML source.
+  static const String _hardLineBreak = '\uE000';
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
@@ -75,10 +80,10 @@ class SimpleHtmlText extends StatelessWidget {
       // 为空格；真正的换行来自 <br>/<p>。规则常直接截取包含缩进的表格
       // 单元格，若把源码换行原样画出来，会把“1斤、山药”等内容拆成竖列。
       // 显式写入的 \n（<br>、<p>）不经过这里的源码换行折叠。
-      final normalizedWhitespace = buffer.toString().replaceAll(
-        RegExp(r'\r?\n[ \t]*'),
-        ' ',
-      );
+      final normalizedWhitespace = buffer
+          .toString()
+          .replaceAll(RegExp(r'\r?\n[ \t]*'), ' ')
+          .replaceAll(_hardLineBreak, '\n');
 
       // 有未处理的段落换行，前置换行符
       final text = pendingParagraphBreak && spans.isNotEmpty
@@ -122,7 +127,7 @@ class SimpleHtmlText extends StatelessWidget {
 
         // ---- 换行标签 ----
         if (tagName == 'br') {
-          buffer.write('\n');
+          buffer.write(_hardLineBreak);
           i = end + 1;
           continue;
         }
@@ -130,7 +135,7 @@ class SimpleHtmlText extends StatelessWidget {
         // ---- 段落标签 ----
         if (tagName == 'p') {
           if (isClosing) {
-            buffer.write('\n');
+            buffer.write(_hardLineBreak);
           } else if (spans.isNotEmpty || buffer.isNotEmpty) {
             pendingParagraphBreak = true;
           }

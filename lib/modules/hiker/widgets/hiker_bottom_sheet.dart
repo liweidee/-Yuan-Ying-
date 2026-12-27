@@ -542,6 +542,7 @@ class _HikerChoiceTile<T> extends StatelessWidget {
           ),
         );
     return Material(
+      key: ValueKey('hiker-choice-tile-${entry.value}'),
       color: entry.selected
           ? colors.primaryContainer.withValues(alpha: 0.68)
           : fill,

@@ -771,6 +771,16 @@ globalThis._findItemsByCls = function(cls) {
 };
 // 883 JSEngine.updateItem/addItemAfter/addItemBefore are void. Returning the
 // patched item would become the eval result and replace the whole page.
+function __hikerDefaultInsertedItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item) || item.col_type) {
+    return item;
+  }
+  // JSEngine.addItemAfter/addItemBefore do not apply detail_col_type. Their
+  // converted ArticleList keeps a null type, and ArticleListAdapter defaults
+  // missing types to movie_3. Keep that default on inserted items before the
+  // final Dart normalization can mistake them for detail_col_type rows.
+  return Object.assign({}, item, {col_type: 'movie_3'});
+}
 globalThis.addItemAfter = function(url, value) {
   var data = __hikerResultData(true);
   var index = data.findIndex(function(item) {
@@ -778,7 +788,10 @@ globalThis.addItemAfter = function(url, value) {
   });
   if (index < 0) return void 0;
   var at = index + 1;
-  data.splice.apply(data, [at, 0].concat(__hikerItems(value)));
+  data.splice.apply(
+    data,
+    [at, 0].concat(__hikerItems(value).map(__hikerDefaultInsertedItem))
+  );
   __hikerNotifyResultChanged();
   return void 0;
 };
@@ -788,7 +801,10 @@ globalThis.addItemBefore = function(url, value) {
     return __hikerItemId(item) === String(url || '');
   });
   if (index < 0) return void 0;
-  data.splice.apply(data, [index, 0].concat(__hikerItems(value)));
+  data.splice.apply(
+    data,
+    [index, 0].concat(__hikerItems(value).map(__hikerDefaultInsertedItem))
+  );
   __hikerNotifyResultChanged();
   return void 0;
 };

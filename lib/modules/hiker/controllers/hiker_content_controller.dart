@@ -3614,7 +3614,11 @@ return __handler(MY_PARAMS);
           (pageRule == null
               ? HikerExecutionType.home
               : HikerExecutionType.detail);
-      await _execute(
+      // 原页面通过 `@rule` / `@lazyRule` 进入时，当前会话规则是临时规则，
+      // 不是小程序根规则。883 翻页始终复用当前 ArticleListRule；若这里重新
+      // 用根规则执行，歌词适配等二级页会把详情翻页误当成首页请求。
+      await _executeWithRule(
+        _activeRule ?? rule,
         type: type,
         url: currentUrl,
         page: pageRule,
@@ -4304,7 +4308,7 @@ return __handler(MY_PARAMS);
       // 883 ArticleListFragment only enables load-more when the concrete
       // detail URL contains fypage. A page script may mention MY_PAGE without
       // being paginated, so script contents must not affect this decision.
-      return detailCandidates.any(_hasConcreteDetailPagination);
+      return detailCandidates.any(hikerHasConcreteDetailPagination);
     }
     final candidates = <String>[
       currentUrl,
@@ -4325,13 +4329,13 @@ return __handler(MY_PARAMS);
     return script.contains('MY_PAGE') || script.contains('fypage');
   }
 
-  static bool _hasConcreteDetailPagination(String value) {
+  @visibleForTesting
+  static bool hikerHasConcreteDetailPagination(String value) {
     final cleanUrl = HikerUrlFlags.parse(value).cleanUrl.trim();
-    if (cleanUrl.isEmpty ||
-        cleanUrl.startsWith('hiker://empty') ||
-        cleanUrl.startsWith('hiker://page/')) {
-      return false;
-    }
+    if (cleanUrl.isEmpty) return false;
+    // `hiker://empty?p=fypage`、`hiker://empty/$page{fypage}/` 和
+    // `hiker://page/movie_list?...start=fypage` 都是 883 二级规则真实使用的
+    // 翻页模板。只需排除仅位于 # 展示片段中的伪标记，不能按 scheme 一刀切。
     return HikerUrlCodec.hasMeaningfulPaginationMarker(cleanUrl);
   }
 
