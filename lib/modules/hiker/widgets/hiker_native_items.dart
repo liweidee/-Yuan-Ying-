@@ -582,7 +582,6 @@ class _NativeFloatingCategoryRow extends StatelessWidget {
     final rawTitle = group['title']?.toString().trim() ?? '';
     final genericTitle = rawTitle.replaceFirst(RegExp(r'[：:]$'), '') == '分类';
     final title = genericTitle ? '' : rawTitle;
-    final selected = group['selected']?.toString() ?? '';
     final entries = group['items'] is List
         ? (group['items'] as List)
               .whereType<Map>()
@@ -625,7 +624,6 @@ class _NativeFloatingCategoryRow extends StatelessWidget {
                     _NativeFloatingCategoryButton(
                       item: item,
                       entry: entry,
-                      selected: entry['id']?.toString() == selected,
                       onOpen: onOpen,
                     ),
                 ],
@@ -667,19 +665,14 @@ class _NativeFloatingCategoryRow extends StatelessWidget {
           HikerChoiceEntry(
             value: entry,
             label: entry['title']?.toString() ?? '',
-            selected: entry['id']?.toString() == group['selected']?.toString(),
+            selected: false,
             builder: (context) => HikerStyledText(
               entry['title']?.toString() ?? '',
               maxLines: 1,
               textAlign: TextAlign.center,
               style: TextStyle(
-                color: entry['id']?.toString() == group['selected']?.toString()
-                    ? colors.primary
-                    : colors.onSurface,
-                fontWeight:
-                    entry['id']?.toString() == group['selected']?.toString()
-                    ? FontWeight.w600
-                    : null,
+                color: colors.onSurface,
+                fontWeight: FontWeight.w400,
               ),
             ),
           ),
@@ -694,13 +687,11 @@ class _NativeFloatingCategoryButton extends StatelessWidget {
   const _NativeFloatingCategoryButton({
     required this.item,
     required this.entry,
-    required this.selected,
     required this.onOpen,
   });
 
   final HikerItem item;
   final Map<String, dynamic> entry;
-  final bool selected;
   final ValueChanged<HikerItem> onOpen;
 
   @override
@@ -726,9 +717,9 @@ class _NativeFloatingCategoryButton extends StatelessWidget {
           title,
           maxLines: 1,
           style: TextStyle(
-            color: selected ? colors.primary : colors.onSurface,
+            color: colors.onSurface,
             fontSize: 14,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+            fontWeight: FontWeight.w400,
           ),
         ),
       ),

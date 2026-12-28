@@ -20,6 +20,9 @@ import 'package:yuanying/modules/novel/widgets/chapter_sheet.dart';
 import 'package:yuanying/modules/novel/widgets/inbook_search_sheet.dart';
 import 'package:yuanying/modules/novel/widgets/bookmark_sheet.dart';
 import 'package:yuanying/modules/novel/widgets/purify_sheet.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
+import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
+import 'package:yuanying/common/widgets/stable_slider.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/modules/novel/services/novel_font_service.dart';
@@ -294,6 +297,7 @@ class _NovelReaderPageState extends State<NovelReaderPage>
     _bookmarks.removeWhere((b) => b.chapter == _index);
     _bookmarks.add(bookmark);
     _saveBookmarks();
+    setState(() {});
     SmartDialog.showToast('已添加书签：${_titles[_index]}');
   }
 
@@ -1657,13 +1661,19 @@ class _NovelReaderPageState extends State<NovelReaderPage>
                           child: Text('语速', style: TextStyle(fontSize: 13.5)),
                         ),
                         Expanded(
-                          child: Slider(
+                          child: StableSlider(
                             value: isNetwork
                                 ? _ttsService.networkRate
                                 : _ttsService.rate,
                             min: isNetwork ? 0.5 : 0.3,
                             max: isNetwork ? 2.0 : 1.0,
                             divisions: isNetwork ? 15 : 14,
+                            activeColor: colors.primary,
+                            inactiveColor: colors.surfaceContainerHighest,
+                            semanticLabel: '朗读语速',
+                            valueFormatter: (v) =>
+                                '${v.toStringAsFixed(isNetwork ? 1 : 2)}'
+                                '${isNetwork ? 'x' : ''}',
                             onChanged: (v) {
                               if (isNetwork) {
                                 _ttsService.setNetworkRate(v);
@@ -1964,14 +1974,12 @@ class _NovelReaderPageState extends State<NovelReaderPage>
 
   // ---------- 阅读设置 ----------
   void _showSettings() {
-    showModalBottomSheet<void>(
+    showHikerDraggableBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      builder: (ctx) {
+      initialSize: BottomSheetLayout.sheetInitialHeightFactor,
+      minSize: BottomSheetLayout.draggableMinFactor,
+      maxSize: BottomSheetLayout.maxHeightFactor,
+      builder: (ctx, scrollController) {
         return StatefulBuilder(
           builder: (ctx, setSheet) {
             void refresh() {
@@ -1980,428 +1988,444 @@ class _NovelReaderPageState extends State<NovelReaderPage>
               NovelReaderSettings.save();
             }
 
-            return ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(ctx).height * 0.85,
-              ),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(22, 18, 22, 30),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // ---- 字号 ----
-                    Row(
-                      children: [
-                        const Text('字号', style: TextStyle(fontSize: 13.5)),
-                        Expanded(
-                          child: Slider(
-                            value: NovelReaderSettings.fontSize,
-                            min: 14,
-                            max: 32,
-                            divisions: 18,
-                            onChanged: (v) {
-                              NovelReaderSettings.fontSize = v;
-                              refresh();
-                            },
-                          ),
+            final sheetColors = Theme.of(ctx).colorScheme;
+            return SingleChildScrollView(
+              controller: scrollController,
+              padding: const EdgeInsets.fromLTRB(22, 0, 22, 30),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // ---- 字号 ----
+                  Row(
+                    children: [
+                      const Text('字号', style: TextStyle(fontSize: 13.5)),
+                      Expanded(
+                        child: StableSlider(
+                          value: NovelReaderSettings.fontSize,
+                          min: 14,
+                          max: 32,
+                          divisions: 18,
+                          activeColor: sheetColors.primary,
+                          inactiveColor: sheetColors.surfaceContainerHighest,
+                          semanticLabel: '字号',
+                          onChanged: (v) {
+                            NovelReaderSettings.fontSize = v;
+                            refresh();
+                          },
                         ),
-                        Text(
-                          '${NovelReaderSettings.fontSize.round()}',
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ],
-                    ),
-                    // ---- 行距 ----
-                    Row(
-                      children: [
-                        const Text('行距', style: TextStyle(fontSize: 13.5)),
-                        Expanded(
-                          child: Slider(
-                            value: NovelReaderSettings.lineHeight,
-                            min: 1.3,
-                            max: 2.8,
-                            divisions: 15,
-                            onChanged: (v) {
-                              NovelReaderSettings.lineHeight = v;
-                              refresh();
-                            },
-                          ),
-                        ),
-                        Text(
-                          NovelReaderSettings.lineHeight.toStringAsFixed(1),
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ],
-                    ),
-                    // ---- 段距 ----
-                    Row(
-                      children: [
-                        const Text('段距', style: TextStyle(fontSize: 13.5)),
-                        Expanded(
-                          child: Slider(
-                            value: NovelReaderSettings.paragraphGap,
-                            min: 0,
-                            max: 28,
-                            divisions: 14,
-                            onChanged: (v) {
-                              NovelReaderSettings.paragraphGap = v;
-                              refresh();
-                            },
-                          ),
-                        ),
-                        Text(
-                          '${NovelReaderSettings.paragraphGap.round()}',
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ],
-                    ),
-
-                    // ---- 字体（标签在上，选项水平滚动） ----
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('字体', style: TextStyle(fontSize: 13.5)),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          height: 36,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            physics: const BouncingScrollPhysics(),
-                            child: Row(
-                              children: [
-                                for (final f in [
-                                  ('system', '默认'),
-                                  ('serif', '宋体'),
-                                  ('kai', '楷体'),
-                                  ('round', '圆体'),
-                                  ('hei', '黑体'),
-                                ])
-                                  Padding(
-                                    padding: const EdgeInsets.only(right: 8),
-                                    child: ChoiceChip(
-                                      label: Text(
-                                        f.$2,
-                                        style: const TextStyle(fontSize: 12.5),
-                                      ),
-                                      selected:
-                                          NovelReaderSettings.fontKey == f.$1,
-                                      onSelected: (_) {
-                                        NovelReaderSettings.fontKey = f.$1;
-                                        refresh();
-                                      },
-                                      selectedColor: Theme.of(
-                                        ctx,
-                                      ).colorScheme.primaryContainer,
-                                      labelStyle: TextStyle(
-                                        color:
-                                            NovelReaderSettings.fontKey == f.$1
-                                            ? Theme.of(ctx).colorScheme.primary
-                                            : Theme.of(
-                                                ctx,
-                                              ).colorScheme.onSurface,
-                                      ),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-
-                    // ---- 在线字体 ----
-                    const Divider(height: 20, indent: 0, endIndent: 0),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4, bottom: 8),
-                      child: Row(
-                        children: [
-                          const Text('在线字体', style: TextStyle(fontSize: 13.5)),
-                          const SizedBox(width: 8),
-                          Text(
-                            '点击下载后自动应用',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Theme.of(ctx).colorScheme.outline,
-                            ),
-                          ),
-                        ],
                       ),
-                    ),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 4,
-                      children: [
-                        for (final font in kDownloadableFonts)
-                          _buildDownloadableFontChip(ctx, font, setSheet),
-                      ],
-                    ),
-                    // ---- 字距 ----
-                    Row(
-                      children: [
-                        const Text('字距', style: TextStyle(fontSize: 13.5)),
-                        Expanded(
-                          child: Slider(
-                            value: NovelReaderSettings.letterSpacing,
-                            min: 0,
-                            max: 4,
-                            divisions: 8,
-                            onChanged: (v) {
-                              NovelReaderSettings.letterSpacing = v;
-                              refresh();
-                            },
-                          ),
+                      Text(
+                        '${NovelReaderSettings.fontSize.round()}',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  // ---- 行距 ----
+                  Row(
+                    children: [
+                      const Text('行距', style: TextStyle(fontSize: 13.5)),
+                      Expanded(
+                        child: StableSlider(
+                          value: NovelReaderSettings.lineHeight,
+                          min: 1.3,
+                          max: 2.8,
+                          divisions: 15,
+                          activeColor: sheetColors.primary,
+                          inactiveColor: sheetColors.surfaceContainerHighest,
+                          semanticLabel: '行距',
+                          valueFormatter: (v) => v.toStringAsFixed(1),
+                          onChanged: (v) {
+                            NovelReaderSettings.lineHeight = v;
+                            refresh();
+                          },
                         ),
-                        Text(
-                          NovelReaderSettings.letterSpacing.toStringAsFixed(1),
-                          style: const TextStyle(fontSize: 13),
+                      ),
+                      Text(
+                        NovelReaderSettings.lineHeight.toStringAsFixed(1),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  // ---- 段距 ----
+                  Row(
+                    children: [
+                      const Text('段距', style: TextStyle(fontSize: 13.5)),
+                      Expanded(
+                        child: StableSlider(
+                          value: NovelReaderSettings.paragraphGap,
+                          min: 0,
+                          max: 28,
+                          divisions: 14,
+                          activeColor: sheetColors.primary,
+                          inactiveColor: sheetColors.surfaceContainerHighest,
+                          semanticLabel: '段距',
+                          onChanged: (v) {
+                            NovelReaderSettings.paragraphGap = v;
+                            refresh();
+                          },
                         ),
-                      ],
-                    ),
-                    // ---- 边距 ----
-                    Row(
-                      children: [
-                        const Text('边距', style: TextStyle(fontSize: 13.5)),
-                        Expanded(
-                          child: Slider(
-                            value: NovelReaderSettings.pagePadding,
-                            min: 8,
-                            max: 48,
-                            divisions: 20,
-                            onChanged: (v) {
-                              NovelReaderSettings.pagePadding = v;
-                              refresh();
-                            },
-                          ),
-                        ),
-                        Text(
-                          '${NovelReaderSettings.pagePadding.round()}',
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ],
-                    ),
-                    // ---- 亮度 ----
-                    Row(
-                      children: [
-                        const Text('亮度', style: TextStyle(fontSize: 13.5)),
-                        Expanded(
-                          child: Slider(
-                            value: NovelReaderSettings.screenDim,
-                            min: 0,
-                            max: 0.6,
-                            divisions: 12,
-                            onChanged: (v) {
-                              NovelReaderSettings.screenDim = v;
-                              refresh();
-                            },
-                          ),
-                        ),
-                        Text(
-                          NovelReaderSettings.screenDim == 0
-                              ? '系统'
-                              : '-${(NovelReaderSettings.screenDim * 100).round()}%',
-                          style: const TextStyle(fontSize: 13),
-                        ),
-                      ],
-                    ),
+                      ),
+                      Text(
+                        '${NovelReaderSettings.paragraphGap.round()}',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
 
-                    // ---- 翻页模式（标签在上，选项水平滚动） ----
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('翻页模式', style: TextStyle(fontSize: 13.5)),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          height: 36,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            physics: const BouncingScrollPhysics(),
-                            child: Row(
-                              children: [
-                                ChoiceChip(
-                                  label: const Text('滚动'),
-                                  selected: !NovelReaderSettings.pagedMode,
-                                  onSelected: (_) {
-                                    _changeReadingMode(false, refresh);
-                                  },
-                                  selectedColor: Theme.of(
-                                    ctx,
-                                  ).colorScheme.primaryContainer,
-                                  labelStyle: TextStyle(
-                                    color: !NovelReaderSettings.pagedMode
-                                        ? Theme.of(ctx).colorScheme.primary
-                                        : Theme.of(ctx).colorScheme.onSurface,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                ChoiceChip(
-                                  label: const Text('仿真分页'),
-                                  selected: NovelReaderSettings.pagedMode,
-                                  onSelected: (_) {
-                                    _changeReadingMode(true, refresh);
-                                  },
-                                  selectedColor: Theme.of(
-                                    ctx,
-                                  ).colorScheme.primaryContainer,
-                                  labelStyle: TextStyle(
-                                    color: NovelReaderSettings.pagedMode
-                                        ? Theme.of(ctx).colorScheme.primary
-                                        : Theme.of(ctx).colorScheme.onSurface,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-
-                    // ---- 翻页动画（标签在上，选项水平滚动） ----
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text('翻页动画', style: TextStyle(fontSize: 13.5)),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          height: 36,
-                          child: SingleChildScrollView(
-                            scrollDirection: Axis.horizontal,
-                            physics: const BouncingScrollPhysics(),
-                            child: Row(
-                              children: NovelPageTurnMode.values.map((mode) {
-                                final isSelected =
-                                    NovelReaderSettings.pageAnim ==
-                                    mode.storageKey;
-                                return Padding(
+                  // ---- 字体（标签在上，选项水平滚动） ----
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('字体', style: TextStyle(fontSize: 13.5)),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 36,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          child: Row(
+                            children: [
+                              for (final f in [
+                                ('system', '默认'),
+                                ('serif', '宋体'),
+                                ('kai', '楷体'),
+                                ('round', '圆体'),
+                                ('hei', '黑体'),
+                              ])
+                                Padding(
                                   padding: const EdgeInsets.only(right: 8),
                                   child: ChoiceChip(
                                     label: Text(
-                                      mode.displayName,
+                                      f.$2,
                                       style: const TextStyle(fontSize: 12.5),
                                     ),
-                                    selected: isSelected,
+                                    selected:
+                                        NovelReaderSettings.fontKey == f.$1,
                                     onSelected: (_) {
-                                      NovelReaderSettings.pageAnim =
-                                          mode.storageKey;
-                                      NovelReaderSettings.save();
+                                      NovelReaderSettings.fontKey = f.$1;
                                       refresh();
                                     },
                                     selectedColor: Theme.of(
                                       ctx,
                                     ).colorScheme.primaryContainer,
                                     labelStyle: TextStyle(
-                                      color: isSelected
+                                      color: NovelReaderSettings.fontKey == f.$1
                                           ? Theme.of(ctx).colorScheme.primary
-                                          : Theme.of(ctx).colorScheme.onSurface,
+                                          : Theme.of(
+                                              ctx,
+                                            ).colorScheme.onSurface,
                                     ),
                                   ),
-                                );
-                              }).toList(),
-                            ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // ---- 在线字体 ----
+                  const Divider(height: 20, indent: 0, endIndent: 0),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 8),
+                    child: Row(
+                      children: [
+                        const Text('在线字体', style: TextStyle(fontSize: 13.5)),
+                        const SizedBox(width: 8),
+                        Text(
+                          '点击下载后自动应用',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(ctx).colorScheme.outline,
                           ),
                         ),
                       ],
                     ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    children: [
+                      for (final font in kDownloadableFonts)
+                        _buildDownloadableFontChip(ctx, font, setSheet),
+                    ],
+                  ),
+                  // ---- 字距 ----
+                  Row(
+                    children: [
+                      const Text('字距', style: TextStyle(fontSize: 13.5)),
+                      Expanded(
+                        child: StableSlider(
+                          value: NovelReaderSettings.letterSpacing,
+                          min: 0,
+                          max: 4,
+                          divisions: 8,
+                          activeColor: sheetColors.primary,
+                          inactiveColor: sheetColors.surfaceContainerHighest,
+                          semanticLabel: '字距',
+                          valueFormatter: (v) => v.toStringAsFixed(1),
+                          onChanged: (v) {
+                            NovelReaderSettings.letterSpacing = v;
+                            refresh();
+                          },
+                        ),
+                      ),
+                      Text(
+                        NovelReaderSettings.letterSpacing.toStringAsFixed(1),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  // ---- 边距 ----
+                  Row(
+                    children: [
+                      const Text('边距', style: TextStyle(fontSize: 13.5)),
+                      Expanded(
+                        child: StableSlider(
+                          value: NovelReaderSettings.pagePadding,
+                          min: 8,
+                          max: 48,
+                          divisions: 20,
+                          activeColor: sheetColors.primary,
+                          inactiveColor: sheetColors.surfaceContainerHighest,
+                          semanticLabel: '边距',
+                          onChanged: (v) {
+                            NovelReaderSettings.pagePadding = v;
+                            refresh();
+                          },
+                        ),
+                      ),
+                      Text(
+                        '${NovelReaderSettings.pagePadding.round()}',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                  // ---- 亮度 ----
+                  Row(
+                    children: [
+                      const Text('亮度', style: TextStyle(fontSize: 13.5)),
+                      Expanded(
+                        child: StableSlider(
+                          value: NovelReaderSettings.screenDim,
+                          min: 0,
+                          max: 0.6,
+                          divisions: 12,
+                          activeColor: sheetColors.primary,
+                          inactiveColor: sheetColors.surfaceContainerHighest,
+                          semanticLabel: '亮度',
+                          valueFormatter: (v) =>
+                              v == 0 ? '系统' : '-${(v * 100).round()}%',
+                          onChanged: (v) {
+                            NovelReaderSettings.screenDim = v;
+                            refresh();
+                          },
+                        ),
+                      ),
+                      Text(
+                        NovelReaderSettings.screenDim == 0
+                            ? '系统'
+                            : '-${(NovelReaderSettings.screenDim * 100).round()}%',
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
 
-                    // ---- 阅读主题 ----
-                    const SizedBox(height: 10),
-                    const Divider(height: 20),
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4, bottom: 8),
-                      child: Row(
-                        children: [
-                          const Text('阅读主题', style: TextStyle(fontSize: 13.5)),
-                          const SizedBox(width: 8),
-                          Text(
-                            NovelReaderTheme.getThemeByIndex(
-                              NovelReaderSettings.themeIndex,
-                            ).name,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: Theme.of(ctx).colorScheme.outline,
+                  // ---- 翻页模式（标签在上，选项水平滚动） ----
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('翻页模式', style: TextStyle(fontSize: 13.5)),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 36,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          child: Row(
+                            children: [
+                              ChoiceChip(
+                                label: const Text('滚动'),
+                                selected: !NovelReaderSettings.pagedMode,
+                                onSelected: (_) {
+                                  _changeReadingMode(false, refresh);
+                                },
+                                selectedColor: Theme.of(
+                                  ctx,
+                                ).colorScheme.primaryContainer,
+                                labelStyle: TextStyle(
+                                  color: !NovelReaderSettings.pagedMode
+                                      ? Theme.of(ctx).colorScheme.primary
+                                      : Theme.of(ctx).colorScheme.onSurface,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              ChoiceChip(
+                                label: const Text('仿真分页'),
+                                selected: NovelReaderSettings.pagedMode,
+                                onSelected: (_) {
+                                  _changeReadingMode(true, refresh);
+                                },
+                                selectedColor: Theme.of(
+                                  ctx,
+                                ).colorScheme.primaryContainer,
+                                labelStyle: TextStyle(
+                                  color: NovelReaderSettings.pagedMode
+                                      ? Theme.of(ctx).colorScheme.primary
+                                      : Theme.of(ctx).colorScheme.onSurface,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+
+                  // ---- 翻页动画（标签在上，选项水平滚动） ----
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('翻页动画', style: TextStyle(fontSize: 13.5)),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 36,
+                        child: SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          child: Row(
+                            children: NovelPageTurnMode.values.map((mode) {
+                              final isSelected =
+                                  NovelReaderSettings.pageAnim ==
+                                  mode.storageKey;
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  label: Text(
+                                    mode.displayName,
+                                    style: const TextStyle(fontSize: 12.5),
+                                  ),
+                                  selected: isSelected,
+                                  onSelected: (_) {
+                                    NovelReaderSettings.pageAnim =
+                                        mode.storageKey;
+                                    NovelReaderSettings.save();
+                                    refresh();
+                                  },
+                                  selectedColor: Theme.of(
+                                    ctx,
+                                  ).colorScheme.primaryContainer,
+                                  labelStyle: TextStyle(
+                                    color: isSelected
+                                        ? Theme.of(ctx).colorScheme.primary
+                                        : Theme.of(ctx).colorScheme.onSurface,
+                                  ),
+                                ),
+                              );
+                            }).toList(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+
+                  // ---- 阅读主题 ----
+                  const SizedBox(height: 10),
+                  const Divider(height: 20),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4, bottom: 8),
+                    child: Row(
+                      children: [
+                        const Text('阅读主题', style: TextStyle(fontSize: 13.5)),
+                        const SizedBox(width: 8),
+                        Text(
+                          NovelReaderTheme.getThemeByIndex(
+                            NovelReaderSettings.themeIndex,
+                          ).name,
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(ctx).colorScheme.outline,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Container(
+                    height: 120,
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: NovelReaderTheme.allThemes.length,
+                      itemBuilder: (ctx, i) {
+                        final theme = NovelReaderTheme.getThemeByIndex(i);
+                        final isSelected = NovelReaderSettings.themeIndex == i;
+                        return GestureDetector(
+                          onTap: () {
+                            NovelReaderSettings.themeIndex = i;
+                            NovelReaderSettings.save();
+                            refresh();
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 56,
+                                  height: 80,
+                                  decoration: BoxDecoration(
+                                    color: theme.backgroundColor,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: isSelected
+                                          ? theme.primaryColor
+                                          : Colors.transparent,
+                                      width: 2.5,
+                                    ),
+                                    boxShadow: isSelected
+                                        ? [
+                                            BoxShadow(
+                                              color: theme.primaryColor
+                                                  .withValues(alpha: 0.3),
+                                              blurRadius: 8,
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        'Aa',
+                                        style: TextStyle(
+                                          color: theme.textColor,
+                                          fontSize: 16,
+                                          fontWeight: FontWeight.bold,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        theme.name,
+                                        style: TextStyle(
+                                          color: theme.textColor,
+                                          fontSize: 10,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        );
+                      },
                     ),
-                    Container(
-                      height: 120,
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: ListView.builder(
-                        scrollDirection: Axis.horizontal,
-                        itemCount: NovelReaderTheme.allThemes.length,
-                        itemBuilder: (ctx, i) {
-                          final theme = NovelReaderTheme.getThemeByIndex(i);
-                          final isSelected =
-                              NovelReaderSettings.themeIndex == i;
-                          return GestureDetector(
-                            onTap: () {
-                              NovelReaderSettings.themeIndex = i;
-                              NovelReaderSettings.save();
-                              refresh();
-                            },
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                              ),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Container(
-                                    width: 56,
-                                    height: 80,
-                                    decoration: BoxDecoration(
-                                      color: theme.backgroundColor,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: isSelected
-                                            ? theme.primaryColor
-                                            : Colors.transparent,
-                                        width: 2.5,
-                                      ),
-                                      boxShadow: isSelected
-                                          ? [
-                                              BoxShadow(
-                                                color: theme.primaryColor
-                                                    .withValues(alpha: 0.3),
-                                                blurRadius: 8,
-                                              ),
-                                            ]
-                                          : null,
-                                    ),
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.center,
-                                      children: [
-                                        Text(
-                                          'Aa',
-                                          style: TextStyle(
-                                            color: theme.textColor,
-                                            fontSize: 16,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 4),
-                                        Text(
-                                          theme.name,
-                                          style: TextStyle(
-                                            color: theme.textColor,
-                                            fontSize: 10,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             );
           },
@@ -2717,22 +2741,30 @@ class _NovelReaderPageState extends State<NovelReaderPage>
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: Slider(
+                          child: StableSlider(
                             value: _titles.length > 1 ? _index.toDouble() : 0,
                             min: 0,
                             max: (_titles.length - 1).toDouble().clamp(
                               0,
                               double.infinity,
                             ),
-                            onChanged: (v) {
-                              final target = v.round();
-                              if (target != _index) _loadChapter(target);
-                            },
                             activeColor: theme.primaryColor,
                             inactiveColor: theme.textColor.withValues(
                               alpha: 0.2,
                             ),
-                            thumbColor: theme.primaryColor,
+                            semanticLabel: '章节进度',
+                            valueFormatter: (v) {
+                              final chapter = _titles.isEmpty
+                                  ? 1
+                                  : (v.round() + 1).clamp(1, _titles.length);
+                              return _titles.isEmpty
+                                  ? '第 $chapter 章'
+                                  : '第 $chapter 章，共 ${_titles.length} 章';
+                            },
+                            onChanged: (v) {
+                              final target = v.round();
+                              if (target != _index) _loadChapter(target);
+                            },
                           ),
                         ),
                         const SizedBox(width: 12),

@@ -2,6 +2,7 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
 import 'package:yuanying/common/widgets/stable_slider.dart';
 import 'package:yuanying/modules/music/controllers/music_player_controller.dart';
 import 'package:yuanying/modules/music/models/direct_music_playlist.dart';
@@ -977,17 +978,8 @@ class PlayerCardState extends State<PlayerCard>
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const SizedBox(height: 8),
-            // 拖拽条
-            Container(
-              width: 32,
-              height: 4,
-              decoration: BoxDecoration(
-                color: colorScheme.outlineVariant,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const SizedBox(height: 12),
+            const BottomSheetDragHandle(),
+            const SizedBox(height: BottomSheetLayout.contentGap),
             // 标题
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -1080,7 +1072,7 @@ class PlayerCardState extends State<PlayerCard>
 
         return Column(
           children: [
-            StableSlider(
+            StableSlider.compact(
               value: progress.clamp(0.0, 1.0),
               min: 0,
               max: 1,

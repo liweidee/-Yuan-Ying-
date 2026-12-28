@@ -13,6 +13,7 @@
 - `NavigationDestination.tooltip` 或其他会内部创建 Material Tooltip 的组件；
 - `StableControlSemantics`、`ExcludeSemantics`、`Semantics`；
 - `OverlayPortal`、`GlobalPlayerOverlayHost`、`GlobalPlayerOverlayPortal`；
+- Material `Slider`、`StableSlider`，以及其它内部使用 `OverlayPortal` 的控件；
 - 跨路由持久 Overlay、全屏播放层及底部播放条。
 
 ### 1.2 禁止结构
@@ -106,3 +107,42 @@ Failed to update ui::AXTree, error: N will not be in the tree and is not the new
 只要真机日志出现一次 AXTree 错误，就不允许以“偶发”“不影响界面显示”或
 “其他按钮也有 Tooltip”为理由通过验收。应先撤回触发结构，确认日志归零；
 确需保留视觉提示时，再采用无 OverlayPortal 方案或调整语义边界后重新验证。
+
+### 1.7 Material Slider 的条件性规则
+
+不得笼统认定原生 Material `Slider` 不能使用。Flutter 3.44.1 中 Slider 内部固定
+使用 `OverlayPortal`，但只有在无障碍语义桥激活，并且某次语义更新跳过了
+traversal parent、仍单独序列化 OverlayPortal 子节点时，才会产生
+`N will not be in the tree and is not the new root`。
+
+该问题并非 Windows 专属：上游确认 Windows、macOS、iOS 均受影响。Windows/macOS
+表现为 AXTree 更新被拒绝、语义树可能冻结；iOS 可能清空无障碍树并影响 VoiceOver。
+对普通视觉用户通常不直接造成闪退或业务中断，但对屏幕阅读器、UI Automation 和
+自动化测试是实质性稳定性故障，不能按普通日志噪声忽略。Android/Web/Linux 未列入
+该上游问题影响范围，但项目未做跨平台复现，不作绝对安全承诺。
+
+漫画阅读页已有原生 Slider 且实测不报错，说明是否触发取决于所在语义状态，而不是
+控件名称。普通已稳定显示、语义父节点正常存在的 Slider 可以继续使用；转场结束后
+才打开的弹窗内 Slider 也可按真机日志结果决定，不应无差别全仓替换。
+
+以下任一情况禁止直接使用原生 Slider（必须延迟创建、真正移出语义构建或改用
+`StableSlider`）：
+
+- Slider 会在被 push 路由的首帧被创建，包括默认隐藏但仅通过 `Transform` /
+  `AnimatedContainer(transform: ...)` 移出屏幕、仍处于 build 状态的栏位；
+- Slider 位于 `ExcludeSemantics`、`StableControlSemantics`、`AnimatedOpacity(0)`、
+- `Offstage`、隐藏/折叠状态或被合并的 OverlayPortal 语义子树中；
+- Slider 位于持久全局 Overlay、跨路由播放层、悬浮播放条或频繁参与转场的覆盖层中；
+- Slider 位于可滚动/虚拟化/动态 Overlay 中，anchor 可能被移除或合并；
+- 真机日志已经出现过一次 AXTree 错误。
+
+处理优先级：先让控件在转场或交互结束后再创建；必须首帧存在或处于上述语义环境时，
+改用不创建 `OverlayPortal` 的 `StableSlider`。`ExcludeSemantics` 包裹原生 Slider
+不是通用方案；`showValueIndicator: ShowValueIndicator.never` 也不会移除其内部
+`OverlayPortal`。
+
+真机验收除本节第 1.5 步外，涉及 Slider 时还必须覆盖：进入 pushed 路由首帧、
+返回、打开/关闭设置弹窗、拖动与键盘调整 Slider。验收硬标准仍为完整日志中
+`Failed to update ui::AXTree` 数量为 0，且读屏/UI Automation 能读取到当前新页面。
+详细原理、平台差异、稳定性影响、漫画与小说差异及排查案例见
+`docs/WINDOWS-AXTREE-OVERLAYPORTAL.md`。

@@ -157,6 +157,8 @@ class _HikerContentPageState extends State<HikerContentPage> {
         initialContentRecord: initialContentRecord,
         initialImportHandoffUrl: widget.initialImportHandoffUrl,
         initialImportHandoffTitle: widget.initialImportHandoffTitle,
+        searchPromptHandler: (searchRule, keyword) =>
+            _promptSearch(searchRule, initialValue: keyword),
         isUiVisible: widget.embeddedInWorkspace
             ? () {
                 if (!Get.isRegistered<HikerWorkspaceController>()) return true;
@@ -718,15 +720,24 @@ class _HikerContentPageState extends State<HikerContentPage> {
   }
 
   Future<void> _showSearch(HikerRule rule) async {
-    final value = await showDialog<String>(
+    final value = await _promptSearch(rule);
+    if (value == null || value.trim().isEmpty) return;
+    await controller.search(value);
+  }
+
+  Future<String?> _promptSearch(
+    HikerRule rule, {
+    String initialValue = '',
+  }) {
+    if (!mounted) return Future<String?>.value();
+    return showDialog<String>(
       context: context,
       builder: (context) => _HikerSearchDialog(
         title: rule.displayTitle,
         enabled: rule.searchFind.trim().isNotEmpty,
+        initialValue: initialValue,
       ),
     );
-    if (value == null || value.trim().isEmpty) return;
-    await controller.search(value);
   }
 
   Future<void> _showPageMenu({GlobalKey? anchorKey}) async {
@@ -979,17 +990,24 @@ class _HikerLocalLoadingOverlay extends StatelessWidget {
 }
 
 class _HikerSearchDialog extends StatefulWidget {
-  const _HikerSearchDialog({required this.title, required this.enabled});
+  const _HikerSearchDialog({
+    required this.title,
+    required this.enabled,
+    this.initialValue = '',
+  });
 
   final String title;
   final bool enabled;
+  final String initialValue;
 
   @override
   State<_HikerSearchDialog> createState() => _HikerSearchDialogState();
 }
 
 class _HikerSearchDialogState extends State<_HikerSearchDialog> {
-  final TextEditingController _editor = TextEditingController();
+  late final TextEditingController _editor = TextEditingController(
+    text: widget.initialValue,
+  );
 
   @override
   void dispose() {
@@ -1215,7 +1233,9 @@ class _FilterRow extends StatelessWidget {
           HikerChoiceEntry(
             value: item.name,
             label: item.name,
-            selected: selected == item.name,
+            // 883 bindForHeaderHolder 展开时未传 selectedIndex。
+            // 顶栏可以保留当前筛选色，但“全部”弹窗不能穿透该选中背景。
+            selected: false,
           ),
       ],
     ).then((value) {

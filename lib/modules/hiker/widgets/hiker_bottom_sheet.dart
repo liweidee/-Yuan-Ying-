@@ -62,6 +62,7 @@ Future<T?> showHikerAdaptiveBottomSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
   bool showDragHandle = true,
+  double? fixedHeightFactor,
   BorderRadius borderRadius = Style.bottomSheetRadius,
 }) {
   return showModalBottomSheet<T>(
@@ -75,6 +76,13 @@ Future<T?> showHikerAdaptiveBottomSheet<T>({
     builder: (context) => HikerInteractionTheme(
       child: HikerAdaptiveSheet(
         showHandle: showDragHandle,
+        heightOverride: fixedHeightFactor == null
+            ? null
+            : math.max(
+                0,
+                MediaQuery.sizeOf(context).height * fixedHeightFactor -
+                    MediaQuery.paddingOf(context).bottom,
+              ),
         child: builder(context),
       ),
     ),

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:yuanying/modules/hiker/models/hiker_item.dart';
 import 'package:yuanying/modules/hiker/services/hiker_text_sanitizer.dart';
 import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
@@ -162,6 +164,58 @@ class HikerNovelReaderSource implements NovelReaderChapterSource {
 }
 
 String hikerNovelChapterId(String rawNavigationUrl) {
+  final nativeUrl = hikerNativeNovelChapterUrl(rawNavigationUrl);
+  if (nativeUrl.isNotEmpty) return nativeUrl;
+  var route = _hikerNovelNavigationRoute(rawNavigationUrl);
+  final uri = Uri.tryParse(route.trim());
+  if (uri != null && uri.hasScheme) {
+    return uri.replace(query: '', fragment: '').toString();
+  }
+  return route.split('?').first.trim();
+}
+
+/// 解出海阔 883 原生的四段阅读主题链接：
+/// `hiker://empty##rdN##base64({u,b,i,k,h})##autoPage##readTheme#`。
+///
+/// 这类链接的底层章节地址藏在 base64 JSON 的 `u` 中，不能按普通 HTTP URL
+/// 判断，也不能直接用整个 wrapper 作为章节 id，否则所有章节都会落成
+/// `hiker://empty`。
+String hikerNativeNovelChapterUrl(String rawNavigationUrl) {
+  // 直接按原始串找 payload，不能先走 HikerUrlFlags：它会清掉
+  // `#autoPage#`/`#readTheme#`，把结尾的分隔符合并成单个 `#`，
+  // 导致原本按 `##` 截取的 base64 末尾粘上 `#` 而解码失败。
+  // base64 / base64Url 字符集不包含 `#`，所以取最近的 `#` 作为结束即可，
+  // 同时也兼容清理后的、以单个 `#` 结尾的链接。
+  final raw = rawNavigationUrl.trim();
+  const marker = '##rdN##';
+  final markerIndex = raw.indexOf(marker);
+  if (markerIndex < 0) return '';
+  final start = markerIndex + marker.length;
+  final end = raw.indexOf('#', start);
+  final payload = (end < 0 ? raw.substring(start) : raw.substring(start, end))
+      .trim();
+  if (payload.isEmpty) return '';
+  try {
+    // 规则使用标准 base64，链接经 URL 编码后 `+` 可能被还原成空格。
+    final normalized = base64Url.normalize(payload.replaceAll(' ', '+'));
+    final decoded = jsonDecode(
+      utf8.decode(base64Url.decode(normalized)),
+    );
+    if (decoded is! Map) return '';
+    final url = decoded['u']?.toString().trim() ?? '';
+    final uri = Uri.tryParse(url);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        uri.host.isEmpty) {
+      return '';
+    }
+    return url;
+  } on FormatException {
+    return '';
+  }
+}
+
+String _hikerNovelNavigationRoute(String rawNavigationUrl) {
   final flags = HikerUrlFlags.parse(rawNavigationUrl.trim());
   var route = flags.cleanUrl;
   final modifiers = <int>[
@@ -172,11 +226,7 @@ String hikerNovelChapterId(String rawNavigationUrl) {
     modifiers.sort();
     route = route.substring(0, modifiers.first);
   }
-  final uri = Uri.tryParse(route.trim());
-  if (uri != null && uri.hasScheme) {
-    return uri.replace(query: '', fragment: '').toString();
-  }
-  return route.split('?').first.trim();
+  return route.trim();
 }
 
 /// 解析一章阅读规则的输出。标题项用于补齐章节名并避免在正文中重复，

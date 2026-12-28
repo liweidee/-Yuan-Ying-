@@ -284,6 +284,20 @@ lib/
   必须使用不创建 OverlayPortal 的方案，或将 Tooltip 移到排除边界之外。修改任何
   Tooltip、Semantics、ExcludeSemantics、OverlayPortal 或全局播放覆盖层前，必须完整阅读
   `docs/ACCEPTANCE-CRITERIA.md` 第 1 节。
+- Flutter 3.44.1 下不要笼统禁用 Material `Slider`/`OverlayPortal`，也不要把该问题
+  当成仅 Windows 或必然闪退：只有无障碍语义桥激活，且 traversal parent 被临时跳过
+  而 overlay child 仍被序列化时才产生孤立节点。它对普通视觉操作通常不直接造成
+  业务崩溃，但会冻结/清空无障碍语义树，严重影响读屏与 UI Automation，验收仍要求
+  错误数为 0。上游确认 Windows、macOS、iOS 受影响；Android/Web/Linux 未列入该
+  问题影响范围，但不得宣称绝对安全。以下任一情况禁止直接使用原生 Slider：被 push
+  路由/Dialog/Overlay 首帧创建（包括仅用 `Transform` 移出屏幕但仍 build 的隐藏栏）；
+  位于 `ExcludeSemantics`/`StableControlSemantics`/`AnimatedOpacity(0)`/`Offstage`/
+  隐藏折叠语义子树；位于持久全局 Overlay、悬浮播放条、跨路由播放层或 anchor 可能被
+  移除/合并的滚动与动态区域；真机日志已报错。命中时必须延迟构建、真正移出语义构建
+  或改用 `StableSlider`；普通稳定语义页面及转场结束后才打开的弹窗可继续使用原生
+  Slider，不要全仓替换。漫画页原生 Slider 实测不报错只说明本次未命中触发条件，
+  不能据此否定小说页触发点或推广为全局安全。修改或排查前完整阅读
+  `docs/ACCEPTANCE-CRITERIA.md` 第 1 节与 `docs/WINDOWS-AXTREE-OVERLAYPORTAL.md`。
 
 ## 8. 验证与测试
 

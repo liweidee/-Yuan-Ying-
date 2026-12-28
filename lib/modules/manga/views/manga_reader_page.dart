@@ -12,6 +12,7 @@ import 'package:yuanying/t4/services/i_spider_service.dart';
 import 'package:yuanying/modules/manga/settings/manga_reader_settings.dart';
 import 'package:yuanying/modules/novel/settings/novel_reader_settings.dart';
 import 'package:yuanying/modules/novel/widgets/chapter_sheet.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
 import 'package:yuanying/utils/storage_manager.dart';
 import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/plugin/pl_player/utils/fullscreen.dart'
@@ -557,13 +558,8 @@ class _MangaReaderPageState extends State<MangaReaderPage>
   }
 
   void _showSettings() {
-    showModalBottomSheet<void>(
+    showHikerAdaptiveBottomSheet<void>(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
       builder: (ctx) {
         return StatefulBuilder(
           builder: (ctx, setSheet) {
@@ -574,11 +570,11 @@ class _MangaReaderPageState extends State<MangaReaderPage>
             }
 
             return Container(
-              padding: EdgeInsets.fromLTRB(
+              padding: const EdgeInsets.fromLTRB(
                 22,
-                18,
+                0,
                 22,
-                28 + MediaQuery.of(ctx).padding.bottom,
+                28,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,

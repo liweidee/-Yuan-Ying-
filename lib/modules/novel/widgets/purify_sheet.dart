@@ -1,7 +1,8 @@
 // lib/modules/novel/widgets/purify_sheet.dart
-import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
+import 'package:yuanying/common/widgets/bottom_sheet_drag_handle.dart';
 
 /// 净化规则管理弹窗
 Future<List<Map<String, dynamic>>?> showPurifySheet(
@@ -9,13 +10,9 @@ Future<List<Map<String, dynamic>>?> showPurifySheet(
   required List<Map<String, dynamic>> rules,
   required Future<void> Function(List<Map<String, dynamic>>) onSave,
 }) {
-  return showModalBottomSheet<List<Map<String, dynamic>>>(
+  return showHikerAdaptiveBottomSheet<List<Map<String, dynamic>>>(
     context: context,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    isScrollControlled: true,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-    ),
+    fixedHeightFactor: BottomSheetLayout.sheetInitialHeightFactor,
     builder: (ctx) {
       return _PurifySheetContent(
         initialRules: rules,
@@ -46,7 +43,9 @@ class _PurifySheetContentState extends State<_PurifySheetContent> {
   @override
   void initState() {
     super.initState();
-    _rules = widget.initialRules.map((e) => Map<String, dynamic>.from(e)).toList();
+    _rules = widget.initialRules
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
   }
 
   @override
@@ -101,116 +100,118 @@ class _PurifySheetContentState extends State<_PurifySheetContent> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      height: MediaQuery.sizeOf(context).height * 0.75,
-      child: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
-            child: Row(
-              children: [
-                Text(
-                  '净化规则',
-                  style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    color: colorScheme.onSurface,
-                  ),
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+          child: Row(
+            children: [
+              Text(
+                '净化规则',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  color: colorScheme.onSurface,
                 ),
-                const SizedBox(width: 10),
-                Text(
-                  '共 ${_rules.length} 条',
-                  style: TextStyle(fontSize: 12, color: colorScheme.outline),
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 10),
+              Text(
+                '共 ${_rules.length} 条',
+                style: TextStyle(fontSize: 12, color: colorScheme.outline),
+              ),
+            ],
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  flex: 3,
-                  child: TextField(
-                    controller: _patternCtrl,
-                    decoration: const InputDecoration(
-                      hintText: '正则，如 请记住本书首发.*',
-                      isDense: true,
-                    ),
-                    style: TextStyle(fontSize: 13, color: colorScheme.onSurface),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+          child: Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: TextField(
+                  controller: _patternCtrl,
+                  decoration: const InputDecoration(
+                    hintText: '正则，如 请记住本书首发.*',
+                    isDense: true,
                   ),
+                  style: TextStyle(fontSize: 13, color: colorScheme.onSurface),
                 ),
-                const SizedBox(width: 8),
-                Expanded(
-                  flex: 2,
-                  child: TextField(
-                    controller: _replaceCtrl,
-                    decoration: const InputDecoration(
-                      hintText: '替换为（可空）',
-                      isDense: true,
-                    ),
-                    style: TextStyle(fontSize: 13, color: colorScheme.onSurface),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: _replaceCtrl,
+                  decoration: const InputDecoration(
+                    hintText: '替换为（可空）',
+                    isDense: true,
                   ),
+                  style: TextStyle(fontSize: 13, color: colorScheme.onSurface),
                 ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: _addRule,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: colorScheme.primary,
-                    foregroundColor: colorScheme.onPrimary,
-                    minimumSize: const Size(48, 40),
-                    padding: EdgeInsets.zero,
-                  ),
-                  child: const Icon(Icons.add, size: 18),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: _addRule,
+                style: FilledButton.styleFrom(
+                  backgroundColor: colorScheme.primary,
+                  foregroundColor: colorScheme.onPrimary,
+                  minimumSize: const Size(48, 40),
+                  padding: EdgeInsets.zero,
                 ),
-              ],
-            ),
+                child: const Icon(Icons.add, size: 18),
+              ),
+            ],
           ),
-          const Divider(height: 1),
-          Expanded(
-            child: _rules.isEmpty
-                ? Center(
-                    child: Text(
-                      '还没有规则',
-                      style: TextStyle(color: colorScheme.outline, fontSize: 13),
-                    ),
-                  )
-                : ListView.builder(
-                    itemCount: _rules.length,
-                    itemBuilder: (context, i) {
-                      final r = _rules[i];
-                      final enabled = r['enabled'] != false;
-                      return ListTile(
-                        dense: true,
-                        title: Text(
-                          r['pattern']?.toString() ?? '',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: enabled ? colorScheme.onSurface : colorScheme.outline,
-                          ),
-                        ),
-                        subtitle: Text(
-                          '→ ${r['replace'] ?? ''}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 11.5, color: colorScheme.outline),
-                        ),
-                        leading: Switch(
-                          value: enabled,
-                          onChanged: (v) => _toggleEnabled(i, v),
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          onPressed: () => _deleteRule(i),
-                        ),
-                      );
-                    },
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: _rules.isEmpty
+              ? Center(
+                  child: Text(
+                    '还没有规则',
+                    style: TextStyle(color: colorScheme.outline, fontSize: 13),
                   ),
-          ),
-        ],
-      ),
+                )
+              : ListView.builder(
+                  itemCount: _rules.length,
+                  itemBuilder: (context, i) {
+                    final r = _rules[i];
+                    final enabled = r['enabled'] != false;
+                    return ListTile(
+                      dense: true,
+                      title: Text(
+                        r['pattern']?.toString() ?? '',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: enabled
+                              ? colorScheme.onSurface
+                              : colorScheme.outline,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '→ ${r['replace'] ?? ''}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: colorScheme.outline,
+                        ),
+                      ),
+                      leading: Switch(
+                        value: enabled,
+                        onChanged: (v) => _toggleEnabled(i, v),
+                      ),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline, size: 18),
+                        onPressed: () => _deleteRule(i),
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
     );
   }
 }

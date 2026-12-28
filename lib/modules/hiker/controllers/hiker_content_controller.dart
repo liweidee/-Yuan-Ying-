@@ -273,6 +273,7 @@ class HikerContentController extends GetxController {
     this.initialImportHandoffUrl = '',
     this.initialImportHandoffTitle = '云口令导入',
     this.isUiVisible,
+    this.searchPromptHandler,
   }) : runtime =
            runtime ??
            HikerRuntimeService(
@@ -301,6 +302,8 @@ class HikerContentController extends GetxController {
   final String initialImportHandoffUrl;
   final String initialImportHandoffTitle;
   final bool Function()? isUiVisible;
+  final Future<String?> Function(HikerRule rule, String keyword)?
+  searchPromptHandler;
   late String sessionKey;
 
   String get _loadingOwner => hikerRuleLoadingOwner(rule.title);
@@ -1003,7 +1006,10 @@ class HikerContentController extends GetxController {
           targetTitle == rule.title ||
           targetTitle == rule.displayTitle ||
           targetTitle == _activeRule?.title) {
-        await search(keyword);
+        final prompt = searchPromptHandler;
+        final value = prompt == null ? keyword : await prompt(rule, keyword);
+        if (value == null || value.trim().isEmpty) return;
+        await search(value);
         return;
       }
       final targetRule = store.rule(targetTitle);
@@ -3323,6 +3329,7 @@ return __handler(MY_PARAMS);
   }
 
   static bool _looksLikeHikerNovelChapterUrl(String value) {
+    if (hikerNativeNovelChapterUrl(value).isNotEmpty) return true;
     final uri = Uri.tryParse(value.trim());
     return uri != null &&
         (uri.scheme == 'http' || uri.scheme == 'https') &&
