@@ -161,7 +161,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
         initialImportHandoffUrl: widget.initialImportHandoffUrl,
         initialImportHandoffTitle: widget.initialImportHandoffTitle,
         searchPromptHandler: (_, keyword) =>
-            _showSearchSheet(initialKeyword: keyword),
+            _showSearchSheet(initialKeyword: keyword, autofocus: false),
         qjsPluginStateProvider: widget.qjsPluginStateProvider,
         isUiVisible: widget.embeddedInWorkspace
             ? () {
@@ -739,7 +739,10 @@ class _HikerContentPageState extends State<HikerContentPage> {
     if (mounted) navigator.pop();
   }
 
-  Future<void> _showSearchSheet({String initialKeyword = ''}) async {
+  Future<void> _showSearchSheet({
+    String initialKeyword = '',
+    bool autofocus = true,
+  }) async {
     if (!mounted) return;
     final source = controller.store.allRules;
     final ordered = <HikerRule>[];
@@ -751,6 +754,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
       context: context,
       rules: ordered,
       initialKeyword: initialKeyword,
+      autofocus: autofocus,
     );
     if (!mounted || request == null) return;
     await Get.toNamed<void>(

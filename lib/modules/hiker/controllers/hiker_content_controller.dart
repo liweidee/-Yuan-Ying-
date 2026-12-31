@@ -1057,16 +1057,41 @@ class HikerContentController extends GetxController {
           uri?.queryParameters['keyword']?.trim() ??
           uri?.queryParameters['q']?.trim() ??
           '';
-      final prompt = searchPromptHandler;
-      if (prompt != null) {
-        await prompt(rule, keyword);
+      final targetTitle = uri?.queryParameters['rule']?.trim() ?? '';
+      // “海阔搜索”默认频道的 name 为空（兼容部分规则写成“海阔搜索”），
+      // 只打开搜索弹窗并预填标题；其他用户自建搜索渠道保持直接进入结果页。
+      if (targetTitle.isEmpty || targetTitle == '海阔搜索') {
+        final prompt = searchPromptHandler;
+        if (prompt != null) {
+          await prompt(rule, keyword);
+          return;
+        }
+        if (keyword.isEmpty) {
+          showHikerToast('搜索关键词为空');
+          return;
+        }
+        await search(keyword);
         return;
       }
       if (keyword.isEmpty) {
         showHikerToast('搜索关键词为空');
         return;
       }
-      await search(keyword);
+      if (targetTitle == rule.title ||
+          targetTitle == rule.displayTitle ||
+          targetTitle == _activeRule?.title) {
+        await search(keyword);
+        return;
+      }
+      final targetRule = store.rule(targetTitle);
+      if (targetRule != null) {
+        await Get.toNamed(
+          AppPages.hikerContent,
+          arguments: {'rule': targetRule, 'initialSearch': keyword},
+        );
+        return;
+      }
+      showHikerToast('搜索目标小程序不存在：$targetTitle');
       return;
     }
     if (url.startsWith('hiker://debug')) {

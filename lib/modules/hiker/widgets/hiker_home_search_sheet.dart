@@ -30,6 +30,7 @@ Future<HikerHomeSearchRequest?> showHikerHomeSearchSheet({
   required BuildContext context,
   required List<HikerRule> rules,
   String initialKeyword = '',
+  bool autofocus = true,
 }) {
   return showHikerDraggableBottomSheet<HikerHomeSearchRequest>(
     context: context,
@@ -43,6 +44,7 @@ Future<HikerHomeSearchRequest?> showHikerHomeSearchSheet({
     builder: (context, scrollController) => HikerHomeSearchSheet(
       rules: rules,
       initialKeyword: initialKeyword,
+      autofocus: autofocus,
       scrollController: scrollController,
     ),
   );
@@ -53,11 +55,13 @@ class HikerHomeSearchSheet extends StatefulWidget {
     super.key,
     required this.rules,
     this.initialKeyword = '',
+    this.autofocus = true,
     this.scrollController,
   });
 
   final List<HikerRule> rules;
   final String initialKeyword;
+  final bool autofocus;
   final ScrollController? scrollController;
 
   @override
@@ -283,7 +287,7 @@ class _HikerHomeSearchSheetState extends State<HikerHomeSearchSheet> {
                                 'hiker-home-search-keyword',
                               ),
                               controller: _keyword,
-                              autofocus: true,
+                              autofocus: widget.autofocus,
                               textAlignVertical: TextAlignVertical.center,
                               textInputAction: TextInputAction.search,
                               onChanged: (_) => setState(() {}),
