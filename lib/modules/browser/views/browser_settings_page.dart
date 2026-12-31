@@ -31,11 +31,11 @@ class _BrowserSettingsPageState extends State<BrowserSettingsPage> {
     return Scaffold(
       appBar: AppBar(title: const Text('浏览器设置')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          MainBottomBarInsets.standaloneContentPadding,
+          MainBottomBarInsets.standaloneContentPadding(context),
         ),
         children: [
           _sectionTitle(theme, '搜索'),

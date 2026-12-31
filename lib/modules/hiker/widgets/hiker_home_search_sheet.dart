@@ -29,6 +29,7 @@ class HikerHomeSearchRequest {
 Future<HikerHomeSearchRequest?> showHikerHomeSearchSheet({
   required BuildContext context,
   required List<HikerRule> rules,
+  String initialKeyword = '',
 }) {
   return showHikerDraggableBottomSheet<HikerHomeSearchRequest>(
     context: context,
@@ -41,6 +42,7 @@ Future<HikerHomeSearchRequest?> showHikerHomeSearchSheet({
     borderRadius: Style.mdRadius,
     builder: (context, scrollController) => HikerHomeSearchSheet(
       rules: rules,
+      initialKeyword: initialKeyword,
       scrollController: scrollController,
     ),
   );
@@ -50,10 +52,12 @@ class HikerHomeSearchSheet extends StatefulWidget {
   const HikerHomeSearchSheet({
     super.key,
     required this.rules,
+    this.initialKeyword = '',
     this.scrollController,
   });
 
   final List<HikerRule> rules;
+  final String initialKeyword;
   final ScrollController? scrollController;
 
   @override
@@ -75,7 +79,7 @@ class _SearchGroup {
 const String _allGroupTabKey = '\u0000all-search-groups';
 
 class _HikerHomeSearchSheetState extends State<HikerHomeSearchSheet> {
-  final TextEditingController _keyword = TextEditingController();
+  late final TextEditingController _keyword;
   final ScrollController _groupScrollController = ScrollController();
   final Map<String, GlobalKey> _groupTabKeys = <String, GlobalKey>{};
   final Set<String> _selected = <String>{};
@@ -114,6 +118,8 @@ class _HikerHomeSearchSheetState extends State<HikerHomeSearchSheet> {
   @override
   void initState() {
     super.initState();
+    _keyword = TextEditingController(text: widget.initialKeyword);
+    _keyword.selection = TextSelection.collapsed(offset: _keyword.text.length);
     final first = _searchable.firstOrNull;
     if (first != null) _selected.add(first.title);
   }

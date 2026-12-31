@@ -85,11 +85,11 @@ class _HikerHomeThemeManagerPageState extends State<HikerHomeThemeManagerPage> {
                 : list.where((theme) => theme.id != active.id).toList();
             return ListView(
               key: const PageStorageKey('hiker-home-theme-manager'),
-              padding: const EdgeInsets.fromLTRB(
+              padding: EdgeInsets.fromLTRB(
                 12,
                 6,
                 12,
-                MainBottomBarInsets.standaloneContentPadding,
+                MainBottomBarInsets.standaloneContentPadding(context),
               ),
               children: [
                 if (active != null)

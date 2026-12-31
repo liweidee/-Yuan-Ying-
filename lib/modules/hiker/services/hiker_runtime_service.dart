@@ -34,6 +34,30 @@ bool hikerUsesFlutterJsBackend({
   return isIOS || isMacOS;
 }
 
+@visibleForTesting
+bool hikerRequiresQjsPlugin({
+  required bool isWindows,
+  required bool isAndroid,
+  required bool isIOS,
+  required bool isMacOS,
+  required bool qjsSupported,
+  String? engineOverride,
+  String? libraryPathOverride,
+}) {
+  final normalizedOverride = engineOverride?.trim().toLowerCase();
+  final useFlutterJs =
+      normalizedOverride != null && normalizedOverride.isNotEmpty
+      ? normalizedOverride == 'flutter_js'
+      : hikerUsesFlutterJsBackend(
+          isWindows: isWindows,
+          isAndroid: isAndroid,
+          isIOS: isIOS,
+          isMacOS: isMacOS,
+        );
+  if (useFlutterJs || !qjsSupported) return false;
+  return (libraryPathOverride?.trim() ?? '').isEmpty;
+}
+
 typedef HikerProgressiveResultHandler =
     FutureOr<Object?> Function(Object? value, HikerExecutionContext context);
 typedef HikerPageLoadingHandler =
@@ -85,6 +109,26 @@ class HikerRuntimeService {
   final String? loadingOwner;
   final bool Function()? isUiVisible;
   final Dio? dioOverride;
+
+  /// 页面/测试注入的插件状态读取器；为空时读取真实插件中心状态。
+  QjsPluginState Function()? qjsPluginStateProvider;
+
+  /// 当前运行时是否实际依赖插件中心提供的 QJS 动态库。
+  bool get requiresQjsPlugin => hikerRequiresQjsPlugin(
+    isWindows: Platform.isWindows,
+    isAndroid: Platform.isAndroid,
+    isIOS: Platform.isIOS,
+    isMacOS: Platform.isMacOS,
+    qjsSupported: QjsPlatformHelper.isSupported,
+    engineOverride: runtimeEngineOverride,
+    libraryPathOverride: libraryPathOverride,
+  );
+
+  QjsPluginState get qjsPluginState => !requiresQjsPlugin
+      ? QjsPluginState.ready
+      : (qjsPluginStateProvider?.call() ?? QjsPlatformHelper.pluginState);
+
+  bool get isQjsPluginReady => qjsPluginState == QjsPluginState.ready;
 
   final Set<String> _approvedExternalPaths = <String>{};
   String? _hikerUrlSource;
@@ -149,6 +193,14 @@ class HikerRuntimeService {
       return const HikerExecutionResult(
         error: '当前平台尚未启用 Hiker JavaScript 后端',
       );
+    }
+    if (requiresQjsPlugin) {
+      final state = qjsPluginState;
+      if (state != QjsPluginState.ready) {
+        return HikerExecutionResult(
+          error: QjsPlatformHelper.messageForState(state),
+        );
+      }
     }
     final libraryPath = useFlutterJs ? '' : await _resolveLibraryPath();
     final sources = await _loadSources();

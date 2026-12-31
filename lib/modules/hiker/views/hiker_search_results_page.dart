@@ -16,7 +16,9 @@ import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_home_search_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_network_image.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_rule_icon.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_runtime_plugin_guide.dart';
 import 'package:yuanying/modules/hiker/views/hiker_content_page.dart';
+import 'package:yuanying/utils/qjs_platform_helper.dart';
 
 typedef HikerRuleSearchRunner =
     Future<HikerExecutionResult> Function(
@@ -35,6 +37,7 @@ class HikerSearchResultsPage extends StatefulWidget {
     required this.activityStore,
     this.runtimeFactory,
     this.searchRunner,
+    this.qjsPluginStateProvider,
   });
 
   final String keyword;
@@ -44,6 +47,7 @@ class HikerSearchResultsPage extends StatefulWidget {
   final HikerContentActivityStore activityStore;
   final HikerRuntimeService Function()? runtimeFactory;
   final HikerRuleSearchRunner? searchRunner;
+  final HikerQjsPluginStateProvider? qjsPluginStateProvider;
 
   @override
   State<HikerSearchResultsPage> createState() => _HikerSearchResultsPageState();
@@ -104,6 +108,7 @@ class _HikerSearchResultsPageState extends State<HikerSearchResultsPage> {
   late final List<_RuleSearchEntry> _entries;
   String _source = 'all';
   int _generation = 0;
+  QjsPluginState? _qjsBlockedState;
 
   @override
   void initState() {
@@ -114,8 +119,37 @@ class _HikerSearchResultsPageState extends State<HikerSearchResultsPage> {
           widget.ruleStore,
           activityStore: widget.activityStore,
         );
+    _runtime.qjsPluginStateProvider = widget.qjsPluginStateProvider;
     _entries = [for (final rule in widget.rules) _RuleSearchEntry(rule)];
+    if (widget.searchRunner == null) {
+      final state = _runtime.qjsPluginState;
+      if (state != QjsPluginState.ready) {
+        _qjsBlockedState = state;
+        for (final entry in _entries) {
+          entry.initialLoading = false;
+        }
+        return;
+      }
+    }
     unawaited(_searchInitial(_entries));
+  }
+
+  Future<void> _openQjsPluginCenter() async {
+    final state = _qjsBlockedState;
+    if (state == null) return;
+    await openHikerQjsPluginCenter(state);
+    if (!mounted || !_runtime.isQjsPluginReady) return;
+    _retryAfterQjsBlocked();
+  }
+
+  void _retryAfterQjsBlocked() {
+    final state = _runtime.qjsPluginState;
+    if (state != QjsPluginState.ready) {
+      setState(() => _qjsBlockedState = state);
+      return;
+    }
+    setState(() => _qjsBlockedState = null);
+    unawaited(_searchAll());
   }
 
   Future<void> _searchAll() async {
@@ -185,6 +219,15 @@ class _HikerSearchResultsPageState extends State<HikerSearchResultsPage> {
   Future<HikerExecutionResult> _runOne(HikerRule rule, int page) async {
     final runner = widget.searchRunner;
     if (runner != null) return runner(rule, widget.keyword, page);
+    final qjsState = _runtime.qjsPluginState;
+    if (qjsState != QjsPluginState.ready) {
+      if (mounted) {
+        setState(() => _qjsBlockedState = qjsState);
+      }
+      return HikerExecutionResult(
+        error: QjsPlatformHelper.messageForState(qjsState),
+      );
+    }
     final url = _searchUrlFor(rule, widget.keyword);
     if (page == 1 &&
         rule.preRule.trim().isNotEmpty &&
@@ -433,6 +476,30 @@ class _HikerSearchResultsPageState extends State<HikerSearchResultsPage> {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final qjsBlocked = _qjsBlockedState;
+    if (qjsBlocked != null) {
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.keyword,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [
+            IconButton(
+              tooltip: '重试',
+              onPressed: _retryAfterQjsBlocked,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+        ),
+        body: HikerQjsPluginBlockedView(
+          state: qjsBlocked,
+          onOpenPluginCenter: () => unawaited(_openQjsPluginCenter()),
+          onRetry: _retryAfterQjsBlocked,
+        ),
+      );
+    }
     final hits = _visibleHits;
     final scopedEntries = _activeEntries;
     final loadingAll =
@@ -541,11 +608,11 @@ class _HikerSearchResultsPageState extends State<HikerSearchResultsPage> {
                       child: ListView.separated(
                         key: const PageStorageKey('hiker-search-results'),
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.fromLTRB(
+                        padding: EdgeInsets.fromLTRB(
                           12,
                           6,
                           12,
-                          MainBottomBarInsets.standaloneContentPadding,
+                          MainBottomBarInsets.standaloneContentPadding(context),
                         ),
                         itemCount: hits.length + 1,
                         separatorBuilder: (_, _) => const SizedBox(height: 8),

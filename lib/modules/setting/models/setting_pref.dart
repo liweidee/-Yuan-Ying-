@@ -303,11 +303,23 @@ abstract final class SettingPref {
   static set directExitOnBack(bool v) =>
       StorageManager.setSetting(SettingBoxKey.directExitOnBack, v);
 
+  static const NavigationBarStyle defaultNavigationBarStyle =
+      NavigationBarStyle.defaultCompact;
+
+  static NavigationBarStyle resolveNavigationBarStyle(int? index) {
+    if (index == null ||
+        index < 0 ||
+        index >= NavigationBarStyle.values.length) {
+      return defaultNavigationBarStyle;
+    }
+    return NavigationBarStyle.values[index];
+  }
+
   static NavigationBarStyle get navigationBarStyle {
     final index = StorageManager.getSetting<int>(
       SettingBoxKey.navigationBarStyle,
     );
-    return NavigationBarStyle.values[index ?? 0];
+    return resolveNavigationBarStyle(index);
   }
 
   static set navigationBarStyle(NavigationBarStyle v) =>

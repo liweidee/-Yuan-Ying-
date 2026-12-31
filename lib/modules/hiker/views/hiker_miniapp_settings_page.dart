@@ -237,11 +237,11 @@ class _HikerMiniProgramSettingsPageState
     return Scaffold(
       appBar: AppBar(title: const Text('小程序设置')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           16,
           0,
           16,
-          MainBottomBarInsets.standaloneContentPadding,
+          MainBottomBarInsets.standaloneContentPadding(context),
         ),
         children: [
           const _SectionTitle(

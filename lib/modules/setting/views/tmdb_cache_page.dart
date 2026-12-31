@@ -174,11 +174,11 @@ class _TmdbCachePageState extends State<TmdbCachePage> {
             child: _filteredEntries.isEmpty
                 ? _buildEmpty(colorScheme)
                 : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(
+                    padding: EdgeInsets.fromLTRB(
                       Style.safeSpace,
                       0,
                       Style.safeSpace,
-                      MainBottomBarInsets.standaloneContentPadding,
+                      MainBottomBarInsets.standaloneContentPadding(context),
                     ),
                     itemCount: _filteredEntries.length,
                     separatorBuilder: (_, __) =>

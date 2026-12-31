@@ -10,6 +10,7 @@ import 'package:yuanying/modules/setting/models/setting_pref.dart';
 import 'package:yuanying/modules/setting/controllers/bg_config_controller.dart';
 import 'package:yuanying/common/widgets/floating_navigation_bar.dart';
 import 'package:yuanying/common/widgets/lazy_keep_alive_indexed_stack.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/browser/controllers/browser_chrome.dart';
 
@@ -51,6 +52,28 @@ bool mainPageHidesBottomNavigation({
       (selectedBar == NavigationBarType.hiker && hikerSecondaryPageVisible);
 }
 
+/// 计算主 Shell 当前需要向内容避让的固定底栏总高度。
+///
+/// 底栏高度包含设备系统安全区；悬浮、全屏/隐藏、桌面布局以及首页开启
+/// 滚动收齐时均返回 0。收齐开关只影响首页，不得影响其他主 Tab。
+@visibleForTesting
+double mainPageFixedBottomBarHeight({
+  required bool useBottomNav,
+  required bool hideMainBottomBar,
+  required bool isHome,
+  required bool homeCollapseEnabled,
+  required NavigationBarStyle style,
+  required double systemBottom,
+}) {
+  if (!useBottomNav ||
+      hideMainBottomBar ||
+      style == NavigationBarStyle.floating ||
+      (isHome && homeCollapseEnabled)) {
+    return 0;
+  }
+  return style.baseHeight + systemBottom.clamp(0.0, double.infinity).toDouble();
+}
+
 class MainPage extends StatefulWidget {
   const MainPage({super.key});
   @override
@@ -76,11 +99,6 @@ class _MainPageState extends State<MainPage> {
     super.didChangeDependencies();
     final size = MediaQuery.sizeOf(context);
     _controller.updateUseBottomNav(width: size.width, height: size.height);
-  }
-
-  double _getBottomBarHeight(NavigationBarStyle style) {
-    final bottomPadding = MediaQuery.viewPaddingOf(context).bottom;
-    return style.baseHeight + bottomPadding;
   }
 
   @override
@@ -118,6 +136,16 @@ class _MainPageState extends State<MainPage> {
           selectedBar == NavigationBarType.live &&
           liveMobileStage &&
           _controller.isLiveBlackStageVisible.value;
+      final currentNavBarStyle = _controller.currentNavBarStyle;
+      final fixedBottomBarHeight = mainPageFixedBottomBarHeight(
+        useBottomNav: useBottomNav,
+        hideMainBottomBar: hideMainBottomBar,
+        isHome: selectedBar == NavigationBarType.home,
+        homeCollapseEnabled: _controller.hideBottomBar.value,
+        style: currentNavBarStyle,
+        systemBottom: padding.bottom,
+      );
+      final systemBottom = padding.bottom;
       final homeIndex = navigationBars.indexOf(NavigationBarType.home);
       final exitAnchorIndex = homeIndex >= 0 ? homeIndex : 0;
       final extendBodyBehindAppBar = mainPageExtendsBodyBehindAppBar(
@@ -185,16 +213,20 @@ class _MainPageState extends State<MainPage> {
                         : Brightness.dark,
                   ),
                 ),
-                body: LazyKeepAliveIndexedStack(
-                  index: selectedIndex,
-                  persistentKeys: {
-                    for (final type in persistentMainNavigationTypes)
-                      ValueKey(type),
-                  },
-                  children: [
-                    for (final item in navigationBars)
-                      KeyedSubtree(key: ValueKey(item), child: item.page),
-                  ],
+                body: MainBottomBarInsetsScope(
+                  fixedBarHeight: fixedBottomBarHeight,
+                  systemBottom: systemBottom,
+                  child: LazyKeepAliveIndexedStack(
+                    index: selectedIndex,
+                    persistentKeys: {
+                      for (final type in persistentMainNavigationTypes)
+                        ValueKey(type),
+                    },
+                    children: [
+                      for (final item in navigationBars)
+                        KeyedSubtree(key: ValueKey(item), child: item.page),
+                    ],
+                  ),
                 ),
                 // 全屏时隐藏移动端底部导航栏
                 bottomNavigationBar: hideMainBottomBar
@@ -323,16 +355,20 @@ class _MainPageState extends State<MainPage> {
           // 固定 key：防止全屏切换时 page 的 Element 被重建导致 WebView 重载
           Expanded(
             key: const ValueKey('desktop_content'),
-            child: LazyKeepAliveIndexedStack(
-              index: selectedIndex,
-              persistentKeys: {
-                for (final type in persistentMainNavigationTypes)
-                  ValueKey(type),
-              },
-              children: [
-                for (final item in navigationBars)
-                  KeyedSubtree(key: ValueKey(item), child: item.page),
-              ],
+            child: MainBottomBarInsetsScope(
+              fixedBarHeight: 0,
+              systemBottom: padding.bottom,
+              child: LazyKeepAliveIndexedStack(
+                index: selectedIndex,
+                persistentKeys: {
+                  for (final type in persistentMainNavigationTypes)
+                    ValueKey(type),
+                },
+                children: [
+                  for (final item in navigationBars)
+                    KeyedSubtree(key: ValueKey(item), child: item.page),
+                ],
+              ),
             ),
           ),
         ],
@@ -592,9 +628,6 @@ class _MainPageState extends State<MainPage> {
         bottomBar = minimalNavigationBar;
         break;
     }
-
-    final double actualHeight = _getBottomBarHeight(style);
-    _controller.bottomBarHeight.value = actualHeight;
 
     // 统一处理底栏的毛玻璃效果（必须有 ClipRect 包裹）
     Widget finalBottomBar = bottomBar;

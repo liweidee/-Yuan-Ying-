@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:yuanying/core/routes/app_pages.dart';
-import 'package:yuanying/common/widgets/clearable_text_field.dart';
 import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/hiker/controllers/hiker_content_controller.dart';
@@ -21,10 +20,12 @@ import 'package:yuanying/modules/hiker/services/hiker_ui_feedback.dart';
 import 'package:yuanying/modules/hiker/services/hiker_url_codec.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_bottom_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_expand_button.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_home_search_sheet.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_interaction_theme.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_network_image.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_runtime_plugin_guide.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_styled_text.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_top_page_progress.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
@@ -86,6 +87,7 @@ class HikerContentPage extends StatefulWidget {
     this.initialTitle = '',
     this.initialImportHandoffUrl = '',
     this.initialImportHandoffTitle = '云口令导入',
+    this.qjsPluginStateProvider,
     this.embeddedInWorkspace = false,
     this.hideRootAppBar = false,
     this.onNavigateBack,
@@ -100,6 +102,7 @@ class HikerContentPage extends StatefulWidget {
   final String initialTitle;
   final String initialImportHandoffUrl;
   final String initialImportHandoffTitle;
+  final HikerQjsPluginStateProvider? qjsPluginStateProvider;
   final bool embeddedInWorkspace;
   final bool hideRootAppBar;
   final Future<void> Function()? onNavigateBack;
@@ -157,8 +160,9 @@ class _HikerContentPageState extends State<HikerContentPage> {
         initialContentRecord: initialContentRecord,
         initialImportHandoffUrl: widget.initialImportHandoffUrl,
         initialImportHandoffTitle: widget.initialImportHandoffTitle,
-        searchPromptHandler: (searchRule, keyword) =>
-            _promptSearch(searchRule, initialValue: keyword),
+        searchPromptHandler: (_, keyword) =>
+            _showSearchSheet(initialKeyword: keyword),
+        qjsPluginStateProvider: widget.qjsPluginStateProvider,
         isUiVisible: widget.embeddedInWorkspace
             ? () {
                 if (!Get.isRegistered<HikerWorkspaceController>()) return true;
@@ -199,7 +203,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
         if (initialSearch.isNotEmpty) {
           controller.search(initialSearch);
         } else {
-          _showSearch(controller.rule);
+          _showSearchSheet();
         }
       });
     }
@@ -300,6 +304,22 @@ class _HikerContentPageState extends State<HikerContentPage> {
               fit: StackFit.expand,
               children: [
                 Obx(() {
+                  final qjsState = controller.qjsBlockedState.value;
+                  if (qjsState != null) {
+                    return HikerQjsPluginBlockedView(
+                      state: qjsState,
+                      onOpenPluginCenter: () async {
+                        await openHikerQjsPluginCenter(qjsState);
+                        if (!mounted || !controller.runtime.isQjsPluginReady) {
+                          return;
+                        }
+                        await controller.retryAfterQjsBlocked();
+                      },
+                      onRetry: () {
+                        unawaited(controller.retryAfterQjsBlocked());
+                      },
+                    );
+                  }
                   final showHostProgress =
                       controller.showTopPageProgress.value &&
                       controller.loading.value &&
@@ -340,7 +360,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
                     layoutHeight: layoutHeight,
                     appBarHeight: appBarHeightForViewport,
                     mainBarInset: widget.embeddedInWorkspace
-                        ? MainBottomBarInsets.of(context)
+                        ? MainBottomBarInsets.fixedBarHeightOf(context)
                         : 0,
                     systemBottom: MediaQuery.viewPaddingOf(context).bottom,
                   );
@@ -623,7 +643,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
     return [
       IconButton(
         tooltip: '搜索',
-        onPressed: () => _showSearch(controller.rule),
+        onPressed: _showSearchSheet,
         icon: const Icon(Icons.search),
       ),
       IconButton(
@@ -640,7 +660,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
       return [
         IconButton(
           tooltip: '搜索',
-          onPressed: () => _showSearch(controller.rule),
+          onPressed: _showSearchSheet,
           icon: const Icon(Icons.search),
         ),
         IconButton(
@@ -719,24 +739,28 @@ class _HikerContentPageState extends State<HikerContentPage> {
     if (mounted) navigator.pop();
   }
 
-  Future<void> _showSearch(HikerRule rule) async {
-    final value = await _promptSearch(rule);
-    if (value == null || value.trim().isEmpty) return;
-    await controller.search(value);
-  }
-
-  Future<String?> _promptSearch(
-    HikerRule rule, {
-    String initialValue = '',
-  }) {
-    if (!mounted) return Future<String?>.value();
-    return showDialog<String>(
+  Future<void> _showSearchSheet({String initialKeyword = ''}) async {
+    if (!mounted) return;
+    final source = controller.store.allRules;
+    final ordered = <HikerRule>[];
+    for (final group in controller.store.groups) {
+      ordered.addAll(source.where((rule) => rule.group == group));
+    }
+    ordered.addAll(source.where((rule) => rule.group.trim().isEmpty));
+    final request = await showHikerHomeSearchSheet(
       context: context,
-      builder: (context) => _HikerSearchDialog(
-        title: rule.displayTitle,
-        enabled: rule.searchFind.trim().isNotEmpty,
-        initialValue: initialValue,
-      ),
+      rules: ordered,
+      initialKeyword: initialKeyword,
+    );
+    if (!mounted || request == null) return;
+    await Get.toNamed<void>(
+      AppPages.hikerSearchResults,
+      arguments: <String, dynamic>{
+        'keyword': request.keyword,
+        'mode': request.mode,
+        'rules': request.rules,
+        'qjsPluginStateProvider': widget.qjsPluginStateProvider,
+      },
     );
   }
 
@@ -985,63 +1009,6 @@ class _HikerLocalLoadingOverlay extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _HikerSearchDialog extends StatefulWidget {
-  const _HikerSearchDialog({
-    required this.title,
-    required this.enabled,
-    this.initialValue = '',
-  });
-
-  final String title;
-  final bool enabled;
-  final String initialValue;
-
-  @override
-  State<_HikerSearchDialog> createState() => _HikerSearchDialogState();
-}
-
-class _HikerSearchDialogState extends State<_HikerSearchDialog> {
-  late final TextEditingController _editor = TextEditingController(
-    text: widget.initialValue,
-  );
-
-  @override
-  void dispose() {
-    _editor.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      constraints: Style.dialogMaxWidthConstraints,
-      title: Text('搜索 ${widget.title}'),
-      content: ClearableTextField(
-        controller: _editor,
-        autofocus: true,
-        decoration: InputDecoration(
-          hintText: widget.enabled ? '输入关键词' : '当前小程序未配置搜索',
-        ),
-        onSubmitted: widget.enabled
-            ? (value) => Navigator.pop(context, value)
-            : null,
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: widget.enabled
-              ? () => Navigator.pop(context, _editor.text)
-              : null,
-          child: const Text('搜索'),
-        ),
-      ],
     );
   }
 }

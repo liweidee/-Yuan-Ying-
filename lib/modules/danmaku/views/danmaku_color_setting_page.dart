@@ -274,11 +274,11 @@ class _DanmakuColorSettingPageState extends State<DanmakuColorSettingPage> {
                 );
               }
               return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(
+                padding: EdgeInsets.fromLTRB(
                   16,
                   4,
                   16,
-                  MainBottomBarInsets.standaloneContentPadding,
+                  MainBottomBarInsets.standaloneContentPadding(context),
                 ),
                 itemCount: _current.length,
                 separatorBuilder: (_, __) => const SizedBox(height: 2),

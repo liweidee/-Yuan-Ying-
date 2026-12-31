@@ -38,11 +38,11 @@ class DanmakuConfigPage extends StatelessWidget {
                 return _buildEmptyState(context, theme, controller);
               }
               return ListView.separated(
-                padding: const EdgeInsets.fromLTRB(
+                padding: EdgeInsets.fromLTRB(
                   Style.safeSpace,
                   0,
                   Style.safeSpace,
-                  MainBottomBarInsets.standaloneContentPadding,
+                  MainBottomBarInsets.standaloneContentPadding(context),
                 ),
                 itemCount: controller.apis.length,
                 separatorBuilder: (_, __) =>

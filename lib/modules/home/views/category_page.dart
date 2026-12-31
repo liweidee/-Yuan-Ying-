@@ -17,13 +17,13 @@ import 'package:yuanying/modules/setting/models/setting_pref.dart';
 class CategoryPage extends StatefulWidget {
   final CategoryController controller;
   final Function(VideoItem) onVideoTap;
-  final double bottomContentInset;
+  final double bottomContentPadding;
 
   const CategoryPage({
     Key? key,
     required this.controller,
     required this.onVideoTap,
-    this.bottomContentInset = 0,
+    this.bottomContentPadding = 0,
   }) : super(key: key);
 
   @override
@@ -212,24 +212,21 @@ class _CategoryPageState extends State<CategoryPage>
             padding: EdgeInsets.only(
               left: Style.safeSpace,
               right: Style.safeSpace,
-              bottom: 16 + widget.bottomContentInset,
+              bottom: widget.bottomContentPadding,
             ),
-            itemCount: videoList.length + 1,
+            itemCount: videoList.length + (isLoadingMore ? 1 : 0),
             itemBuilder: (context, index) {
               if (index == videoList.length) {
-                if (isLoadingMore) {
-                  return const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Center(
-                      child: SizedBox(
-                        width: 24,
-                        height: 24,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
+                return const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Center(
+                    child: SizedBox(
+                      width: 24,
+                      height: 24,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
-                  );
-                }
-                return const SizedBox(height: 16);
+                  ),
+                );
               }
               final item = videoList[index];
               return VideoCardH(
@@ -249,7 +246,7 @@ class _CategoryPageState extends State<CategoryPage>
             padding: EdgeInsets.only(
               left: Style.safeSpace,
               right: Style.safeSpace,
-              bottom: 16 + widget.bottomContentInset,
+              bottom: widget.bottomContentPadding,
             ),
             gridDelegate: gridDelegate,
             itemCount: videoList.length,

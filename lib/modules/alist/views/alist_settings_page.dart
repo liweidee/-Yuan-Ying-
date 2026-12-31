@@ -20,11 +20,11 @@ class AlistSettingsPage extends StatelessWidget {
         title: const Text('设置'),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           10,
           6,
           10,
-          MainBottomBarInsets.standaloneContentPadding,
+          MainBottomBarInsets.standaloneContentPadding(context),
         ),
         children: [
           // ==================== 当前账户 ====================

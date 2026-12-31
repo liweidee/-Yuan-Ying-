@@ -49,6 +49,10 @@ InAppWebViewSettings buildWebviewPageSettings({
     useShouldInterceptAjaxRequest: autoSniffMedia,
     useShouldInterceptFetchRequest: autoSniffMedia,
     interceptOnlyAsyncAjaxRequests: false,
+    // iOS 的系统安全区内缩由 Flutter 外层按页面类型控制，避免平台滚动视图
+    // 再塞入一份 Home Indicator 空白。
+    contentInsetAdjustmentBehavior:
+        ScrollViewContentInsetAdjustmentBehavior.NEVER,
     horizontalScrollBarEnabled: false,
     verticalScrollBarEnabled: false,
     // 移动页面压成视口宽度并禁止横向滚动；桌面页面保留左右拖动。
@@ -60,6 +64,30 @@ InAppWebViewSettings buildWebviewPageSettings({
     useWideViewPort: true,
     loadWithOverviewMode: true,
   );
+}
+
+/// iOS 非全屏时让通用 WebView 延伸到物理屏幕底部，使网页可以通栏滚动。
+///
+/// 其他平台继续保留底部系统安全区；全屏模式本来就不消费底部安全区。
+@visibleForTesting
+bool webviewExtendsUnderSystemBottom({
+  required bool isIOS,
+  required bool fullscreen,
+}) {
+  return isIOS && !fullscreen;
+}
+
+@visibleForTesting
+double webviewViewportBottomInset({
+  required bool isIOS,
+  required bool fullscreen,
+  required double systemBottom,
+}) {
+  if (fullscreen ||
+      webviewExtendsUnderSystemBottom(isIOS: isIOS, fullscreen: fullscreen)) {
+    return 0;
+  }
+  return systemBottom.clamp(0.0, double.infinity).toDouble();
 }
 
 Map<String, String> _normalizeWebviewHeaders(Object? raw) {
@@ -624,6 +652,13 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
 
   Widget _buildMain() {
     final isWindows = Platform.isWindows;
+    final systemBottom = MediaQuery.paddingOf(context).bottom;
+    final webViewBottomInset = webviewViewportBottomInset(
+      isIOS: Platform.isIOS,
+      fullscreen: isFullscreen.value,
+      systemBottom: systemBottom,
+    );
+    final controlsBottomInset = isFullscreen.value ? 0.0 : systemBottom;
 
     final scaffold = Scaffold(
       backgroundColor: isFullscreen.value ? Colors.black : null,
@@ -730,174 +765,177 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
             ),
       body: SafeArea(
         top: !isFullscreen.value,
-        bottom: !isFullscreen.value,
+        bottom: false,
         left: false,
         right: false,
         child: Stack(
           children: [
-            InAppWebView(
-              webViewEnvironment: webViewEnvironment,
-              initialSettings: _initialSettings,
-              initialUserScripts: _initialUserScripts,
-              initialUrlRequest: _initialRequest,
-              onWebViewCreated: (InAppWebViewController controller) {
-                _webViewController = controller;
-                controller
-                  ..addJavaScriptHandler(
-                    handlerName: _sniffHandlerName,
-                    callback: (arguments) {
-                      if (arguments.length >= 3) {
-                        Object? headers;
-                        try {
-                          headers = jsonDecode(arguments[2].toString());
-                        } catch (_) {
-                          headers = const <String, String>{};
+            Padding(
+              padding: EdgeInsets.only(bottom: webViewBottomInset),
+              child: InAppWebView(
+                webViewEnvironment: webViewEnvironment,
+                initialSettings: _initialSettings,
+                initialUserScripts: _initialUserScripts,
+                initialUrlRequest: _initialRequest,
+                onWebViewCreated: (InAppWebViewController controller) {
+                  _webViewController = controller;
+                  controller
+                    ..addJavaScriptHandler(
+                      handlerName: _sniffHandlerName,
+                      callback: (arguments) {
+                        if (arguments.length >= 3) {
+                          Object? headers;
+                          try {
+                            headers = jsonDecode(arguments[2].toString());
+                          } catch (_) {
+                            headers = const <String, String>{};
+                          }
+                          unawaited(
+                            _considerSniffedMedia(
+                              arguments[1].toString(),
+                              headers,
+                            ),
+                          );
                         }
-                        unawaited(
-                          _considerSniffedMedia(
-                            arguments[1].toString(),
-                            headers,
-                          ),
-                        );
-                      }
-                      return true;
-                    },
-                  )
-                  ..addJavaScriptHandler(
-                    handlerName: _cloudSniffHandlerName,
-                    callback: (arguments) {
-                      if (arguments.isNotEmpty) {
-                        _recordCloudLinks(arguments.first);
-                      }
-                      return true;
-                    },
+                        return true;
+                      },
+                    )
+                    ..addJavaScriptHandler(
+                      handlerName: _cloudSniffHandlerName,
+                      callback: (arguments) {
+                        if (arguments.isNotEmpty) {
+                          _recordCloudLinks(arguments.first);
+                        }
+                        return true;
+                      },
+                    );
+                },
+                onLoadStart: (_, url) {
+                  _currentPageUrl = url?.toString() ?? _currentPageUrl;
+                },
+                onLoadStop: (controller, _) async {
+                  try {
+                    await controller.evaluateJavascript(
+                      source: _webviewFitScript,
+                    );
+                  } catch (_) {
+                    // The page may have navigated while the frame was loading.
+                  }
+                },
+                onProgressChanged: (controller, progress) {
+                  this.progress.value = progress / 100;
+                },
+                onTitleChanged: (controller, title) {
+                  this.title.value = title ?? '';
+                },
+                onLoadResource: (_, resource) {
+                  unawaited(
+                    _considerSniffedMedia(resource.url.toString(), const {}),
                   );
-              },
-              onLoadStart: (_, url) {
-                _currentPageUrl = url?.toString() ?? _currentPageUrl;
-              },
-              onLoadStop: (controller, _) async {
-                try {
-                  await controller.evaluateJavascript(
-                    source: _webviewFitScript,
+                },
+                shouldInterceptAjaxRequest: (_, request) async {
+                  await _considerSniffedMedia(
+                    request.url.toString(),
+                    request.headers?.getHeaders(),
                   );
-                } catch (_) {
-                  // The page may have navigated while the frame was loading.
-                }
-              },
-              onProgressChanged: (controller, progress) {
-                this.progress.value = progress / 100;
-              },
-              onTitleChanged: (controller, title) {
-                this.title.value = title ?? '';
-              },
-              onLoadResource: (_, resource) {
-                unawaited(
-                  _considerSniffedMedia(resource.url.toString(), const {}),
-                );
-              },
-              shouldInterceptAjaxRequest: (_, request) async {
-                await _considerSniffedMedia(
-                  request.url.toString(),
-                  request.headers?.getHeaders(),
-                );
-                return request;
-              },
-              shouldInterceptFetchRequest: (_, request) async {
-                await _considerSniffedMedia(
-                  request.url.toString(),
-                  request.headers,
-                );
-                return request;
-              },
-              onReceivedHttpError: (_, request, _) {
-                unawaited(
-                  _considerSniffedMedia(
+                  return request;
+                },
+                shouldInterceptFetchRequest: (_, request) async {
+                  await _considerSniffedMedia(
                     request.url.toString(),
                     request.headers,
-                  ),
-                );
-              },
-              onCloseWindow: (controller) => Get.back(),
-              onDownloadStartRequest: Platform.isAndroid
-                  ? (controller, request) {
-                      showDialog(
-                        context: context,
-                        builder: (context) {
-                          String suggestedFilename = request.suggestedFilename
-                              .toString();
-                          String fileSize = CacheManager.formatSize(
-                            request.contentLength.toDouble(),
-                          );
-                          try {
-                            suggestedFilename = Uri.decodeComponent(
-                              suggestedFilename,
+                  );
+                  return request;
+                },
+                onReceivedHttpError: (_, request, _) {
+                  unawaited(
+                    _considerSniffedMedia(
+                      request.url.toString(),
+                      request.headers,
+                    ),
+                  );
+                },
+                onCloseWindow: (controller) => Get.back(),
+                onDownloadStartRequest: Platform.isAndroid
+                    ? (controller, request) {
+                        showDialog(
+                          context: context,
+                          builder: (context) {
+                            String suggestedFilename = request.suggestedFilename
+                                .toString();
+                            String fileSize = CacheManager.formatSize(
+                              request.contentLength.toDouble(),
                             );
-                          } catch (e) {
-                            if (kDebugMode) debugPrint(e.toString());
-                          }
-                          return AlertDialog(
-                            title: Text(
-                              '下载文件: $suggestedFilename ?',
-                              style: const TextStyle(fontSize: 18),
-                            ),
-                            content: SelectableText(request.url.toString()),
-                            actions: [
-                              TextButton(
-                                onPressed: Get.back,
-                                child: Text(
-                                  '取消',
-                                  style: TextStyle(
-                                    color: Theme.of(
-                                      context,
-                                    ).colorScheme.outline,
+                            try {
+                              suggestedFilename = Uri.decodeComponent(
+                                suggestedFilename,
+                              );
+                            } catch (e) {
+                              if (kDebugMode) debugPrint(e.toString());
+                            }
+                            return AlertDialog(
+                              title: Text(
+                                '下载文件: $suggestedFilename ?',
+                                style: const TextStyle(fontSize: 18),
+                              ),
+                              content: SelectableText(request.url.toString()),
+                              actions: [
+                                TextButton(
+                                  onPressed: Get.back,
+                                  child: Text(
+                                    '取消',
+                                    style: TextStyle(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.outline,
+                                    ),
                                   ),
                                 ),
-                              ),
-                              TextButton(
-                                onPressed: () {
-                                  Get.back();
-                                  PageUtils.launchURL(request.url.toString());
-                                },
-                                child: Text('确定 ($fileSize)'),
-                              ),
-                            ],
-                          );
-                        },
-                      );
-                      progress.value = 1;
-                    }
-                  : null,
-              shouldOverrideUrlLoading: (controller, navigationAction) async {
-                await _considerSniffedMedia(
-                  navigationAction.request.url?.toString() ?? '',
-                  navigationAction.request.headers,
-                );
-                if (widget.inApp) {
-                  return NavigationActionPolicy.ALLOW;
-                }
-                final url = navigationAction.request.url?.toString() ?? '';
-
-                // 检查是否为自定义 Scheme（非 http/https）
-                if (_prefixRegex.hasMatch(url)) {
-                  if (mounted) {
-                    SnackBar snackBar = SnackBar(
-                      content: const Text('当前网页将要打开外部链接，是否打开'),
-                      showCloseIcon: true,
-                      persist: false,
-                      action: SnackBarAction(
-                        label: '打开',
-                        onPressed: () => PageUtils.launchURL(url),
-                      ),
-                    );
-                    ScaffoldMessenger.of(context).showSnackBar(snackBar);
+                                TextButton(
+                                  onPressed: () {
+                                    Get.back();
+                                    PageUtils.launchURL(request.url.toString());
+                                  },
+                                  child: Text('确定 ($fileSize)'),
+                                ),
+                              ],
+                            );
+                          },
+                        );
+                        progress.value = 1;
+                      }
+                    : null,
+                shouldOverrideUrlLoading: (controller, navigationAction) async {
+                  await _considerSniffedMedia(
+                    navigationAction.request.url?.toString() ?? '',
+                    navigationAction.request.headers,
+                  );
+                  if (widget.inApp) {
+                    return NavigationActionPolicy.ALLOW;
                   }
-                  progress.value = 1;
-                  return NavigationActionPolicy.CANCEL;
-                }
+                  final url = navigationAction.request.url?.toString() ?? '';
 
-                return NavigationActionPolicy.ALLOW;
-              },
+                  // 检查是否为自定义 Scheme（非 http/https）
+                  if (_prefixRegex.hasMatch(url)) {
+                    if (mounted) {
+                      SnackBar snackBar = SnackBar(
+                        content: const Text('当前网页将要打开外部链接，是否打开'),
+                        showCloseIcon: true,
+                        persist: false,
+                        action: SnackBarAction(
+                          label: '打开',
+                          onPressed: () => PageUtils.launchURL(url),
+                        ),
+                      );
+                      ScaffoldMessenger.of(context).showSnackBar(snackBar);
+                    }
+                    progress.value = 1;
+                    return NavigationActionPolicy.CANCEL;
+                  }
+
+                  return NavigationActionPolicy.ALLOW;
+                },
+              ),
             ),
 
             // 全屏时 AppBar 隐藏，把进度条移到顶部
@@ -918,7 +956,7 @@ class _WebviewPageState extends State<WebviewPage> with WindowListener {
                 (isFullscreen.value && isWindows))
               Positioned(
                 right: 16,
-                bottom: 16,
+                bottom: 16 + controlsBottomInset,
                 child: WebResourceFabGroup(
                   sniffedCount: _sniffedVideos.length,
                   cloudCount: _cloudLinks.length,

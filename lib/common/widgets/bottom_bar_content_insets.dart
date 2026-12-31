@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/models/common/nav_bar_config.dart';
@@ -27,29 +29,53 @@ class BottomBarContentInsets extends StatelessWidget {
         0.0;
   }
 
+  static double systemBottomOf(BuildContext context) {
+    return context
+            .dependOnInheritedWidgetOfExactType<_BottomBarContentInsetScope>()
+            ?.systemBottom ??
+        0.0;
+  }
+
+  /// 模块自有底栏后的统一尾部留白。
+  ///
+  /// 固定底栏已经包含系统安全区，因此只加 12dp 视觉间距；悬浮底栏不占
+  /// 固定布局，取系统底部安全区与 12dp 的较大值，不额外叠加。
+  static double contentPadding(BuildContext context) {
+    final bottomInset = of(context);
+    if (bottomInset > 0) {
+      return bottomInset + Style.bottomContentSpacing;
+    }
+    return math.max(
+      systemBottomOf(context),
+      Style.bottomContentSpacing,
+    );
+  }
+
   static EdgeInsets addToPadding(
     BuildContext context,
     EdgeInsets padding,
   ) {
-    final bottomInset = of(context);
-    final contentSpacing = padding.bottom > Style.bottomContentSpacing
-        ? padding.bottom
-        : Style.bottomContentSpacing;
-    return padding.copyWith(bottom: contentSpacing + bottomInset);
+    return padding.copyWith(bottom: contentPadding(context));
   }
 
   @override
   Widget build(BuildContext context) {
+    final mediaQuery = MediaQuery.of(context);
     if (style == NavigationBarStyle.floating) {
-      return _BottomBarContentInsetScope(bottomInset: 0, child: child);
+      return _BottomBarContentInsetScope(
+        bottomInset: 0,
+        systemBottom: mediaQuery.viewPadding.bottom,
+        child: child,
+      );
     }
 
     // 使用 Scaffold 实测后注入 body 的 padding，而不是手算底栏高度。
     // 这样 iOS Home Indicator、系统导航区和文本布局造成的实际高度差
     // 都会原样进入内容避让值。
-    final bottomInset = MediaQuery.paddingOf(context).bottom;
+    final bottomInset = mediaQuery.padding.bottom;
     return _BottomBarContentInsetScope(
       bottomInset: bottomInset,
+      systemBottom: mediaQuery.viewPadding.bottom,
       child: child,
     );
   }
@@ -58,13 +84,16 @@ class BottomBarContentInsets extends StatelessWidget {
 class _BottomBarContentInsetScope extends InheritedWidget {
   const _BottomBarContentInsetScope({
     required this.bottomInset,
+    required this.systemBottom,
     required super.child,
   });
 
   final double bottomInset;
+  final double systemBottom;
 
   @override
   bool updateShouldNotify(_BottomBarContentInsetScope oldWidget) {
-    return bottomInset != oldWidget.bottomInset;
+    return bottomInset != oldWidget.bottomInset ||
+        systemBottom != oldWidget.systemBottom;
   }
 }

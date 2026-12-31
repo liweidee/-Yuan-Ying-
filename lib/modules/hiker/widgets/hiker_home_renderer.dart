@@ -11,7 +11,9 @@ import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_list_renderer.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_page_insets.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_runtime_plugin_guide.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_top_page_progress.dart';
+import 'package:yuanying/utils/qjs_platform_helper.dart';
 
 typedef HikerHomeModuleEvaluator =
     Future<List<HikerItem>> Function(
@@ -94,6 +96,7 @@ class HikerHomeRenderer extends StatefulWidget {
     this.moduleEvaluator,
     this.onThemeChanged,
     this.runtime,
+    this.qjsPluginStateProvider,
   });
 
   final HikerHomeTheme theme;
@@ -104,6 +107,7 @@ class HikerHomeRenderer extends StatefulWidget {
   final HikerHomeModuleEvaluator? moduleEvaluator;
   final Future<void> Function(HikerHomeTheme theme)? onThemeChanged;
   final HikerRuntimeService? runtime;
+  final HikerQjsPluginStateProvider? qjsPluginStateProvider;
 
   @override
   State<HikerHomeRenderer> createState() => _HikerHomeRendererState();
@@ -118,6 +122,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
   final Set<HikerHomeModule> _loadingModules = {};
   final Map<String, Future<void> Function()> _fastActions = {};
   int _generation = 0;
+  QjsPluginState? _qjsBlockedState;
 
   HikerHomeTheme get theme => widget.theme;
   HikerRuleStore get ruleStore => widget.ruleStore;
@@ -134,6 +139,7 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
           widget.ruleStore,
           activityStore: widget.activityStore,
         );
+    _runtime.qjsPluginStateProvider = widget.qjsPluginStateProvider;
     _dynamicService = HikerHomeDynamicService(_runtime);
     _scheduleDynamicModules();
   }
@@ -155,16 +161,27 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
             );
         _dynamicService = HikerHomeDynamicService(_runtime);
       }
+      _runtime.qjsPluginStateProvider = widget.qjsPluginStateProvider;
       _dynamicItems.clear();
       _resolvedFields.clear();
       _homeScriptErrors.clear();
       _loadingModules.clear();
+      _qjsBlockedState = null;
       _scheduleDynamicModules();
     }
   }
 
   void _scheduleDynamicModules() {
     final generation = _generation;
+    if (widget.moduleEvaluator == null && _runtime.requiresQjsPlugin) {
+      final state = _runtime.qjsPluginState;
+      if (state != QjsPluginState.ready) {
+        _qjsBlockedState = state;
+        _loadingModules.clear();
+        return;
+      }
+    }
+    _qjsBlockedState = null;
     final tasks = _collectDynamicTasks();
     if (tasks.isEmpty) return;
     final modules = tasks.map((task) => task.module).toList(growable: false);
@@ -364,6 +381,35 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
     );
   }
 
+  Future<void> _openQjsPluginCenter() async {
+    final state = _qjsBlockedState;
+    if (state == null) return;
+    await openHikerQjsPluginCenter(state);
+    if (!mounted || !_runtime.isQjsPluginReady) return;
+    _retryAfterQjsBlocked();
+  }
+
+  void _retryAfterQjsBlocked() {
+    final state = _runtime.qjsPluginState;
+    if (state != QjsPluginState.ready) {
+      setState(() => _qjsBlockedState = state);
+      return;
+    }
+    _qjsBlockedState = null;
+    _retryDynamicModules();
+  }
+
+  void _retryDynamicModules() {
+    if (!mounted) return;
+    _generation++;
+    _dynamicItems.clear();
+    _resolvedFields.clear();
+    _homeScriptErrors.clear();
+    _loadingModules.clear();
+    _scheduleDynamicModules();
+    setState(() {});
+  }
+
   Future<void> _persistScriptThemeState(
     Map<String, dynamic>? settingUpdates,
     List<HikerHomeModule>? moduleUpdates,
@@ -429,6 +475,14 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
 
   @override
   Widget build(BuildContext context) {
+    final qjsBlocked = _qjsBlockedState;
+    if (qjsBlocked != null) {
+      return HikerQjsPluginBlockedView(
+        state: qjsBlocked,
+        onOpenPluginCenter: () => unawaited(_openQjsPluginCenter()),
+        onRetry: _retryAfterQjsBlocked,
+      );
+    }
     if (_loadingModules.isNotEmpty) {
       return const Stack(
         key: ValueKey('hiker-home-module-batch-loading'),
@@ -476,7 +530,15 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
     for (final module in theme.modules) {
       for (final item in module.flattenEnabled()) {
         if (_homeScriptErrors[item] case final error?) {
-          result.add(_moduleErrorItem(item, error));
+          final actionId = '${item.name}:retry:${_fastActions.length}';
+          _fastActions[actionId] = () async => _retryDynamicModules();
+          result.add(
+            _moduleErrorItem(
+              item,
+              error,
+              actionId: actionId,
+            ),
+          );
           continue;
         }
         final fields = _resolvedFields[item];
@@ -572,12 +634,17 @@ class _HikerHomeRendererState extends State<HikerHomeRenderer> {
     return result;
   }
 
-  HikerItem _moduleErrorItem(HikerHomeModule module, String error) {
+  HikerItem _moduleErrorItem(
+    HikerHomeModule module,
+    String error, {
+    String? actionId,
+  }) {
     return HikerItem(
       raw: <String, dynamic>{
         'title': '出错[${module.name}]',
-        'desc': error,
+        'desc': '$error\n点击重试',
         'col_type': 'text_1',
+        '_hikerFastActionId': ?actionId,
       },
     );
   }

@@ -36,11 +36,11 @@ class JellyfinServerConfigPage extends StatelessWidget {
           return _buildEmptyState(context, theme, controller);
         }
         return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             Style.safeSpace,
             Style.safeSpace,
             Style.safeSpace,
-            MainBottomBarInsets.standaloneContentPadding,
+            MainBottomBarInsets.standaloneContentPadding(context),
           ),
           itemCount: controller.servers.length,
           separatorBuilder: (_, __) => const SizedBox(height: 8),

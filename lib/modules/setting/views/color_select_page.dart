@@ -45,47 +45,52 @@ class _ColorSelectPageState extends State<ColorSelectPage> {
           ),
         ],
       ),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 22,
-          runSpacing: 18,
-          children: colorThemeTypes.asMap().entries.map((entry) {
-            final index = entry.key;
-            final item = entry.value;
-            final isSelected = _selectedIndex == index;
+      body: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          child: Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 22,
+            runSpacing: 18,
+            children: colorThemeTypes.asMap().entries.map((entry) {
+              final index = entry.key;
+              final item = entry.value;
+              final isSelected = _selectedIndex == index;
 
-            return GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () {
-                setState(() {
-                  _selectedIndex = index;
-                });
-              },
-              child: Column(
-                spacing: 3,
-                children: [
-                  ColorPalette(
-                    color: item.color,
-                    selected: isSelected,
-                    size: 48,
-                    borderWidth: 3,
-                  ),
-                  Text(
-                    item.label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: isSelected
-                          ? colorScheme.primary
-                          : colorScheme.outline,
-                      fontWeight: isSelected ? FontWeight.w500 : FontWeight.normal,
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  setState(() {
+                    _selectedIndex = index;
+                  });
+                },
+                child: Column(
+                  spacing: 3,
+                  children: [
+                    ColorPalette(
+                      color: item.color,
+                      selected: isSelected,
+                      size: 48,
+                      borderWidth: 3,
                     ),
-                  ),
-                ],
-              ),
-            );
-          }).toList(),
+                    Text(
+                      item.label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: isSelected
+                            ? colorScheme.primary
+                            : colorScheme.outline,
+                        fontWeight: isSelected
+                            ? FontWeight.w500
+                            : FontWeight.normal,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
         ),
       ),
     );

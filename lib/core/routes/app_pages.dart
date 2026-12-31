@@ -115,6 +115,7 @@ import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dar
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_runtime_service.dart';
 import 'package:yuanying/modules/hiker/widgets/hiker_home_search_sheet.dart';
+import 'package:yuanying/modules/hiker/widgets/hiker_runtime_plugin_guide.dart';
 
 class AppPages {
   static const String initial = '/';
@@ -300,6 +301,9 @@ class AppPages {
           activityStore: Get.find<HikerContentActivityStore>(),
           runtimeFactory:
               arguments['runtimeFactory'] as HikerRuntimeService Function()?,
+          qjsPluginStateProvider:
+              arguments['qjsPluginStateProvider']
+                  as HikerQjsPluginStateProvider?,
         );
       },
     ),

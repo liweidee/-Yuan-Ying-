@@ -78,11 +78,11 @@ class _StyleSettingState extends State<StyleSetting> {
         title: const Text('外观设置'),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          MainBottomBarInsets.standaloneContentPadding,
+          MainBottomBarInsets.standaloneContentPadding(context),
         ),
         children: [
           // ===== 原有功能：主题模式 =====

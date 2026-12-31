@@ -57,11 +57,11 @@ class _SubtitleSitePageState extends State<SubtitleSitePage> {
       // backgroundColor: Colors.transparent,
       appBar: AppBar(title: const Text('字幕网站')),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           16,
           12,
           16,
-          MainBottomBarInsets.standaloneContentPadding,
+          MainBottomBarInsets.standaloneContentPadding(context),
         ),
         children: [
           Padding(

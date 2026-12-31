@@ -320,11 +320,11 @@ class _HikerHomeThemeEditPageState extends State<HikerHomeThemeEditPage> {
     return ListView(
       key: const PageStorageKey('hiker-home-theme-settings'),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         0,
         10,
         0,
-        MainBottomBarInsets.standaloneContentPadding,
+        MainBottomBarInsets.standaloneContentPadding(context),
       ),
       children: [
         _buildEditorChrome(colors),

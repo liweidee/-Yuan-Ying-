@@ -58,10 +58,14 @@ class QjsPlatformHelper {
   /// 返回 null 表示插件可用，否则返回业务错误文案。
   static String? checkPluginUsable() {
     if (!isSupported) return null;
+    final state = pluginState;
+    return state == QjsPluginState.ready ? null : messageForState(state);
+  }
 
-    switch (pluginState) {
+  static String messageForState(QjsPluginState state) {
+    switch (state) {
       case QjsPluginState.ready:
-        return null;
+        return 'QJS 爬虫引擎已就绪。';
       case QjsPluginState.notInstalled:
         return '未安装 QJS 爬虫引擎插件，请前往「插件中心 → 市场」安装后重试。';
       case QjsPluginState.disabled:

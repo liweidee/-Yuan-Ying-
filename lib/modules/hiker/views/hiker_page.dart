@@ -2294,7 +2294,7 @@ class _EmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              Icons.dashboard_customize_outlined,
+              Icons.extension_outlined,
               size: 56,
               color: colors.primary,
             ),

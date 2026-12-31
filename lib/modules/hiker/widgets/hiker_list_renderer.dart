@@ -254,7 +254,7 @@ class HikerListRenderer extends StatelessWidget {
               fullPageAutoWebView && constraints.hasBoundedHeight
               ? hikerFullPageAutoWebViewHeight(
                   availableHeight: constraints.maxHeight,
-                  bottomBarInset: MainBottomBarInsets.of(context),
+                  bottomBarInset: MainBottomBarInsets.contentPadding(context),
                   systemBottomInset: MediaQuery.viewPaddingOf(context).bottom,
                 )
               : pageViewportHeight;

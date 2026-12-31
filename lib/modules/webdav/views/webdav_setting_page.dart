@@ -70,8 +70,8 @@ class _WebDavSettingPageState extends State<WebDavSettingPage> {
               left: 20 + (showAppBar ? padding.left : 0),
               right: 20 + (showAppBar ? padding.right : 0),
               bottom:
-                  padding.bottom +
-                  MainBottomBarInsets.standaloneContentPadding +
+                  MainBottomBarInsets.systemBottomOf(context) +
+                  Style.safeSpace +
                   72,
             ),
             children: [

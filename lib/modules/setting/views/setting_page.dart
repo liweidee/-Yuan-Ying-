@@ -26,8 +26,8 @@ class SettingPage extends StatelessWidget {
         title: const SizedBox.shrink(),
         toolbarHeight: 0,
       ),
-      body: Obx(
-        () => ListView(
+      body: Builder(
+        builder: (context) => ListView(
           padding: EdgeInsets.fromLTRB(
             Style.safeSpace,
             Style.safeSpace,

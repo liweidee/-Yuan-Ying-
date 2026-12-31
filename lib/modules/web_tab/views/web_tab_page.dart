@@ -964,14 +964,7 @@ class _WebTabPageState extends State<WebTabPage>
     if (_isFullscreen.value) {
       return MediaQuery.viewPaddingOf(context).bottom;
     }
-    if (Get.isRegistered<MainController>()) {
-      final mc = Get.find<MainController>();
-      // Web Tab 不参与首页的滚动收起逻辑，底栏可见时始终需要完整避让。
-      if (mc.useBottomNav.value && mc.bottomBarHeight.value > 0) {
-        return mc.bottomBarHeight.value;
-      }
-    }
-    return MediaQuery.viewPaddingOf(context).bottom;
+    return MainBottomBarInsets.of(context);
   }
 
   void _syncWebContentBottomInset(double inset) {

@@ -44,6 +44,7 @@ import 'package:yuanying/modules/video/models/direct_video_resolver.dart';
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/services/proxy/proxy_contract.dart';
 import 'package:yuanying/t4/models/video_detail.dart';
+import 'package:yuanying/utils/qjs_platform_helper.dart';
 
 typedef HikerMediaSniffer =
     Future<HikerSniffedMedia?> Function(
@@ -274,6 +275,7 @@ class HikerContentController extends GetxController {
     this.initialImportHandoffTitle = '云口令导入',
     this.isUiVisible,
     this.searchPromptHandler,
+    this.qjsPluginStateProvider,
   }) : runtime =
            runtime ??
            HikerRuntimeService(
@@ -283,6 +285,9 @@ class HikerContentController extends GetxController {
              loadingOwner: hikerRuleLoadingOwner(rule.title),
              isUiVisible: isUiVisible,
            ) {
+    if (qjsPluginStateProvider != null) {
+      this.runtime.qjsPluginStateProvider = qjsPluginStateProvider;
+    }
     sessionKey = _newSessionKey();
     className = _firstValue(rule.className);
     classUrl = _firstValue(rule.classUrl);
@@ -302,8 +307,9 @@ class HikerContentController extends GetxController {
   final String initialImportHandoffUrl;
   final String initialImportHandoffTitle;
   final bool Function()? isUiVisible;
-  final Future<String?> Function(HikerRule rule, String keyword)?
+  final Future<void> Function(HikerRule rule, String keyword)?
   searchPromptHandler;
+  final QjsPluginState Function()? qjsPluginStateProvider;
   late String sessionKey;
 
   String get _loadingOwner => hikerRuleLoadingOwner(rule.title);
@@ -315,6 +321,8 @@ class HikerContentController extends GetxController {
   final title = ''.obs;
   final pagePic = ''.obs;
   final error = ''.obs;
+  final qjsBlockedState = Rxn<QjsPluginState>();
+  Future<void> Function()? _pendingQjsRetry;
   final warnings = <String>[].obs;
   final items = <HikerItem>[].obs;
   final lastActionTarget = ''.obs;
@@ -615,8 +623,54 @@ class HikerContentController extends GetxController {
     );
   }
 
-  Future<void> refreshPage({bool showRulePreview = false}) =>
-      _refreshPage(showRulePreview: showRulePreview);
+  Future<void> refreshPage({bool showRulePreview = false}) {
+    return _runQjsRetryable(
+      () => _refreshPage(showRulePreview: showRulePreview),
+    );
+  }
+
+  Future<void> _runQjsRetryable(Future<void> Function() operation) async {
+    await operation();
+    if (qjsBlockedState.value != null) {
+      _pendingQjsRetry = () => _runQjsRetryable(operation);
+    } else {
+      _pendingQjsRetry = null;
+    }
+  }
+
+  /// 手动重试或页面内“去插件中心”返回且已就绪时，重放被阻断的原始操作。
+  Future<void> retryAfterQjsBlocked() async {
+    if (runtime.qjsPluginState != QjsPluginState.ready) return;
+    final pending = _pendingQjsRetry;
+    _pendingQjsRetry = null;
+    qjsBlockedState.value = null;
+    error.value = '';
+    if (pending != null) {
+      await pending();
+      return;
+    }
+    await refreshPage();
+  }
+
+  Future<HikerExecutionResult> _runRuntime(
+    HikerExecutionContext context,
+  ) async {
+    final state = runtime.qjsPluginState;
+    if (state != QjsPluginState.ready) {
+      qjsBlockedState.value = state;
+      return HikerExecutionResult(
+        error: QjsPlatformHelper.messageForState(state),
+      );
+    }
+    qjsBlockedState.value = null;
+    return runtime.execute(context);
+  }
+
+  /// QJS 门禁已切换到页面内阻断态时，不再重复弹同义错误 Toast。
+  void _showRuntimeErrorToast(String message) {
+    if (qjsBlockedState.value != null) return;
+    showHikerToast(message);
+  }
 
   Future<void> _refreshPage({
     bool suppressLoadingOverlay = true,
@@ -644,7 +698,11 @@ class HikerContentController extends GetxController {
     );
   }
 
-  Future<void> search(String value) async {
+  Future<void> search(String value) {
+    return _runQjsRetryable(() => _search(value));
+  }
+
+  Future<void> _search(String value) async {
     final normalized = value.trim();
     if (normalized.isEmpty) return;
     if (rule.searchFind.trim().isEmpty) {
@@ -670,7 +728,9 @@ class HikerContentController extends GetxController {
   }
 
   Future<void> openItem(HikerItem item) {
-    return _enqueueInteraction(() => _openItem(item));
+    return _runQjsRetryable(
+      () => _enqueueInteraction(() => _openItem(item)),
+    );
   }
 
   void _rememberLastClickedItem(HikerItem item) {
@@ -997,30 +1057,16 @@ class HikerContentController extends GetxController {
           uri?.queryParameters['keyword']?.trim() ??
           uri?.queryParameters['q']?.trim() ??
           '';
-      final targetTitle = uri?.queryParameters['rule']?.trim() ?? '';
+      final prompt = searchPromptHandler;
+      if (prompt != null) {
+        await prompt(rule, keyword);
+        return;
+      }
       if (keyword.isEmpty) {
         showHikerToast('搜索关键词为空');
         return;
       }
-      if (targetTitle.isEmpty ||
-          targetTitle == rule.title ||
-          targetTitle == rule.displayTitle ||
-          targetTitle == _activeRule?.title) {
-        final prompt = searchPromptHandler;
-        final value = prompt == null ? keyword : await prompt(rule, keyword);
-        if (value == null || value.trim().isEmpty) return;
-        await search(value);
-        return;
-      }
-      final targetRule = store.rule(targetTitle);
-      if (targetRule != null) {
-        await Get.toNamed(
-          AppPages.hikerContent,
-          arguments: {'rule': targetRule, 'initialSearch': keyword},
-        );
-        return;
-      }
-      showHikerToast('搜索目标小程序不存在：$targetTitle');
+      await search(keyword);
       return;
     }
     if (url.startsWith('hiker://debug')) {
@@ -1485,7 +1531,7 @@ if (typeof __handler !== 'function') {
 }
 return __handler(MY_PARAMS);
 ''';
-    final result = await runtime.execute(
+    final result = await _runRuntime(
       HikerExecutionContext(
         rule: _activeRule ?? rule,
         type: HikerExecutionType.eval,
@@ -1509,7 +1555,7 @@ return __handler(MY_PARAMS);
     );
     if (result.error != null) {
       lastActionError.value = result.error!;
-      showHikerToast(result.error!);
+      _showRuntimeErrorToast(result.error!);
       final progressiveFallback = _takeProgressiveFallback();
       if (progressiveFallback != null) {
         items.assignAll(progressiveFallback);
@@ -1870,12 +1916,13 @@ return __handler(MY_PARAMS);
     HikerItem item, {
     required bool expectAudio,
   }) async {
-    if (!expectAudio) {
-      // 883 视频播放器切集解析显示短暂提示，音乐模式不显示全局加载弹窗。
-      showHikerToast('动态解析中...');
-    }
     final parts = _splitRuleModifiers(item.url.trim());
     final code = parts.ruleCode;
+    if (!expectAudio && (code == null || runtime.isQjsPluginReady)) {
+      // 883 视频播放器切集解析显示短暂提示，音乐模式不显示全局加载弹窗；
+      // QJS 已确定不可用时直接展示页面阻断态，不提前闪一下解析 Toast。
+      showHikerToast('动态解析中...');
+    }
     if (code == null) {
       final parsed = HikerPlaybackTarget.parseMediaEntry(item.url);
       return parsed == null
@@ -1900,7 +1947,7 @@ return __handler(MY_PARAMS);
       itemParams: item.extra.raw,
     );
     if (result.error != null) {
-      showHikerToast(result.error!);
+      _showRuntimeErrorToast(result.error!);
       return null;
     }
     final rawTarget = result.rawResult;
@@ -2046,7 +2093,7 @@ return __handler(MY_PARAMS);
     );
     if (result.error != null) {
       lastActionError.value = result.error!;
-      showHikerToast(result.error!);
+      _showRuntimeErrorToast(result.error!);
       final progressiveFallback = _takeProgressiveFallback();
       if (progressiveFallback != null) {
         items.assignAll(progressiveFallback);
@@ -2196,7 +2243,7 @@ return __handler(MY_PARAMS);
         headers: _lazyRuleFetchHeaders(documentUrl),
       );
     }
-    return runtime.execute(
+    return _runRuntime(
       HikerExecutionContext(
         rule: codeRule,
         type: HikerExecutionType.eval,
@@ -2841,10 +2888,12 @@ return __handler(MY_PARAMS);
   }
 
   Future<void> executeInput(HikerItem item, String value) {
-    return _enqueueInteraction(() async {
-      await _executeInput(item, value);
-      inputCommitRevision.value++;
-    });
+    return _runQjsRetryable(
+      () => _enqueueInteraction(() async {
+        await _executeInput(item, value);
+        inputCommitRevision.value++;
+      }),
+    );
   }
 
   Future<void> _executeInput(HikerItem item, String value) async {
@@ -2872,9 +2921,11 @@ return __handler(MY_PARAMS);
   }
 
   Future<void> executeInputChange(HikerItem item, String value) {
-    return _enqueueInteraction(() async {
-      await _executeInputChange(item, value);
-    });
+    return _runQjsRetryable(
+      () => _enqueueInteraction(() async {
+        await _executeInputChange(item, value);
+      }),
+    );
   }
 
   Future<void> _executeInputChange(HikerItem item, String value) async {
@@ -2892,7 +2943,7 @@ return __handler(MY_PARAMS);
     // 以及通过 refreshPage 请求刷新；普通返回值/actionUrl 一律忽略。
     if (result.error != null) {
       lastActionError.value = result.error!;
-      showHikerToast(result.error!);
+      _showRuntimeErrorToast(result.error!);
       ruleLoading.value = false;
       return;
     }
@@ -3014,7 +3065,7 @@ return __handler(MY_PARAMS);
     );
     if (result.error != null) {
       lastActionError.value = result.error!;
-      showHikerToast(result.error!);
+      _showRuntimeErrorToast(result.error!);
       final progressiveFallback = _takeProgressiveFallback();
       if (progressiveFallback != null) {
         items.assignAll(progressiveFallback);
@@ -3073,7 +3124,7 @@ return __handler(MY_PARAMS);
     required String input,
     required Map<String, dynamic> params,
   }) {
-    return runtime.execute(
+    return _runRuntime(
       HikerExecutionContext(
         rule: _activeRule ?? rule,
         type: HikerExecutionType.eval,
@@ -3232,7 +3283,7 @@ return __handler(MY_PARAMS);
       callbackKey: sessionKey,
       scriptOverride: script,
     );
-    final result = await runtime.execute(context);
+    final result = await _runRuntime(context);
     if (result.error != null) {
       lastActionError.value = result.error!;
       return null;
@@ -3469,9 +3520,11 @@ return __handler(MY_PARAMS);
     HikerItem item,
     Map<String, dynamic> action,
   ) {
-    return _enqueueInteraction(() async {
-      await _executeLongAction(item, action);
-    });
+    return _runQjsRetryable(
+      () => _enqueueInteraction(() async {
+        await _executeLongAction(item, action);
+      }),
+    );
   }
 
   Future<void> _executeLongAction(
@@ -3480,7 +3533,7 @@ return __handler(MY_PARAMS);
   ) async {
     final code = action['js']?.toString().trim() ?? '';
     if (code.isEmpty) return;
-    final result = await runtime.execute(
+    final result = await _runRuntime(
       HikerExecutionContext(
         rule: rule,
         type: HikerExecutionType.eval,
@@ -3504,7 +3557,7 @@ return __handler(MY_PARAMS);
     );
     if (result.error != null) {
       lastActionError.value = result.error!;
-      showHikerToast(result.error!);
+      _showRuntimeErrorToast(result.error!);
       return;
     }
     final target = result.actionUrl?.trim().isNotEmpty == true
@@ -3605,7 +3658,9 @@ return __handler(MY_PARAMS);
     refreshPage();
   }
 
-  Future<void> loadNextPage() async {
+  Future<void> loadNextPage() => _runQjsRetryable(_loadNextPage);
+
+  Future<void> _loadNextPage() async {
     if (loading.value ||
         loadingNext.value ||
         !hasNextPage.value ||
@@ -3634,6 +3689,11 @@ return __handler(MY_PARAMS);
         // 独立业务路径，仍保持原有页面级加载浮层。
         suppressLoadingOverlay: type != HikerExecutionType.search,
       );
+      if (qjsBlockedState.value != null) {
+        // 重试会重新进入 loadNextPage，先回退本次预增的页码，避免跳页。
+        if (pageNumber.value > 1) pageNumber.value--;
+        return;
+      }
       if (items.length == previousCount || error.value.isNotEmpty) {
         hasNextPage.value = false;
       }
@@ -3734,6 +3794,7 @@ return __handler(MY_PARAMS);
     loading.value = true;
     loadingMessage.value = '加载中...';
     error.value = '';
+    qjsBlockedState.value = null;
     try {
       final skipPreRule =
           flags.has('#noPre#') || executionRule.url.contains('#noPre#');
@@ -3743,7 +3804,7 @@ return __handler(MY_PARAMS);
         page,
         skipPreRule: skipPreRule,
       )) {
-        final preResult = await runtime.execute(
+        final preResult = await _runRuntime(
           _buildExecutionContext(
             executionRule,
             type: HikerExecutionType.preHome,
@@ -3760,7 +3821,7 @@ return __handler(MY_PARAMS);
           return;
         }
       }
-      var result = await runtime.execute(
+      var result = await _runRuntime(
         _buildExecutionContext(
           executionRule,
           type: type,
@@ -3785,7 +3846,7 @@ return __handler(MY_PARAMS);
         skipPreRule: skipPreRule,
       )) {
         debugPrint('[Hiker] preRule 独立执行成功，但主规则引用其声明；启用兼容合并回退');
-        result = await runtime.execute(
+        result = await _runRuntime(
           _buildExecutionContext(
             executionRule,
             type: type,

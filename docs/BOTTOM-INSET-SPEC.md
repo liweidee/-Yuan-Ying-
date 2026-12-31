@@ -8,16 +8,42 @@
 2. 系统安全区、主底栏高度和视觉间距是三份不同数据，禁止混写。
 3. 同一份底部遮挡只允许处理一次，禁止外层和内层重复叠加。
 4. 所有高度必须来自实际布局或全局共享组件，禁止按整屏高度硬猜。
-5. 桌面端没有移动底栏和 iOS Home Indicator 时，不得套用移动端底栏高度或固定移动间距。
+5. 桌面端没有移动底栏和 iOS Home Indicator 时，不得套用移动端底栏高度或系统安全区；滚动列表仍保留 12dp 纯视觉呼吸间距。
 6. 悬浮底栏不占固定内容高度，不得按固定底栏处理。
 7. 弹窗、键盘、列表、WebView 各有统一入口，禁止在业务页面复制局部 helper。
+8. 页面是否位于主 Tab 必须由主 Shell 的显式作用域声明，禁止通过路由名、`isFirst` 或控制器注册状态猜测。
+9. 固定底栏已经覆盖系统底部安全区，安全区只能消费一次；无固定底栏的滚动内容取真实系统安全区与 `12dp` 视觉尾距的较大值，两者不相加。
+
+## 1A. 安全遮挡与滚动视觉尾距
+
+标准视觉间距统一使用 `Style.safeSpace` / `Style.bottomContentSpacing`，值为 `12dp`。
+
+“实际遮挡高度”和“滚动列表尾部留白”是两份数据，禁止用列表尾距代替视口几何计算：
+
+- 实际遮挡：固定底栏为实测总高度（已含系统安全区）；悬浮、隐藏和无固定底栏为真实系统安全区；桌面端为 0。WebView 视口、FAB 和覆盖层只读取该值。
+- 滚动尾距：固定底栏为“实测总高度 + 12dp”；无固定底栏为 `max(系统安全区, 12dp)`。桌面端不会凭空增加移动底栏高度，但仍保留 12dp 视觉呼吸间距。
+
+| 滚动内容场景 | Windows/macOS 桌面端 | iOS/Android 移动端 |
+|---|---:|---:|
+| 无固定底栏（含悬浮底栏、隐藏底栏、独立二级/三级路由） | 12dp | `max(系统底部安全区, 12dp)` |
+| 主 Tab 固定底栏 | 按是否实际显示底栏处理 | 底栏实测总高度（已含系统安全区）+ 12dp |
+| 模块自带固定底栏 | 底栏实测总高度 + 12dp | 底栏实测总高度（已含系统安全区）+ 12dp |
+| `Scaffold.bottomNavigationBar` 固定操作栏 | 12dp | 12dp，操作栏自身消费系统安全区 |
+| 覆盖式固定操作栏 | 操作栏基础高度 + 12dp | 操作栏基础高度 + 系统底部安全区 + 12dp |
+
+典型结果：iOS Home Indicator 为 34dp 时最终仍为 34dp，不会变成 46dp；桌面端和系统安全区为 0 的设备为 12dp。
+
+`MainBottomBarInsetsScope` 由 `MainPage` 显式包裹主 Tab 子树：固定底栏记录实测总高度，悬浮底栏和隐藏底栏记录为 0，同时单独提供真实系统底部安全区。独立路由不在该作用域中，因此不会误读主底栏。
 
 ## 2. 全局共享入口
 
 | 场景 | 唯一入口 |
 |---|---|
-| 独立设置/管理/帮助路由（非主路由 `/`） | `MainBottomBarInsets.standaloneContentPadding` |
-| 主路由上的浮层或页面需要读取真实底栏遮挡 | `MainBottomBarInsets.of(context)` |
+| 主 Shell 显式注入主 Tab 底部布局数据 | `MainBottomBarInsetsScope`（仅由 `MainPage` 创建） |
+| 主 Tab 可滚动内容 | `MainBottomBarInsets.contentPadding(context)` |
+| 独立设置/管理/帮助路由（非主 Shell 页面） | `MainBottomBarInsets.standaloneContentPadding(context)` |
+| 主 Tab 中仅需避让底栏本体的 WebView / FAB | `MainBottomBarInsets.of(context)` |
+| 需要读取真正固定底栏高度 | `MainBottomBarInsets.fixedBarHeightOf(context)` |
 | 主 Shell 内自带第二级底部栏的模块（Emby、Jellyfin、LX、WebDAV 等） | `BottomBarContentInsets(style: ..., child: ...)` 包裹正文，列表用 `BottomBarContentInsets.addToPadding` |
 | Hiker 主壳内嵌页面 | `HikerPageInsets.scrollBottom(context)` / `addToPadding` |
 | Hiker 内嵌网页视口 | `hikerPageViewportHeight(...)` |
@@ -31,24 +57,32 @@
 
 ### 3.1 独立路由页面
 
-由 `Get.to` / `Get.toNamed` 打开的设置、关于、帮助、管理、记录等页面，`ModalRoute.settings.name` 不是主路由 `/`。
-
-滚动内容底部统一使用不依赖路由判断的固定常量：
+由 `Get.to` / `Get.toNamed` 打开、且不属于主 Shell 主 Tab 的设置、关于、帮助、管理、记录等页面，滚动内容底部统一使用：
 
 ```dart
-MainBottomBarInsets.standaloneContentPadding
+MainBottomBarInsets.standaloneContentPadding(context)
 ```
 
-结果为标准 `12dp`：桌面端和移动端一致，不再叠加 iOS Home Indicator，也不读取主底栏高度。设置、关于、备份恢复、主题管理、开发者手册等均属于本类。
+结果为当前页面的系统底部安全区与 `12dp` 的较大值：
 
-独立页面禁止使用 `MainBottomBarInsets.contentPadding(context)`。该入口用于主 Shell 栏目并依赖路由与底栏状态判断；匿名跳转或嵌套路由可能让独立页面被误识别为主页面，从而在桌面端或移动端额外叠加底栏高度和 `16dp` 间距。
+- iOS 通常为 Home Indicator 约 `34dp`，Android 为系统手势条/导航栏实际高度；
+- 已有系统安全区时直接使用该值，不再加 `12dp`；
+- 桌面端没有移动安全区时仍保留 `12dp` 视觉尾距，不模拟移动底栏遮挡；
+- 不读取主底栏高度。
 
-该 `12dp` 是最后一项内容到可滚动区域底部的最终可见距离。列表不再在最后一个子项后追加 `SizedBox`、卡片底部 margin 或列表项底 padding；项目间距只能加在“非最后一项”，或由 `ListView.separated` 的 `separatorBuilder` 在项目之间生成。禁止用“列表 padding + 尾部子项间距”叠出 `20dp`、`32dp` 等不一致结果。
+该方法不通过路由名或 `isFirst` 判断页面类型。独立路由没有主 Shell 的 `MainBottomBarInsetsScope`，所以自然只读取系统安全区；不要把 `MainBottomBarInsets.contentPadding(context)` 用在独立路由中，该入口用于存在显式主 Shell 作用域的主 Tab。
 
-页面自带全宽固定操作栏时：
+不可滚动、由 `Column`/`Wrap` 直接占满页面的独立路由可以使用 `SafeArea(top: false, child: ...)` 保留同一份系统底部安全区；页面主体不要再额外追加底部 padding。
 
-- 操作栏外层使用 `SafeArea`；
-- 滚动列表避让“操作栏高度 + 系统底部安全区 + 12dp”。
+`max(系统安全区, 12dp)` 是最后一项内容到可滚动区域底部的最终可见距离。列表不再在最后一个子项后追加 `SizedBox`、卡片底部 margin 或列表项底 padding；项目间距只能加在“非最后一项”，或由 `ListView.separated` 的 `separatorBuilder` 在项目之间生成。禁止用“列表 padding + 尾部子项间距”叠出多余空白。
+
+页面自带覆盖式固定操作栏/FAB 时：
+
+- 操作栏背景可延伸到底部，但按钮内容使用真实系统底部安全区；
+- 滚动列表避让“操作栏基础高度 + 系统底部安全区 + 12dp”；
+- 不允许再单独叠加一次 `padding.bottom`，否则会形成双份系统安全区。
+
+若页面使用 `Scaffold.bottomNavigationBar` 布局自己的固定操作栏，Scaffold 已经把正文排到操作栏上方，操作栏自身再通过安全区 padding 覆盖 Home Indicator。此时正文只需 `Style.bottomContentSpacing`（12dp）与操作栏分隔，不得再调用 `standaloneContentPadding(context)`，否则会在操作栏上方重复出现一整份系统安全区。
 
 ### 3.2 应用主 Shell 内的模块页面
 
@@ -56,11 +90,14 @@ MainBottomBarInsets.standaloneContentPadding
 
 - 仅需读取全局底栏遮挡：`MainBottomBarInsets.of(context)`；
 - 浮在内容之上的操作条、FAB、Toast 等：使用同一实测值，不自行估算；
-- 页面内容滚动到末尾：按“固定底栏实测高度 + 规范视觉间距”处理；
-- 悬浮底栏：不追加固定底栏高度；
-- Windows/macOS 桌面主壳：不追加移动底栏高度。
+- 页面内容滚动到末尾：使用 `MainBottomBarInsets.contentPadding(context)`；
+- 固定底栏：`固定底栏实测总高度 + 12dp`；
+- 悬浮底栏、全屏或隐藏底栏：`max(系统底部安全区, 12dp)`，不再额外加 `12dp`；
+- Windows/macOS 桌面主壳：没有实际底栏遮挡，但滚动内容保留 `12dp` 视觉尾距。
 
-模块若确实拥有自己的二级底部控制栏，必须用 `BottomBarContentInsets` 包裹正文并通过 `BottomBarContentInsets.addToPadding` 计算滚动底部；悬浮样式由该组件统一返回 0 遮挡，禁止各页面再次读取 `MediaQuery.padding.bottom` 叠加。
+首页滚动收齐只属于首页：主 Shell 在首页开启收齐时把注入的固定底栏高度置为 0，滚动内容使用 `max(系统底部安全区, 12dp)`；其他主 Tab 不受该开关影响，仍按实际固定底栏避让。不要把收齐逻辑扩展到非首页。
+
+模块若确实拥有自己的二级底部控制栏，必须用 `BottomBarContentInsets` 包裹正文并通过 `BottomBarContentInsets.addToPadding` 计算滚动底部。固定栏统一为“底栏总高度 + 12dp”；悬浮栏为 `max(系统底部安全区, 12dp)`。`addToPadding` 会替换页面传入的底部 padding，避免调用页再叠加局部尾距。
 
 ### 3.3 Hiker 主壳内嵌页面
 
@@ -82,15 +119,15 @@ HikerPageInsets.scrollBottom(
 | Hiker 场景 | 底部留白 |
 |---|---|
 | iOS/Android 固定全局底栏 | 实测底栏高度（含系统安全区）+ 12dp |
-| iOS/Android 悬浮全局底栏 | 仅系统底部安全区，不追加 12dp |
-| 小程序二级页/详情页隐藏全局底栏 | 仅系统底部安全区，不追加 12dp；桌面端为 0 |
-| Windows/macOS 桌面主壳 | 0 |
+| iOS/Android 悬浮全局底栏 | `max(系统底部安全区, 12dp)` |
+| 小程序二级页/详情页隐藏全局底栏 | `max(系统底部安全区, 12dp)` |
+| Windows/macOS 桌面主壳 | 12dp 视觉尾距，无移动安全区 |
 | Hiker 固定操作栏且 `extendBody: true` | 操作栏高度 + 系统安全区 + 12dp |
-| Hiker 独立非主路由 | 与设置页一致，固定 12dp |
+| Hiker 独立非主路由 | `max(系统底部安全区, 12dp)` |
 
 二级页/详情页隐藏全局底栏后，普通列表由 `HikerPageInsets.scrollBottom`
-只保留系统底部安全区；整页 `x5_webview_single(auto)` 也必须按同一规则
-扣除系统底部安全区，不能只扣除已归零的主底栏高度。固定主底栏仍按其
+取系统底部安全区与 12dp 的较大值；整页 `x5_webview_single(auto)` 的几何
+视口仍按实际遮挡计算，不能把视觉尾距当成系统遮挡。固定主底栏仍按其
 实测高度（已含系统安全区）+ 12dp 处理，禁止再叠加一次系统安全区。
 
 ### 3.4 内嵌 WebView
@@ -102,6 +139,18 @@ WebView 高度必须取当前布局器给出的真实可用高度，禁止直接
 - 桌面端：按真实约束计算，无额外移动间距；
 - `auto` 整页 WebView、普通滚动容器中的 `screen-N`、`100%&&float` WebView 都必须保证滚到内部最大滚动位置时最后一项完整可见；
 - 不要同时依赖外层 Flutter 滚动和 iOS 平台视图内部滚动来“凑”最后一段，iOS 平台视图会优先消费手势。
+
+通用 `WebviewPage` 在 iOS 非全屏时需要让网页视口覆盖整个物理屏幕底部，允许页面从 Home Indicator 区域通栏滚动。此时只取消 Flutter 外层对 WebView 视口的底部安全区内缩，并把 `contentInsetAdjustmentBehavior` 显式固定为 `NEVER`，避免平台滚动视图再次自动追加安全区；页面内悬浮资源按钮等交互控件仍必须位于系统安全区上方。Android、桌面端和全屏切换前的既有底部行为不得随之改变。
+
+通用 `WebviewPage` 不调用列表使用的 `contentPadding` / `standaloneContentPadding`，因此不会应用 12dp 最小视觉尾距：
+
+| `WebviewPage` 非全屏 | Windows/macOS 桌面端 | Android | iOS |
+|---|---:|---:|---:|
+| WebView 视口底部内缩 | 0 | 实际系统底部安全区 | 0（按要求通栏滚到物理底部） |
+| 资源 FAB / 覆盖按钮额外避让 | 0 | 实际系统底部安全区 | 实际系统底部安全区 |
+| 列表 12dp 最小视觉尾距 | 不适用 | 不适用 | 不适用 |
+
+也就是说，新增的 12dp 只用于 Flutter 原生列表/滚动内容的最后一项留白，不会改变 WebView 视口高度、FAB 定位或底栏背景的延伸范围。壁纸模式下的底栏毛玻璃仍由原 `extendBody`、背景透传和 `BackdropFilter` 负责，不由该视觉尾距控制。
 
 ## 4. 底部弹窗规范
 
@@ -227,9 +276,11 @@ constraints: Style.dialogMaxWidthConstraints
 ## 5. 禁止写法
 
 - 新增页面直接写死 `bottom: 12` 来冒充固定底栏避让；
-- 对所有平台统一追加 `+12`；
+- 对所有平台、所有页面类型统一追加 `+12`；
+- 独立二级/三级路由固定写 `12dp` 来代替真实系统底部安全区；
 - 桌面端或悬浮底栏读取固定底栏高度；
 - 在独立设置子页使用主栏目动态 `MainBottomBarInsets.contentPadding(context)`；
+- 通过路由名称、`isFirst` 或控制器是否注册来猜页面是否属于主 Shell；
 - 已经使用 `MainBottomBarInsets.of` / `BottomBarContentInsets.of` 后又叠加 `MediaQuery.padding.bottom`；
 - 弹窗内部再次加上主页面底栏高度；
 - 外层已避让键盘后，内部 `Scaffold` 再按同一 `viewInsets` 收缩；
@@ -249,13 +300,19 @@ constraints: Style.dialogMaxWidthConstraints
 
 - [ ] 页面归类正确：独立路由 / 主 Shell / Hiker 内嵌 / 模块二级底部栏；
 - [ ] 使用了表中对应的唯一共享 API；
-- [ ] iOS 固定底栏：最后一项完整位于底栏上方；
-- [ ] iOS 悬浮底栏：未按固定底栏追加高度；
-- [ ] Windows/macOS 桌面端：没有移动底栏高度或多余固定间距；
-- [ ] 独立设置路由：桌面与移动端均为标准 12dp；
-- [ ] 独立设置页最后一项到列表底部总距离为 12dp，末尾没有额外的 `SizedBox` 或列表项底边距；
+- [ ] 主 Tab 固定底栏：最后一项位于底栏总高度 + 12dp 之上；
+- [ ] 主 Tab 悬浮/隐藏底栏：滚动尾距为 `max(系统底部安全区, 12dp)`，未额外叠加 12dp；
+- [ ] Windows/macOS 桌面端：没有移动底栏或安全区高度，但滚动列表保留 12dp 视觉尾距；
+- [ ] 独立设置路由：滚动尾距为 `max(系统底部安全区, 12dp)`；
+- [ ] 使用 `Scaffold.bottomNavigationBar` 固定操作栏的页面：正文只保留 12dp 分隔，操作栏自身消费系统安全区；
+- [ ] 独立设置页末尾没有额外的 `SizedBox`、卡片 margin 或列表项底 padding；
+- [ ] 同一份系统安全区没有被外层 `SafeArea`、`padding.bottom` 和内层 API 重复消费；
+- [ ] 首页底栏收齐开关未影响非首页主 Tab；
+- [ ] 模块自有底栏：固定样式为实测高度 + 12dp，悬浮样式为 `max(系统底部安全区, 12dp)`；
+- [ ] WebView 视口、FAB 等几何避让没有误用列表的最小 12dp 视觉尾距；
 - [ ] 固定操作栏页面：内容不会被操作栏或 Home Indicator 遮挡；
 - [ ] 内嵌 WebView：可滚到真正底部，末尾无隐藏区域；
+- [ ] 通用 `WebviewPage`：仅 iOS 非全屏让视口通栏到底，悬浮交互控件仍在安全区内；
 - [ ] 底部弹窗拖拽条：复用公共组件，40×4dp、顶部 12dp、手柄到标题 12dp；
 - [ ] 底部弹窗：短内容不足 65% 自适应、足够时封顶 65% 并内部滚动；
 - [ ] 可拖拽弹窗：初始 0.65、最小 0.40、最大 0.85；可调整高度时拖动手柄才能改变高度；
@@ -289,6 +346,9 @@ Hiker 适配实现：
 
 参考测试：
 
+- `test/common/widgets/bottom_bar_insets_test.dart`
+- `test/modules/main/main_page_insets_test.dart`
+- `test/modules/webview/webview_page_insets_test.dart`
 - `test/modules/hiker/hiker_page_insets_test.dart`
 - `test/modules/hiker/hiker_workspace_ui_test.dart`
 - `test/modules/hiker/hiker_manual_test.dart`

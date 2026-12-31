@@ -479,6 +479,7 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
               theme: theme,
               ruleStore: controller.ruleStore,
               activityStore: controller.activityStore,
+              qjsPluginStateProvider: widget.qjsPluginStateProvider,
               onOpenItem: _openHomeItem,
               onOpenUrl: _openHomeUrl,
               onThemeChanged: controller.updateDisplayedTheme,
@@ -622,6 +623,7 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
         'mode': request.mode,
         'rules': request.rules,
         'runtimeFactory': widget.runtimeFactory,
+        'qjsPluginStateProvider': widget.qjsPluginStateProvider,
       },
     );
   }
@@ -724,6 +726,7 @@ class _HikerWorkspacePageState extends State<HikerWorkspacePage>
       key: ValueKey('hiker-workspace-$title-${_sessionEpoch++}'),
       rule: rule,
       runtime: widget.runtimeFactory?.call(),
+      qjsPluginStateProvider: widget.qjsPluginStateProvider,
       initialImportHandoffUrl: handoff?.url ?? '',
       initialImportHandoffTitle: handoff?.itemTitle ?? '云口令导入',
       embeddedInWorkspace: true,

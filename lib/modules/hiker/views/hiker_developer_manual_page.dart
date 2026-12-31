@@ -158,11 +158,11 @@ class _HikerDeveloperManualPageState extends State<HikerDeveloperManualPage> {
               : hits.isEmpty
               ? const Center(child: Text('没有匹配内容'))
               : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(
+                  padding: EdgeInsets.fromLTRB(
                     12,
                     0,
                     12,
-                    MainBottomBarInsets.standaloneContentPadding,
+                    MainBottomBarInsets.standaloneContentPadding(context),
                   ),
                   itemCount: hits.length,
                   itemBuilder: (context, index) {
@@ -237,11 +237,11 @@ class _ManualCategoryView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         12,
         10,
         12,
-        MainBottomBarInsets.standaloneContentPadding,
+        MainBottomBarInsets.standaloneContentPadding(context),
       ),
       itemCount: category.sections.length,
       itemBuilder: (context, index) {

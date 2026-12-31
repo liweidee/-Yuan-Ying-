@@ -37,11 +37,11 @@ class SmbServerConfigPage extends StatelessWidget {
           return _emptyState(context, cs, () => _openForm(context, c));
         }
         return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             Style.safeSpace,
             Style.safeSpace,
             Style.safeSpace,
-            MainBottomBarInsets.standaloneContentPadding,
+            MainBottomBarInsets.standaloneContentPadding(context),
           ),
           itemCount: c.servers.length,
           separatorBuilder: (_, __) => const SizedBox(height: 8),

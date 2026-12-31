@@ -42,42 +42,7 @@ class MainController extends GetxController {
 
   final RxInt navStyleVersion = 0.obs;
 
-  final RxDouble bottomBarHeight = 56.0.obs;
-
   bool get needsCorrection => hideTopBar.value;
-
-  /// 非首页主 Tab 内容需要避让的移动端底栏高度。
-  ///
-  /// 非首页底栏不参与滚动收齐，因此该值不能受 hideBottomBar 开关影响。
-  /// 桌面端导航在左侧；全屏或悬浮底栏不需要增加内容尾部间距。
-  double get bottomContentInset {
-    // 让读取该值的 Obx 同时跟随底栏样式变化。
-    final _ = navStyleVersion.value;
-    if (!useBottomNav.value ||
-        isWebFullscreen.value ||
-        isBrowserFullscreen.value ||
-        (isHikerSecondaryPageVisible.value &&
-            selectedIndex.value >= 0 &&
-            selectedIndex.value < navigationBars.length &&
-            navigationBars[selectedIndex.value] == NavigationBarType.hiker) ||
-        currentNavBarStyle == NavigationBarStyle.floating) {
-      return 0.0;
-    }
-    return bottomBarHeight.value;
-  }
-
-  /// 首页底栏会随首页滚动收齐，继续沿用首页原有的开关判断。
-  double get homeBottomContentInset {
-    final _ = navStyleVersion.value;
-    if (!useBottomNav.value ||
-        isWebFullscreen.value ||
-        isBrowserFullscreen.value ||
-        hideBottomBar.value ||
-        currentNavBarStyle == NavigationBarStyle.floating) {
-      return 0.0;
-    }
-    return bottomBarHeight.value;
-  }
 
   // ============================================================
   // Web Tab 全屏状态（供 MainPage 隐藏/恢复导航栏）

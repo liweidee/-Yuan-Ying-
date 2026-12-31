@@ -163,11 +163,13 @@ class _HikerContentRecordsPageState extends State<HikerContentRecordsPage> {
                           ),
                         )
                       : ListView.separated(
-                          padding: const EdgeInsets.fromLTRB(
+                          padding: EdgeInsets.fromLTRB(
                             12,
                             0,
                             12,
-                            MainBottomBarInsets.standaloneContentPadding,
+                            MainBottomBarInsets.standaloneContentPadding(
+                              context,
+                            ),
                           ),
                           itemCount: records.length,
                           separatorBuilder: (_, _) => const SizedBox(height: 8),

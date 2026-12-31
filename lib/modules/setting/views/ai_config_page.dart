@@ -3,7 +3,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
-import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 
 import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
@@ -211,7 +210,7 @@ class _AiConfigPageState extends State<AiConfigPage> {
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          MainBottomBarInsets.standaloneContentPadding,
+          Style.bottomContentSpacing,
         ),
         children: [
           // ===== 顶部：打开 AI 助手 =====

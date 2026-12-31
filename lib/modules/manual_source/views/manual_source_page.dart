@@ -349,11 +349,11 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
 
       if (!_ctrl.canReorder) {
         return ListView.separated(
-          padding: const EdgeInsets.fromLTRB(
+          padding: EdgeInsets.fromLTRB(
             Style.safeSpace,
             Style.safeSpace,
             Style.safeSpace,
-            MainBottomBarInsets.standaloneContentPadding,
+            MainBottomBarInsets.standaloneContentPadding(context),
           ),
           itemCount: list.length,
           separatorBuilder: (_, __) => const SizedBox(height: Style.cardSpace),
@@ -362,11 +362,11 @@ class _ManualSourcePageState extends State<ManualSourcePage> {
       }
 
       return ReorderableListView.builder(
-        padding: const EdgeInsets.fromLTRB(
+        padding: EdgeInsets.fromLTRB(
           Style.safeSpace,
           Style.safeSpace,
           Style.safeSpace,
-          MainBottomBarInsets.standaloneContentPadding,
+          MainBottomBarInsets.standaloneContentPadding(context),
         ),
         buildDefaultDragHandles: false,
         itemCount: list.length,

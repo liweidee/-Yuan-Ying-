@@ -22,6 +22,7 @@ import 'package:yuanying/modules/action/widgets/action_renderer.dart';
 import 'package:yuanying/common/widgets/marquee.dart';
 import 'package:yuanying/modules/push/views/push_dialog.dart';
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/services/search_filter_service.dart';
 import 'package:yuanying/utils/storage.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -1054,7 +1055,7 @@ class _HomePageState extends CommonPageState<HomePage>
     final mainController = Get.find<MainController>();
     // navigationBarStyle 本身来自 StorageManager，通过版本号建立响应式依赖。
     final _ = mainController.navStyleVersion.value;
-    final bottomContentInset = mainController.homeBottomContentInset;
+    final bottomContentPadding = MainBottomBarInsets.contentPadding(context);
 
     // -------- 顶部栏 --------
     final Widget topBarContent = _buildTopBarContent(theme);
@@ -1252,7 +1253,7 @@ class _HomePageState extends CommonPageState<HomePage>
           return RecommendPage(
             data: controller.recommendList,
             onVideoTap: _navigateToDetail,
-            bottomContentInset: bottomContentInset,
+            bottomContentPadding: bottomContentPadding,
           );
         }
         final ctrl = controller.getOrCreateController(category.typeId);
@@ -1260,7 +1261,7 @@ class _HomePageState extends CommonPageState<HomePage>
           key: ValueKey('${siteKey}_${category.typeId}'),
           controller: ctrl!,
           onVideoTap: _navigateToDetail,
-          bottomContentInset: bottomContentInset,
+          bottomContentPadding: bottomContentPadding,
         );
       }).toList(),
     );
