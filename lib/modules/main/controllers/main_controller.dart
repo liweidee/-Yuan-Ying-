@@ -113,6 +113,7 @@ class MainController extends GetxController {
   // ============================================================
 
   void setNavBarConfig({bool preserveSelection = false}) {
+    _migrateIosCloudNavigation();
     final previousType =
         preserveSelection &&
             selectedIndex.value >= 0 &&
@@ -128,7 +129,6 @@ class MainController extends GetxController {
       savedSort: savedSort,
       seenIndices: seenSet,
     );
-    // iOS 不提供插件中心与本地 pan-driver，保持纯在线推送，不展示网盘模块。
     navigationBars.removeWhere(
       (type) => !navigationBarAvailableOnPlatform(type, defaultTargetPlatform),
     );
@@ -163,6 +163,31 @@ class MainController extends GetxController {
         : SettingPref.defaultHomePage;
     final index = navigationBars.indexOf(targetPage);
     selectedIndex.value = index >= 0 ? index : 0;
+  }
+
+  /// 旧版 iOS 会把可用的网盘入口从持久化排序中删除。升级后只恢复一次，
+  /// 用户随后在导航栏设置中主动隐藏时不会再次被加回。
+  void _migrateIosCloudNavigation() {
+    if (defaultTargetPlatform != TargetPlatform.iOS) return;
+    final completed = StorageManager.getSetting<int>(
+      SettingBoxKey.cloudIosNavigationMigration,
+    );
+    if (completed == 1) return;
+
+    final saved = SettingPref.navBarSort;
+    if (saved != null) {
+      final restored = restoreSavedNavigationBarType(
+        saved,
+        NavigationBarType.cloud,
+      );
+      if (restored.length != saved.length ||
+          [
+            for (var i = 0; i < restored.length; i++) restored[i] != saved[i],
+          ].any((different) => different)) {
+        SettingPref.navBarSort = restored;
+      }
+    }
+    StorageManager.setSetting(SettingBoxKey.cloudIosNavigationMigration, 1);
   }
 
   @override

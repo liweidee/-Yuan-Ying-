@@ -14,6 +14,9 @@ enum PanBackendPolicy {
 
 enum PanBackend { local, online }
 
+/// “本地模式”的具体执行器。Android/Windows 使用 pan-driver，iOS 使用内置网盘。
+enum PanLocalExecutor { panDriver, builtInCloud }
+
 enum PanRouteReason {
   localUnsupportedPlatform,
   localNotInstalled,
@@ -23,6 +26,7 @@ enum PanRouteReason {
   localProviderUnsupported,
   localOperationUnsupported,
   localLoginRequired,
+  builtInCloudUnsupported,
   onlineNotConfigured,
   onlineInvalidApi,
   bothUnavailable,
@@ -43,6 +47,8 @@ class PanBackendAvailability {
     this.localOperationSupported = false,
     this.localRequiresAccount = false,
     this.localAccountAvailable = false,
+    this.supportsBuiltInCloud = false,
+    this.builtInCloudAvailable = false,
     this.onlineConfigured = false,
     this.onlineApiValid = false,
   });
@@ -56,6 +62,8 @@ class PanBackendAvailability {
   final bool localOperationSupported;
   final bool localRequiresAccount;
   final bool localAccountAvailable;
+  final bool supportsBuiltInCloud;
+  final bool builtInCloudAvailable;
   final bool onlineConfigured;
   final bool onlineApiValid;
 
@@ -94,9 +102,20 @@ class PanRouteResult {
     this.reason,
     this.localReason,
     this.onlineReason,
+    this.localExecutor,
   });
 
-  const PanRouteResult.local() : this._(backend: PanBackend.local);
+  const PanRouteResult.local()
+    : this._(
+        backend: PanBackend.local,
+        localExecutor: PanLocalExecutor.panDriver,
+      );
+
+  const PanRouteResult.builtInCloud()
+    : this._(
+        backend: PanBackend.local,
+        localExecutor: PanLocalExecutor.builtInCloud,
+      );
 
   const PanRouteResult.online() : this._(backend: PanBackend.online);
 
@@ -114,10 +133,12 @@ class PanRouteResult {
   final PanRouteReason? reason;
   final PanRouteReason? localReason;
   final PanRouteReason? onlineReason;
+  final PanLocalExecutor? localExecutor;
 
   bool get isLocal => backend == PanBackend.local;
   bool get isOnline => backend == PanBackend.online;
   bool get isUnavailable => backend == null;
+  bool get usesBuiltInCloud => localExecutor == PanLocalExecutor.builtInCloud;
 }
 
 abstract final class PanBackendRouter {
@@ -125,6 +146,13 @@ abstract final class PanBackendRouter {
     required PanBackendPolicy policy,
     required PanBackendAvailability availability,
   }) {
+    if (availability.supportsBuiltInCloud) {
+      return _selectBuiltInCloud(
+        policy: policy,
+        availability: availability,
+      );
+    }
+
     // 不支持本地驱动的平台不展示策略，并且永远按仅在线执行。
     if (!availability.supportsLocalPlatform) {
       return availability.onlineAvailable
@@ -166,6 +194,47 @@ abstract final class PanBackendRouter {
           reason: PanRouteReason.bothUnavailable,
           localReason: availability.localUnavailableReason,
           onlineReason: availability.onlineUnavailableReason,
+        );
+    }
+  }
+
+  static PanRouteResult _selectBuiltInCloud({
+    required PanBackendPolicy policy,
+    required PanBackendAvailability availability,
+  }) {
+    final builtInReason = availability.builtInCloudAvailable
+        ? null
+        : PanRouteReason.builtInCloudUnsupported;
+    final onlineReason = availability.onlineUnavailableReason;
+
+    switch (policy) {
+      case PanBackendPolicy.onlineOnly:
+        return availability.onlineAvailable
+            ? const PanRouteResult.online()
+            : PanRouteResult.unavailable(
+                reason: onlineReason ?? PanRouteReason.bothUnavailable,
+                localReason: builtInReason,
+                onlineReason: onlineReason,
+              );
+      case PanBackendPolicy.localOnly:
+        return availability.builtInCloudAvailable
+            ? const PanRouteResult.builtInCloud()
+            : PanRouteResult.unavailable(
+                reason: builtInReason ?? PanRouteReason.bothUnavailable,
+                localReason: builtInReason,
+                onlineReason: onlineReason,
+              );
+      case PanBackendPolicy.auto:
+        if (availability.builtInCloudAvailable) {
+          return const PanRouteResult.builtInCloud();
+        }
+        if (availability.onlineAvailable) {
+          return const PanRouteResult.online();
+        }
+        return PanRouteResult.unavailable(
+          reason: PanRouteReason.bothUnavailable,
+          localReason: builtInReason,
+          onlineReason: onlineReason,
         );
     }
   }

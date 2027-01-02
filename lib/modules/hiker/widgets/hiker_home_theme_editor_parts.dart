@@ -15,13 +15,14 @@ class HikerHomeThemeModeTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Container(
-      height: 42,
-      padding: const EdgeInsets.all(3),
+      height: 46,
+      padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
         color: colors.surfaceContainerHighest,
         borderRadius: Style.mdRadius,
       ),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
             child: _ThemeModeTab(
@@ -31,7 +32,7 @@ class HikerHomeThemeModeTabs extends StatelessWidget {
               onTap: () => onChanged(false),
             ),
           ),
-          const SizedBox(width: 3),
+          const SizedBox(width: 2),
           Expanded(
             child: _ThemeModeTab(
               label: '主题设置',
@@ -66,10 +67,11 @@ class _ThemeModeTab extends StatelessWidget {
       button: true,
       selected: selected,
       child: Material(
-        color: selected ? colors.surface : Colors.transparent,
+        color: selected
+            ? colors.primaryContainer.withValues(alpha: 0.72)
+            : Colors.transparent,
         borderRadius: Style.mdRadius,
-        elevation: selected ? 0.5 : 0,
-        shadowColor: colors.shadow.withValues(alpha: 0.25),
+        elevation: 0,
         child: InkWell(
           borderRadius: Style.mdRadius,
           onTap: onTap,

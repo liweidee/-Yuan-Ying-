@@ -17,6 +17,7 @@ import '../domain/public_share_route.dart';
 import '../domain/links.dart';
 import '../domain/models.dart';
 import '../domain/ed2k.dart';
+import 'package:yuanying/modules/net_cloud/services/cloud_share_resolver.dart';
 import 'cloud_command_page.dart';
 import '../platform/file_access.dart';
 import '../platform/qr_image.dart';
@@ -66,12 +67,7 @@ class ParsePageState extends State<ParsePage> {
   RequestScope? _request;
   ParsedLink? get current => links.elementAtOrNull(selected);
   bool _publicRoute(CloudPlatform? platform) =>
-      platform != null &&
-      widget.services.parserRules.publicParsingAllowed(platform) &&
-      PublicShareRoute.platforms.contains(platform) &&
-      (platform == CloudPlatform.baidu ||
-          widget.services.parserRules.configured) &&
-      widget.services.parserRules.publicPreferred(platform);
+      CloudShareResolver.usesPublicRoute(widget.services, platform);
   bool _showParser(ParsedLink? link) =>
       link != null &&
       link.kind == LinkKind.cloudShare &&
@@ -386,7 +382,6 @@ class ParsePageState extends State<ParsePage> {
     _parserPasswordGrant = null;
     _progress.clear();
     final link = current;
-    final watch = Stopwatch()..start();
     DiagnosticLog.event(
       'parse.start',
       fields: {'kind': link?.kind.name, 'platform': link?.platform?.name},
@@ -438,13 +433,7 @@ class ParsePageState extends State<ParsePage> {
       }
       final platform = link.platform!;
       widget.services.control.checkCloud(platform);
-      if (!_publicRoute(platform) &&
-          (platform.shareRequiresAccount ||
-              platform == CloudPlatform.baidu && !_publicRoute(platform)) &&
-          !LoginCredentials.stored(
-            platform,
-            widget.services.vault.credential(platform),
-          )) {
+      if (CloudShareResolver.requiresLogin(widget.services, platform)) {
         if (!await _offerLogin(platform, generation)) {
           if (_current(generation)) {
             setState(() {
@@ -456,72 +445,20 @@ class ParsePageState extends State<ParsePage> {
         }
       }
       if (!_current(generation)) return;
-      final revision = widget.services.vault.credential(platform)?.updatedAt;
       final scope = _request = RequestScope();
-      void checkpoint() {
-        widget.services.control.checkCloud(platform);
-        require(_current(generation) && !scope.token.isCancelled, '解析已取消');
-        require(
-          widget.services.vault.credential(platform)?.updatedAt == revision,
-          '账号已变化，请点击开始解析重新读取',
-        );
-      }
-
-      setState(() => stage = '正在验证分享链接…');
-      final parserHub = widget.services.parserRules;
-      final parserSite = _publicRoute(platform) && parserHub.configured
-          ? await scope.run(
-              () => RequestScope.cancellable(
-                parserHub.forNewShare(platform: platform),
-              ),
-            )
-          : null;
-      checkpoint();
-      final result = await scope
-          .run(
-            () => _progress.run(() async {
-              final session = await widget.services.cloud.share(
-                link,
-                preferQuarkMobileTransfer: false,
-                baiduRoute: _publicRoute(platform)
-                    ? BaiduShareRoute.publicParser
-                    : BaiduShareRoute.account,
-                parserSiteId: parserSite?.id,
-                parserPasswordGrant: passwordGrant,
-                ctfileProof: ctfileProof,
-              );
-              checkpoint();
-              setState(() => stage = '正在读取文件列表…');
-              final files = await widget.services.cloud.listPage(
-                session,
-                session.rootId,
-              );
-              checkpoint();
-              return (session, files);
-            }),
-          )
-          .timeout(
-            parserSite?.rule.shareTimeout ?? const Duration(seconds: 90),
-            onTimeout: () {
-              scope.cancel();
-              throw const AppException('解析超时，请检查网络后重试');
-            },
-          );
-      checkpoint();
-      DiagnosticLog.event(
-        'parse.ready',
-        fields: {
-          'platform': platform.name,
-          'count': result.$2.files.length,
-          'elapsedMs': watch.elapsedMilliseconds,
-        },
+      final result = await _progress.run(
+        () => CloudShareResolver.resolve(
+          services: widget.services,
+          link: link,
+          parserPasswordGrant: passwordGrant,
+          ctfileProof: ctfileProof,
+          scope: scope,
+          onStage: (value) {
+            if (_current(generation)) setState(() => stage = value);
+          },
+        ),
       );
-      widget.services.rememberInBackground(
-        link,
-        title: result.$1.title,
-        itemCount: result.$2.files.length,
-      );
-      checkpoint();
+      if (!_current(generation)) return;
       _request = null;
       setState(() {
         working = false;
@@ -533,9 +470,9 @@ class ParsePageState extends State<ParsePage> {
         MaterialPageRoute(
           builder: (_) => BrowserPage(
             widget.services,
-            result.$1,
-            initialItems: result.$2.files,
-            initialCursor: result.$2.nextCursor,
+            result.session,
+            initialItems: result.files.files,
+            initialCursor: result.files.nextCursor,
           ),
         ),
       );

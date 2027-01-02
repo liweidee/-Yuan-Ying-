@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
@@ -638,7 +639,15 @@ class _StyleSettingState extends State<StyleSetting> {
       builder: (context) => SelectDialog<NavigationBarType>(
         title: '首页启动页',
         value: SettingPref.defaultHomePage,
-        values: navigationBarDisplayOrder.map((e) => (e, e.label)).toList(),
+        values: navigationBarDisplayOrder
+            .where(
+              (e) => navigationBarAvailableOnPlatform(
+                e,
+                defaultTargetPlatform,
+              ),
+            )
+            .map((e) => (e, e.label))
+            .toList(),
       ),
     );
     if (res != null) {

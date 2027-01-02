@@ -145,6 +145,9 @@ abstract final class SettingBoxKey {
   static const String mobileNavMaxSlots = 'mobileNavMaxSlots';
   // 导航栏编辑时保存的全部枚举值快照，用于区分"用户主动取消"和"新版本新增枚举"
   static const String navBarSeenValues = 'navBarSeenValues';
+  // iOS 曾因平台限制自动移除网盘 Tab；升级后按版本恢复一次，之后尊重用户隐藏选择。
+  static const String cloudIosNavigationMigration =
+      'cloud_ios_navigation_migration_v1';
   static const String directExitOnBack = 'directExitOnBack';
   static const String smallCardWidth = 'smallCardWidth';
   static const String recommendCardWidth = 'recommendCardWidth';

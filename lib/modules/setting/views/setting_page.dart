@@ -71,7 +71,7 @@ class SettingPage extends StatelessWidget {
               ),
               const SizedBox(height: 8),
             ],
-            if (Platform.isWindows || Platform.isAndroid) ...[
+            if (Platform.isWindows || Platform.isAndroid || Platform.isIOS) ...[
               _buildSettingItem(
                 context: context,
                 icon: Icons.cloud_outlined,
@@ -80,6 +80,8 @@ class SettingPage extends StatelessWidget {
                 onTap: () => Get.toNamed(AppPages.cloudSettings),
               ),
               const SizedBox(height: 8),
+            ],
+            if (Platform.isWindows || Platform.isAndroid) ...[
               _buildSettingItem(
                 context: context,
                 icon: Icons.code,

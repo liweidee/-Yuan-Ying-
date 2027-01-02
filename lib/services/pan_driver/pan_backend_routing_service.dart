@@ -1,5 +1,7 @@
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 
+import 'package:yuanying/modules/net_cloud/services/net_cloud_share_capability.dart';
 import 'package:yuanying/services/pan_driver/pan_account_repository.dart';
 import 'package:yuanying/services/pan_driver/pan_backend_router.dart';
 import 'package:yuanying/services/pan_driver/pan_driver_catalog.dart';
@@ -16,10 +18,13 @@ class PanBackendRoutingService {
     PanAccountRepository? accounts,
     PanSettings? settings,
     PanDriverCredentialBridge? credentials,
+    bool? builtInCloudPlatform,
   }) : catalog = catalog ?? PanDriverCatalog(),
        accounts = accounts ?? PanAccountRepository.instance,
        settings = settings ?? PanSettings.instance,
-       credentials = credentials ?? PanDriverCredentialBridge();
+       credentials = credentials ?? PanDriverCredentialBridge(),
+       _builtInCloudPlatform =
+           builtInCloudPlatform ?? defaultTargetPlatform == TargetPlatform.iOS;
 
   static final PanBackendRoutingService instance = PanBackendRoutingService();
 
@@ -27,17 +32,32 @@ class PanBackendRoutingService {
   final PanAccountRepository accounts;
   final PanSettings settings;
   final PanDriverCredentialBridge credentials;
+  final bool _builtInCloudPlatform;
 
   Future<PanRouteResult> select({
     required PanOperation operation,
     required String provider,
   }) async {
     final policy = settings.backendPolicy.value;
+    final online = _onlineState();
+    if (_builtInCloudPlatform) {
+      return PanBackendRouter.select(
+        policy: policy,
+        availability: PanBackendAvailability(
+          supportsBuiltInCloud: true,
+          builtInCloudAvailable: NetCloudShareCapability.supportsShareParsing(
+            provider,
+          ),
+          onlineConfigured: online.configured,
+          onlineApiValid: online.valid,
+        ),
+      );
+    }
+
     final runtime = await PanDriverRuntime.inspect();
     if (policy != PanBackendPolicy.onlineOnly && runtime.platformSupported) {
       await credentials.ensureInitialized();
     }
-    final online = _onlineState();
 
     var providerSupported = false;
     var operationSupported = false;

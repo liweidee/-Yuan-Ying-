@@ -102,11 +102,14 @@ const List<NavigationBarType> navigationBarDisplayOrder = [
 const int maxMobileNavSlots = 8;
 const int minMobileNavSlots = 5;
 
-/// 不支持的平台不展示仅用于本地插件能力的入口。
+/// 返回导航项是否可在当前平台展示。
+///
+/// 网盘的内置解析、文件列表和播放能力不依赖 `pan-driver`；本地驱动不可用时
+/// 只影响推送后端选择，不能据此隐藏整个平台入口。
 bool navigationBarAvailableOnPlatform(
   NavigationBarType type,
   TargetPlatform platform,
-) => !(type == NavigationBarType.cloud && platform == TargetPlatform.iOS);
+) => true;
 
 enum MobileNavEntryKind { tab, more }
 
@@ -275,6 +278,39 @@ List<NavigationBarType> resolveNavigationBarOrder({
   return merged.isEmpty
       ? List<NavigationBarType>.of(navigationBarDisplayOrder)
       : merged;
+}
+
+/// 将一次平台迁移需要恢复的入口放回已保存的导航栏排序。
+///
+/// 已存在时保持原位置；缺失时优先放在默认顺序中它前一个仍可见的入口之后，
+/// 其次放在后一个仍可见的入口之前。该函数不改变用户对其他入口的排序和选择。
+List<int> restoreSavedNavigationBarType(
+  List<int> savedSort,
+  NavigationBarType type, {
+  List<NavigationBarType> displayOrder = navigationBarDisplayOrder,
+}) {
+  final restored = List<int>.of(savedSort);
+  if (restored.contains(type.index)) return restored;
+
+  final displayIndex = displayOrder.indexOf(type);
+  if (displayIndex < 0) return restored;
+
+  for (var i = displayIndex - 1; i >= 0; i--) {
+    final position = restored.indexOf(displayOrder[i].index);
+    if (position >= 0) {
+      restored.insert(position + 1, type.index);
+      return restored;
+    }
+  }
+  for (var i = displayIndex + 1; i < displayOrder.length; i++) {
+    final position = restored.indexOf(displayOrder[i].index);
+    if (position >= 0) {
+      restored.insert(position, type.index);
+      return restored;
+    }
+  }
+  restored.add(type.index);
+  return restored;
 }
 
 /// 导航栏样式（移动端）

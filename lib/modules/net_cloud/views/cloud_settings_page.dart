@@ -88,47 +88,44 @@ class _CloudSettingsPageState extends State<CloudSettingsPage> {
         children: [
           _sectionTitle(context, '网盘推送'),
           const SizedBox(height: 8),
-          if (ios)
-            _card(
-              context,
-              const ListTile(
-                title: Text('仅在线'),
-                subtitle: Text('iOS 使用 push_agent 推送播放'),
-              ),
-            )
-          else ...[
-            Obx(
-              () => SegmentedButton<PanBackendPolicy>(
-                segments: const [
-                  ButtonSegment(
-                    value: PanBackendPolicy.auto,
-                    label: Text('自动'),
-                  ),
-                  ButtonSegment(
-                    value: PanBackendPolicy.localOnly,
-                    label: Text('仅本地'),
-                  ),
-                  ButtonSegment(
-                    value: PanBackendPolicy.onlineOnly,
-                    label: Text('仅在线'),
-                  ),
-                ],
-                selected: {_pan.backendPolicy.value},
-                onSelectionChanged: (value) => _setPolicy(value.single),
-              ),
+          Obx(
+            () => SegmentedButton<PanBackendPolicy>(
+              segments: const [
+                ButtonSegment(
+                  value: PanBackendPolicy.auto,
+                  label: Text('自动'),
+                ),
+                ButtonSegment(
+                  value: PanBackendPolicy.localOnly,
+                  label: Text('仅本地'),
+                ),
+                ButtonSegment(
+                  value: PanBackendPolicy.onlineOnly,
+                  label: Text('仅在线'),
+                ),
+              ],
+              selected: {_pan.backendPolicy.value},
+              onSelectionChanged: (value) => _setPolicy(value.single),
             ),
-            const SizedBox(height: 8),
-            Text(
-              switch (_pan.backendPolicy.value) {
-                PanBackendPolicy.auto =>
-                  '本地 pan-driver 可用时使用本地，否则使用 push_agent。',
-                PanBackendPolicy.localOnly =>
-                  '始终使用本地 pan-driver，缺少插件、服务或账号时阻止播放。',
-                PanBackendPolicy.onlineOnly => '始终使用 push_agent，不读取本地网盘账号。',
-              },
-              style: TextStyle(color: colors.onSurfaceVariant, height: 1.4),
-            ),
-          ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            switch (_pan.backendPolicy.value) {
+              PanBackendPolicy.auto =>
+                ios
+                    ? '优先使用内置网盘解析；暂不支持时使用 push_agent。'
+                    : '本地 pan-driver 可用时使用本地，否则使用 push_agent。',
+              PanBackendPolicy.localOnly =>
+                ios
+                    ? '使用内置网盘解析分享链接并进入文件列表，不依赖 pan-driver。'
+                    : '始终使用本地 pan-driver，缺少插件、服务或账号时阻止播放。',
+              PanBackendPolicy.onlineOnly =>
+                ios
+                    ? '始终使用 push_agent 推送，不回退内置网盘解析。'
+                    : '始终使用 push_agent，不读取本地网盘账号。',
+            },
+            style: TextStyle(color: colors.onSurfaceVariant, height: 1.4),
+          ),
           const SizedBox(height: 24),
           _sectionTitle(context, '网盘传输'),
           const SizedBox(height: 8),

@@ -6,6 +6,8 @@ import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/models/common/nav_bar_config.dart';
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
+import 'package:yuanying/modules/net_cloud/upstream/core/json.dart';
+import 'package:yuanying/modules/net_cloud/views/net_cloud_share_push_page.dart';
 import 'package:yuanying/services/pan_driver/pan_backend_router.dart';
 import 'package:yuanying/services/pan_driver/pan_backend_routing_service.dart';
 import 'package:yuanying/services/pan_driver/pan_driver_client.dart';
@@ -31,6 +33,31 @@ Future<bool> openPanCloudEntry({
 
   if (route.isOnline) {
     await openOnline();
+    return true;
+  }
+  if (route.isLocal && route.usesBuiltInCloud) {
+    try {
+      await openNetCloudSharePush(
+        context: context,
+        content: PanLinkParser.decodePush(content),
+      );
+    } on AppException catch (error) {
+      if (context.mounted) {
+        await _showMessage(
+          context,
+          title: '网盘解析失败',
+          message: error.message,
+        );
+      }
+    } catch (_) {
+      if (context.mounted) {
+        await _showMessage(
+          context,
+          title: '网盘解析失败',
+          message: '内置网盘解析未完成，请稍后重试',
+        );
+      }
+    }
     return true;
   }
   if (route.isLocal) {
@@ -79,7 +106,8 @@ Future<void> _showRemediation(
         route.reason == PanRouteReason.localRuntimeUnavailable ||
         route.reason == PanRouteReason.localProviderUnsupported ||
         route.reason == PanRouteReason.localOperationUnsupported ||
-        route.reason == PanRouteReason.localLoginRequired)
+        route.reason == PanRouteReason.localLoginRequired ||
+        route.reason == PanRouteReason.builtInCloudUnsupported)
       _reasonMessage(localReason ?? route.reason!)
     else
       _reasonMessage(onlineReason ?? route.reason!),
@@ -103,7 +131,8 @@ Future<void> _showRemediation(
           )
         else if (localReason != null &&
             localReason != PanRouteReason.localProviderUnsupported &&
-            localReason != PanRouteReason.localOperationUnsupported)
+            localReason != PanRouteReason.localOperationUnsupported &&
+            localReason != PanRouteReason.builtInCloudUnsupported)
           FilledButton(
             onPressed: () => Navigator.pop(ctx, 'local'),
             child: const Text('插件中心'),
@@ -140,6 +169,7 @@ String _reasonMessage(PanRouteReason reason) => switch (reason) {
   PanRouteReason.localProviderUnsupported => '当前版本的本地网盘驱动暂不支持该网盘。',
   PanRouteReason.localOperationUnsupported => '当前版本的本地网盘驱动暂不支持这个操作。',
   PanRouteReason.localLoginRequired => '本次播放需要先登录对应网盘账号。',
+  PanRouteReason.builtInCloudUnsupported => '内置网盘暂不支持解析这个网盘分享链接。',
   PanRouteReason.onlineNotConfigured => '尚未配置 push_agent 爬虫源。',
   PanRouteReason.onlineInvalidApi => 'push_agent 线路的 api 地址无效，请修正爬虫源配置。',
   PanRouteReason.localUnsupportedPlatform ||
