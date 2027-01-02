@@ -152,6 +152,8 @@ pili_release.json
 
 # Local-only tests
 /test/
+/integration_test/
+/docs/design/
 
 # Local Hiker diagnostics and screenshot artifacts
 /hiker-screenshots/
