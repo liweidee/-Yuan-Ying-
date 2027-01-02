@@ -376,12 +376,19 @@ class PageFrame extends StatelessWidget {
     required this.child,
     this.actions = const [],
     this.maxWidth = 1120,
+    this.extendBodyUnderBottomSafeArea = false,
   });
 
   final String title;
   final Widget child;
   final List<Widget> actions;
   final double? maxWidth;
+
+  /// 是否让内容视口延伸到底部系统安全区下方。
+  ///
+  /// 仅用于由内部滚动列表自行处理尾部 padding 的页面；登录、验证码、
+  /// 账号表单等非滚动页面必须保持默认 false，继续消费底部安全区。
+  final bool extendBodyUnderBottomSafeArea;
 
   @override
   Widget build(BuildContext context) => DesktopMouseBack(
@@ -399,6 +406,7 @@ class PageFrame extends StatelessWidget {
       ),
       body: SafeArea(
         top: false,
+        bottom: !extendBodyUnderBottomSafeArea,
         child: maxWidth == null
             ? child
             : Center(

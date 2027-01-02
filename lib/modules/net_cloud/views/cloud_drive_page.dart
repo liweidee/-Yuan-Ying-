@@ -17,7 +17,7 @@ import 'package:yuanying/modules/net_cloud/upstream/ui/cloud_favorites_page.dart
 import 'package:yuanying/modules/net_cloud/upstream/ui/parse_page.dart'
     as wenxi_parse;
 import 'package:yuanying/modules/net_cloud/views/cloud_transfers_page.dart';
-import 'package:yuanying/modules/net_cloud/widgets/net_cloud_top_bar_title.dart';
+import 'package:yuanying/modules/net_cloud/widgets/net_cloud_top_bar.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
 
 /// 网盘主 Tab 只做源影宿主壳，平台卡片、容量、菜单和排序全部使用
@@ -117,42 +117,17 @@ class _CloudDrivePageState extends State<CloudDrivePage> {
 
   Widget _topBar(BuildContext context) {
     final service = CloudDriveService.instance;
-    final theme = Theme.of(context);
     final wallpaper = SettingPref.bgActive;
-    final top = MediaQuery.paddingOf(context).top;
-    return Container(
-      color: wallpaper ? Colors.transparent : theme.colorScheme.surface,
-      padding: EdgeInsets.fromLTRB(16, top + 12, 12, 12),
-      child: Row(
-        children: [
-          const Expanded(child: NetCloudTopBarTitle('网盘')),
-          IconButton(
-            onPressed: _parseShare,
-            icon: const Icon(Icons.link, semanticLabel: '文件解析'),
-          ),
-          IconButton(
-            onPressed: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => const CloudTransfersPage(),
-              ),
-            ),
-            icon: const Icon(
-              Icons.download_outlined,
-              semanticLabel: '网盘传输',
-            ),
-          ),
-          IconButton(
-            onPressed: () => Navigator.of(context).push<void>(
-              MaterialPageRoute(
-                builder: (_) => wenxi_favorites.CloudFavoritesPage(service.app),
-              ),
-            ),
-            icon: const Icon(
-              Icons.favorite_border_rounded,
-              semanticLabel: '网盘收藏',
-            ),
-          ),
-        ],
+    return NetCloudTopBar(
+      wallpaperActive: wallpaper,
+      onParseShare: _parseShare,
+      onOpenTransfers: () => Navigator.of(context).push<void>(
+        MaterialPageRoute(builder: (_) => const CloudTransfersPage()),
+      ),
+      onOpenFavorites: () => Navigator.of(context).push<void>(
+        MaterialPageRoute(
+          builder: (_) => wenxi_favorites.CloudFavoritesPage(service.app),
+        ),
       ),
     );
   }

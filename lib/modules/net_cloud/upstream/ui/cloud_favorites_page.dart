@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:yuanying/common/widgets/clearable_text_field.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/net_cloud/upstream/data/state_store.dart'
     show CloudAccountProfile;
@@ -813,20 +814,20 @@ class _CloudFavoritesPageState extends State<CloudFavoritesPage> {
       buildDefaultDragHandles: false,
       onReorderItem: (oldIndex, newIndex) =>
           unawaited(_reorder(favorites, oldIndex, newIndex)),
-      // PageFrame 已消费底部系统安全区，这里只保留项目规范的
-      // 12dp 视觉尾距，避免在移动端重复叠加 Home Indicator。
-      padding: const EdgeInsets.fromLTRB(
+      padding: EdgeInsets.fromLTRB(
         16,
         0,
         16,
-        Style.bottomContentSpacing,
+        MainBottomBarInsets.standaloneContentPadding(context),
       ),
       itemCount: favorites.length,
       itemBuilder: (context, index) {
         final favorite = favorites[index];
         return Padding(
           key: ValueKey('favorite-row-${favorite.id}'),
-          padding: const EdgeInsets.only(bottom: 8),
+          padding: EdgeInsets.only(
+            bottom: index == favorites.length - 1 ? 0 : 8,
+          ),
           child: _contextMenu(
             favorite,
             _favoriteCard(
@@ -845,6 +846,7 @@ class _CloudFavoritesPageState extends State<CloudFavoritesPage> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: widget.services.store,
     builder: (context, _) => PageFrame(
+      extendBodyUnderBottomSafeArea: true,
       title: '网盘收藏',
       maxWidth: null,
       actions: _desktop

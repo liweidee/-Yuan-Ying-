@@ -74,6 +74,8 @@ MainBottomBarInsets.standaloneContentPadding(context)
 
 不可滚动、由 `Column`/`Wrap` 直接占满页面的独立路由可以使用 `SafeArea(top: false, child: ...)` 保留同一份系统底部安全区；页面主体不要再额外追加底部 padding。
 
+网盘上游 `PageFrame` 默认继续使用底部 `SafeArea`，供登录、验证码、账号和表单等非滚动页面消费安全区。只有已确认由内部列表统一处理尾部 padding 的滚动页面，才允许显式开启 `extendBodyUnderBottomSafeArea: true`（当前用于网盘文件列表和网盘收藏），并由列表使用 `standaloneContentPadding(context)`。不得为了通栏效果全局关闭 `PageFrame` 的底部安全区。
+
 `max(系统安全区, 12dp)` 是最后一项内容到可滚动区域底部的最终可见距离。列表不再在最后一个子项后追加 `SizedBox`、卡片底部 margin 或列表项底 padding；项目间距只能加在“非最后一项”，或由 `ListView.separated` 的 `separatorBuilder` 在项目之间生成。禁止用“列表 padding + 尾部子项间距”叠出多余空白。
 
 页面自带覆盖式固定操作栏/FAB 时：
@@ -115,6 +117,8 @@ HikerPageInsets.scrollBottom(
   fixedBarHeight: 68,
 )
 ```
+
+Hiker 页面必须从 `MainBottomBarInsets.systemBottomOf(context)` 读取系统安全区，不能直接使用 `MediaQuery.viewPaddingOf(context).bottom`。`MainPage` 的 `Scaffold` 存在 `bottomNavigationBar` 时会对 body 执行底部 padding 移除；Flutter 会同时把 `viewPadding.bottom` 扣除为 0，即使实际设备仍有 iOS Home Indicator。此时只依赖 `MediaQuery.viewPadding` 会把 iOS 悬浮底栏误算成 `max(0, 12dp) = 12dp`。
 
 | Hiker 场景 | 底部留白 |
 |---|---|

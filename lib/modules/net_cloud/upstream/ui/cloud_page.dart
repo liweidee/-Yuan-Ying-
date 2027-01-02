@@ -1,6 +1,7 @@
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'app_switch.dart';
 import '../app_services.dart';
 import '../domain/auth.dart';
@@ -162,7 +163,7 @@ class CloudPage extends StatelessWidget {
                   16,
                   4,
                   16,
-                  16 + MediaQuery.paddingOf(context).bottom,
+                  MainBottomBarInsets.contentPadding(context),
                 ),
                 sliver: wide
                     ? SliverGrid(

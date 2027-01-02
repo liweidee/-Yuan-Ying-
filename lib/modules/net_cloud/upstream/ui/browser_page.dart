@@ -4,6 +4,7 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
+import 'package:yuanying/common/widgets/main_bottom_bar_insets.dart';
 import 'package:yuanying/modules/net_cloud/adapters/media_open_adapter.dart';
 import '../app_services.dart';
 import '../core/json.dart';
@@ -2662,7 +2663,12 @@ class _BrowserPageState extends State<BrowserPage> {
           ),
         ),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            8,
+            16,
+            MainBottomBarInsets.standaloneContentPadding(context),
+          ),
           child: searching
               ? Text(
                   '找到的文件会陆续显示在这里',
@@ -2714,7 +2720,12 @@ class _BrowserPageState extends State<BrowserPage> {
         key: key,
         controller: _fileScroll,
         physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 2, 16, 20),
+        padding: EdgeInsets.fromLTRB(
+          16,
+          2,
+          16,
+          MainBottomBarInsets.standaloneContentPadding(context),
+        ),
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
           crossAxisSpacing: 12,
@@ -2742,6 +2753,9 @@ class _BrowserPageState extends State<BrowserPage> {
       key: key,
       controller: _fileScroll,
       physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.only(
+        bottom: MainBottomBarInsets.standaloneContentPadding(context),
+      ),
       itemCount: files.length + (footer ? 1 : 0),
       itemBuilder: (context, index) =>
           index == files.length ? _pageFooter() : _listRow(files[index]),
@@ -2750,7 +2764,7 @@ class _BrowserPageState extends State<BrowserPage> {
 
   Widget _pageFooter() => Padding(
     key: const Key('browser-page-footer'),
-    padding: const EdgeInsets.all(12),
+    padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
     child: Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -3687,6 +3701,7 @@ class _BrowserPageState extends State<BrowserPage> {
         }
       },
       child: PageFrame(
+        extendBodyUnderBottomSafeArea: true,
         title: widget.picking
             ? '选择目标文件夹'
             : session.title.ifEmpty(session.platform.label),

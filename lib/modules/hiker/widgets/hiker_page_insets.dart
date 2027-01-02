@@ -25,7 +25,7 @@ abstract final class HikerPageInsets {
   }) {
     return resolve(
       mainBarInset: MainBottomBarInsets.fixedBarHeightOf(context),
-      systemBottom: MediaQuery.viewPaddingOf(context).bottom,
+      systemBottom: MainBottomBarInsets.systemBottomOf(context),
       fixedBarHeight: fixedBarHeight,
     );
   }

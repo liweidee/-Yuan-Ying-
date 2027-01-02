@@ -362,7 +362,7 @@ class _HikerContentPageState extends State<HikerContentPage> {
                     mainBarInset: widget.embeddedInWorkspace
                         ? MainBottomBarInsets.fixedBarHeightOf(context)
                         : 0,
-                    systemBottom: MediaQuery.viewPaddingOf(context).bottom,
+                    systemBottom: MainBottomBarInsets.systemBottomOf(context),
                   );
                   final fullPageAutoWebView = hikerUsesFullPageAutoWebView(
                     controller.items,

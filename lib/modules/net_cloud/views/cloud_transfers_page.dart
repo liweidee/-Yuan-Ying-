@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 
@@ -7,6 +8,10 @@ import 'package:yuanying/modules/net_cloud/services/net_cloud_visual_policy.dart
 import 'package:yuanying/modules/net_cloud/services/net_cloud_file_actions.dart';
 import 'package:yuanying/modules/net_cloud/upstream/ui/uploads_page.dart';
 import 'package:yuanying/modules/net_cloud/views/cloud_downloads_page.dart';
+
+@visibleForTesting
+bool showCloudOpenDirectoryAction(TargetPlatform platform) =>
+    platform != TargetPlatform.iOS;
 
 /// 网盘传输统一入口：下载使用源影直写管理器，上传与跨盘复用 Wenxi 原页面。
 class CloudTransfersPage extends StatefulWidget {
@@ -35,11 +40,12 @@ class _CloudTransfersPageState extends State<CloudTransfersPage> {
         surfaceTintColor: Colors.transparent,
         title: const Text('网盘传输'),
         actions: [
-          IconButton(
-            tooltip: '打开下载目录',
-            icon: const Icon(Icons.folder_open_rounded),
-            onPressed: _openingDirectory ? null : _openDownloadDirectory,
-          ),
+          if (showCloudOpenDirectoryAction(defaultTargetPlatform))
+            IconButton(
+              tooltip: '打开下载目录',
+              icon: const Icon(Icons.folder_open_rounded),
+              onPressed: _openingDirectory ? null : _openDownloadDirectory,
+            ),
         ],
       ),
       body: IndexedStack(

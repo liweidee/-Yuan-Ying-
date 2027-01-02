@@ -70,6 +70,9 @@ class NetCloudFileActions {
   }
 
   Future<void> openDirectory(String path) async {
+    if (Platform.isIOS) {
+      throw const AppException('iOS 暂不支持打开下载目录');
+    }
     var exists = false;
     try {
       exists = path.isNotEmpty && Directory(path).existsSync();
