@@ -5,6 +5,7 @@
 #include "../utils/log.h"
 #include "../utils/strconv.h"
 #include "../utils/string.h"
+#include "../utils/javascript_reply.h"
 #include "in_app_webview.h"
 #include "webview_channel_delegate.h"
 
@@ -63,16 +64,9 @@ namespace flutter_inappwebview_plugin
 
   WebViewChannelDelegate::PermissionRequestCallback::PermissionRequestCallback()
   {
-    // 同 BUG-1918：Dart 侧 onPermissionRequest 回 null（或没接这个回调）时
-    // value 为 nullptr，裸 `*value` 同样是空解引用。
-    decodeResult = [](const flutter::EncodableValue* value)
-      -> std::optional<std::shared_ptr<PermissionResponse>>
-      {
-        if (!value || value->IsNull()) {
-          return std::nullopt;
-        }
-        return std::make_shared<PermissionResponse>(std::get<flutter::EncodableMap>(*value));
-      };
+    // Wenxi 的严格解码同时覆盖 Dart null、字段类型错误和非法 action；
+    // 无决定时走 WebView2 默认行为，不能把格式损坏的回复当成有效指令。
+    decodeResult = PermissionResponse::fromEncodableValue;
   }
 
   WebViewChannelDelegate::ShouldInterceptRequestCallback::ShouldInterceptRequestCallback()
@@ -166,25 +160,31 @@ namespace flutter_inappwebview_plugin
     }
     else if (string_equals(methodName, "evaluateJavascript")) {
       auto result_ = std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>(std::move(result));
+      auto reply = std::make_shared<JavaScriptReply>([result_](std::string value) {
+        result_->Success(value);
+      });
 
       auto source = get_fl_map_value<std::string>(arguments, "source");
       auto contentWorldMap = get_optional_fl_map_value<flutter::EncodableMap>(arguments, "contentWorld");
       std::shared_ptr<ContentWorld> contentWorld = contentWorldMap.has_value() ? std::make_shared<ContentWorld>(contentWorldMap.value()) : ContentWorld::page();
-      webView->evaluateJavascript(source, std::move(contentWorld), [result_ = std::move(result_)](const std::string& value)
+      webView->evaluateJavascript(source, std::move(contentWorld), [reply](const std::string& value)
         {
-          result_->Success(value);
+          reply->complete(value);
         });
     }
     else if (string_equals(methodName, "callAsyncJavaScript")) {
       auto result_ = std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>>(std::move(result));
+      auto reply = std::make_shared<JavaScriptReply>([result_](std::string value) {
+        result_->Success(value);
+      });
 
       auto functionBody = get_fl_map_value<std::string>(arguments, "functionBody");
       auto argumentsAsJson = get_fl_map_value<std::string>(arguments, "arguments");
       auto contentWorldMap = get_optional_fl_map_value<flutter::EncodableMap>(arguments, "contentWorld");
       std::shared_ptr<ContentWorld> contentWorld = contentWorldMap.has_value() ? std::make_shared<ContentWorld>(contentWorldMap.value()) : ContentWorld::page();
-      webView->callAsyncJavaScript(functionBody, argumentsAsJson, std::move(contentWorld), [result_ = std::move(result_)](const std::string& value)
+      webView->callAsyncJavaScript(functionBody, argumentsAsJson, std::move(contentWorld), [reply](const std::string& value)
         {
-          result_->Success(value);
+          reply->complete(value);
         });
     }
     else if (string_equals(methodName, "getCopyBackForwardList")) {

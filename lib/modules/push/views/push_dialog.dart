@@ -14,6 +14,7 @@ import 'package:yuanying/t4/services/source_manager.dart';
 import 'package:yuanying/services/parser_service.dart';
 import 'package:yuanying/services/magnet/magnet_models.dart';
 import 'package:yuanying/services/magnet/magnet_plugin_gate.dart';
+import 'package:yuanying/modules/pan_drive/pan_cloud_entry.dart';
 
 // ===== 解析模式枚举（必须在类外部定义） =====
 enum ParseMode { direct, parser, api, magnet }
@@ -667,6 +668,20 @@ class _PushDialogState extends State<PushDialog> {
 
   // ===== 接口播放 =====
   Future<void> _playWithApi(String input) async {
+    _isLoading.value = true;
+    try {
+      final handled = await openPanCloudEntry(
+        context: context,
+        content: input,
+        openOnline: () => _playWithOnlineAgent(input),
+      );
+      if (handled) return;
+    } finally {
+      _isLoading.value = false;
+    }
+  }
+
+  Future<void> _playWithOnlineAgent(String input) async {
     _isLoading.value = true;
 
     try {

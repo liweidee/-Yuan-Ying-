@@ -23,6 +23,8 @@ class MainActivity : AudioServiceActivity() {
     private var pyBridge: PythonPluginBridge? = null
     private var pipChannel: MethodChannel? = null
     private var browserDownloadBridge: BrowserDownloadBridge? = null
+    private var netCloudUploadBridge: NetCloudUploadBridge? = null
+    private var netCloudFileBridge: NetCloudFileBridge? = null
     private var pendingStoragePermissionResult: Result? = null
 
     companion object {
@@ -48,6 +50,14 @@ class MainActivity : AudioServiceActivity() {
         super.configureFlutterEngine(flutterEngine)
 
         browserDownloadBridge = BrowserDownloadBridge.register(
+            this,
+            flutterEngine.dartExecutor.binaryMessenger,
+        )
+        netCloudUploadBridge = NetCloudUploadBridge(
+            this,
+            flutterEngine.dartExecutor.binaryMessenger,
+        )
+        netCloudFileBridge = NetCloudFileBridge(
             this,
             flutterEngine.dartExecutor.binaryMessenger,
         )
@@ -426,7 +436,27 @@ class MainActivity : AudioServiceActivity() {
         pendingStoragePermissionResult = null
     }
 
+    override fun onActivityResult(
+        requestCode: Int,
+        resultCode: Int,
+        data: Intent?,
+    ) {
+        if (netCloudUploadBridge?.activityResult(
+                requestCode,
+                resultCode,
+                data,
+            ) == true
+        ) {
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun onDestroy() {
+        netCloudUploadBridge?.dispose()
+        netCloudUploadBridge = null
+        netCloudFileBridge?.dispose()
+        netCloudFileBridge = null
         // 断开 py 插件绑定，避免 ServiceConnection 泄漏
         try {
             pyBridge?.unbind()

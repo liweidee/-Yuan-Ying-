@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:get/get.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
@@ -35,6 +36,8 @@ bool mainPageExtendsBodyBehindAppBar({
   return selectedBar == NavigationBarType.hiker ||
       (selectedBar == NavigationBarType.live && liveMobileStage) ||
       (selectedBar == NavigationBarType.web && webFullscreen) ||
+      (selectedBar == NavigationBarType.cloud &&
+          defaultTargetPlatform == TargetPlatform.iOS) ||
       (wallpaperActive &&
           (selectedBar == NavigationBarType.web ||
               selectedBar == NavigationBarType.browser));

@@ -2103,16 +2103,21 @@ class InstallManager {
         final cwd = plan.workDir.isEmpty
             ? packageRoot.path
             : p.join(packageRoot.path, plan.workDir);
+        final port = existingConfig?.port ?? plan.port;
         final config = ServiceConfig(
           id: plan.serviceId,
           name: plan.serviceName,
-          port: existingConfig?.port ?? plan.port,
+          port: port,
           runtime: plan.runtime,
           args: [plan.entry],
           cwd: cwd,
           autostart: existingConfig?.autostart ?? plan.autoStart,
           keepForeground: existingConfig?.keepForeground ?? false,
-          env: existingConfig?.env ?? const {},
+          env: mergeServerPackageEnvironment(
+            existing: existingConfig?.env ?? const {},
+            manifest: plan.env,
+            port: port,
+          ),
           maxRestart: existingConfig?.maxRestart ?? 1,
           executable: existingConfig?.executable,
           healthType: existingConfig?.healthType ?? plan.healthType,

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
@@ -7,6 +9,7 @@ import 'package:yuanying/core/routes/app_pages.dart';
 import 'package:yuanying/core/theme/style.dart';
 import 'package:yuanying/modules/web_tab/widgets/web_tab_link_card.dart';
 import 'package:yuanying/modules/music/services/direct_music_playback.dart';
+import 'package:yuanying/modules/pan_drive/pan_cloud_entry.dart';
 import 'package:yuanying/services/media/web_media_link_utils.dart';
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
 import 'package:yuanying/services/proxy/proxy_contract.dart';
@@ -370,15 +373,32 @@ Future<void> playWebSniffedMedia(
 void pushWebCloudLink(Map<String, dynamic> link) {
   final url = link['url']?.toString().trim() ?? '';
   if (url.isEmpty) return;
-  final pushAgent = Get.find<SourceManager>().pushAgentSite;
-  if (pushAgent == null) {
-    SmartDialog.showToast('请先在源配置中添加 push_agent 源');
+  Future<void> openOnline() async {
+    final pushAgent = Get.find<SourceManager>().pushAgentSite;
+    if (pushAgent == null) {
+      SmartDialog.showToast('请先在源配置中添加 push_agent 源');
+      return;
+    }
+    final api = pushAgent['api']?.toString() ?? '';
+    final pwd = Uri.tryParse(api)?.queryParameters['pwd'] ?? 'tinydust';
+    Get.toNamed(
+      AppPages.detail,
+      arguments: {'vodId': url, 'pwd': pwd, 'site': pushAgent},
+    );
+  }
+
+  final context = Get.context;
+  if (context == null) {
+    unawaited(openOnline());
     return;
   }
-  final api = pushAgent['api']?.toString() ?? '';
-  final pwd = Uri.tryParse(api)?.queryParameters['pwd'] ?? 'tinydust';
-  Get.toNamed(
-    AppPages.detail,
-    arguments: {'vodId': url, 'pwd': pwd, 'site': pushAgent},
+  unawaited(
+    openPanCloudEntry(
+      context: context,
+      content: url,
+      openOnline: openOnline,
+    ).then((handled) async {
+      if (!handled) await openOnline();
+    }),
   );
 }

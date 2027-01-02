@@ -8,6 +8,7 @@ import 'package:hive_ce/hive.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import 'package:yuanying/modules/net_cloud/services/cloud_state_backup.dart';
 import 'package:yuanying/modules/setting/models/setting_pref.dart';
 import 'package:yuanying/utils/app_version.dart';
 import 'package:yuanying/utils/device_utils.dart';
@@ -47,11 +48,13 @@ class ImportResult {
   final bool success;
   final String? error;
   final List<String> warnings;
+  final bool restartRequired;
 
   const ImportResult({
     required this.success,
     this.error,
     this.warnings = const [],
+    this.restartRequired = false,
   });
 }
 
@@ -65,6 +68,7 @@ abstract final class BackupService {
   static const String _fileIdSpider = 'spider';
   static const String _fileIdWallpaper = 'wallpaper';
   static const String _fileIdHiker = 'hiker';
+  static const String _fileIdNetCloud = 'net_cloud';
 
   // 路径片段（与各模块实现保持一致）
   // - spider：ManualSourceScanner.spiderRoot() / PhpT4Scanner.dir()
@@ -79,6 +83,7 @@ abstract final class BackupService {
   // ============================================================
   static Future<ExportResult> export({
     required Set<BackupCategory> categories,
+    Directory? supportDirectory,
   }) async {
     final warnings = <String>[];
     final archive = Archive();
@@ -97,7 +102,9 @@ abstract final class BackupService {
     for (final entry in targets) {
       Box<dynamic>? box;
       try {
-        box = Hive.box(entry.boxName);
+        box = Hive.isBoxOpen(entry.boxName)
+            ? Hive.box(entry.boxName)
+            : await Hive.openBox(entry.boxName);
       } catch (_) {
         warnings.add('「${entry.displayName}」未打开，已跳过');
         continue;
@@ -210,6 +217,37 @@ abstract final class BackupService {
       }
     }
 
+    // -------- 4. 网盘完整状态（含登录凭据，必须显式选择） --------
+    if (!kIsWeb && categories.contains(BackupCategory.cloud)) {
+      try {
+        final support =
+            supportDirectory ?? await getApplicationSupportDirectory();
+        final cloudDirectory = Directory(p.join(support.path, 'cloud-drive'));
+        final bytes = await CloudStateBackupStore.read(cloudDirectory);
+        if (bytes == null) {
+          warnings.add('「网盘登录与配置」不存在，已跳过');
+        } else {
+          archive.addFile(
+            ArchiveFile(
+              '$_filesDir/$_fileIdNetCloud/${CloudStateBackupStore.sourceName}',
+              bytes.length,
+              bytes,
+            ),
+          );
+          fileInfos.add(
+            BackupFileInfo(
+              id: _fileIdNetCloud,
+              category: BackupCategory.cloud,
+              count: 1,
+              bytes: bytes.length,
+            ),
+          );
+        }
+      } catch (e) {
+        warnings.add('网盘登录与配置打包失败：$e');
+      }
+    }
+
     if (boxInfos.isEmpty && fileInfos.isEmpty) {
       return ExportResult(
         success: false,
@@ -218,7 +256,7 @@ abstract final class BackupService {
       );
     }
 
-    // -------- 4. manifest --------
+    // -------- 5. manifest --------
     final manifest = BackupManifest(
       formatName: BackupManifest.format,
       formatVersion: BackupManifest.currentFormatVersion,
@@ -313,6 +351,7 @@ abstract final class BackupService {
   static Future<ImportResult> import(
     Uint8List zipBytes, {
     required Set<BackupCategory> categories,
+    Directory? supportDirectory,
   }) async {
     final warnings = <String>[];
 
@@ -374,7 +413,9 @@ abstract final class BackupService {
     final snapshots = <String, Map<dynamic, dynamic>>{};
     for (final name in pending.keys) {
       try {
-        final box = Hive.box(name);
+        final box = Hive.isBoxOpen(name)
+            ? Hive.box(name)
+            : await Hive.openBox(name);
         opened[name] = box;
         snapshots[name] = Map<dynamic, dynamic>.from(box.toMap());
       } catch (e) {
@@ -446,7 +487,37 @@ abstract final class BackupService {
       }
     }
 
-    return ImportResult(success: true, warnings: warnings);
+    if (!kIsWeb && categories.contains(BackupCategory.cloud)) {
+      try {
+        final netCloudFiles = manifest.files.where(
+          (file) => file.id == _fileIdNetCloud,
+        );
+        if (netCloudFiles.isNotEmpty) {
+          final archiveFile = _findFile(
+            archive,
+            '$_filesDir/$_fileIdNetCloud/${CloudStateBackupStore.sourceName}',
+          );
+          if (archiveFile == null) {
+            warnings.add('「文析网盘登录与配置」数据缺失，已跳过');
+          } else {
+            final support =
+                supportDirectory ?? await getApplicationSupportDirectory();
+            await CloudStateBackupStore.stageRestore(
+              Directory(p.join(support.path, 'cloud-drive')),
+              Uint8List.fromList(_readContent(archiveFile)),
+            );
+          }
+        }
+      } catch (e) {
+        warnings.add('网盘登录与配置恢复失败：$e');
+      }
+    }
+
+    return ImportResult(
+      success: true,
+      warnings: warnings,
+      restartRequired: categories.contains(BackupCategory.cloud),
+    );
   }
 
   // ============================================================

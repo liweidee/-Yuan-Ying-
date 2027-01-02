@@ -1,5 +1,6 @@
 // lib/modules/main/controllers/main_controller.dart
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:get/get.dart';
 import 'package:yuanying/models/common/bar_hide_type.dart';
 import 'package:yuanying/models/common/nav_bar_config.dart';
@@ -126,6 +127,10 @@ class MainController extends GetxController {
     navigationBars = resolveNavigationBarOrder(
       savedSort: savedSort,
       seenIndices: seenSet,
+    );
+    // iOS 不提供插件中心与本地 pan-driver，保持纯在线推送，不展示网盘模块。
+    navigationBars.removeWhere(
+      (type) => !navigationBarAvailableOnPlatform(type, defaultTargetPlatform),
     );
     // 设置不可隐藏，但保留用户配置的位置。
     if (!navigationBars.contains(NavigationBarType.setting)) {

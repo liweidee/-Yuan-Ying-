@@ -24,6 +24,7 @@ class ServerPackagePlan {
   final bool linkedToMarket;
   final String identitySource;
   final MarketEntry? marketEntry;
+  final Map<String, String> env;
 
   const ServerPackagePlan({
     required this.pluginId,
@@ -43,9 +44,27 @@ class ServerPackagePlan {
     required this.linkedToMarket,
     required this.identitySource,
     required this.marketEntry,
+    this.env = const {},
   });
 
   String get registryVersion => marketVersion ?? manifestVersion ?? '';
+}
+
+/// 合并服务包清单环境与已有用户配置。
+///
+/// 清单保留其声明的协议变量，用户额外添加的变量继续保留。带 `PORT`
+/// 声明的包以实际 `ServiceConfig.port` 为准，避免界面上修改端口后
+/// 进程仍监听清单中的旧值。
+Map<String, String> mergeServerPackageEnvironment({
+  required Map<String, String> existing,
+  required Map<String, String> manifest,
+  required int? port,
+}) {
+  final merged = <String, String>{...existing, ...manifest};
+  if (manifest.containsKey('PORT') && port != null) {
+    merged['PORT'] = '$port';
+  }
+  return merged;
 }
 
 abstract final class ServerPackageResolver {
@@ -133,6 +152,15 @@ abstract final class ServerPackageResolver {
         : null;
     final autoStart =
         manifest['autoStart'] == true || manifest['autostart'] == true;
+    final env = <String, String>{};
+    final rawEnv = manifest['env'];
+    if (rawEnv is Map) {
+      for (final entry in rawEnv.entries) {
+        final key = entry.key.toString().trim();
+        if (key.isEmpty || entry.value == null) continue;
+        env[key] = entry.value.toString();
+      }
+    }
 
     return ServerPackagePlan(
       pluginId: pluginId,
@@ -153,6 +181,7 @@ abstract final class ServerPackageResolver {
       linkedToMarket: linkedEntry != null,
       identitySource: identitySource,
       marketEntry: linkedEntry,
+      env: Map.unmodifiable(env),
     );
   }
 

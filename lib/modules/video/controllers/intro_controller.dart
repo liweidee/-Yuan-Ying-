@@ -130,7 +130,7 @@ class IntroController extends GetxController {
     // 推送模式（本地文件 / WebDAV / Emby / Jellyfin / FTP / SMB / AList / 飞牛 等）没有 originalVodId，
     // 无法构造收藏记录，直接提示用户
     if (originalVodId == null || originalVodId!.isEmpty) {
-      SmartDialog.showToast('推送模式暂不支持收藏');
+      SmartDialog.showToast('推送模式不支持收藏');
       return;
     }
 

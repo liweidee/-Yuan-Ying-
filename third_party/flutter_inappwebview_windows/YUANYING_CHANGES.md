@@ -62,39 +62,63 @@ https://github.com/pichillilorenzo/flutter_inappwebview/issues/2840
 稳定版尚未合并这些修复。DsPlayer 使用官方 Windows 包不崩，
 只能说明其调用路径没有命中，不能证明官方包对元影路径安全。
 
-## 3. 来源与范围
+## 3. 基线与保留范围
 
-本目录基于 Fushi 项目的
-`packages/flutter_inappwebview_windows` 补丁快照整理，初始快照对应 commit：
+本目录以 Wenxi 使用的 `vendor_plugins/flutter_inappwebview_windows` 为基线：
+插件版本为 `0.6.0`，平台接口为 `1.3.0+1`，与 Wenxi 完全一致。没有源影修复
+的文件必须保持与 Wenxi 逐字一致；不要再从旧的 Fushi fork 回抄文件覆盖
+Wenxi 已经修复的版本。
 
-```text
-1c438cd3eeb9a68176bdb22ace8e48699c159f6c
-```
-
-它包含大量超出元影当前需求的上游修复，具体清单见 `PATCHES.md`。不要把它
-理解成“全部修改都由元影业务直接触发”。当前保留完整补丁是为了避免已知
-原生崩溃回归；后续可以精简，但必须先建立完整回归基线。
-
-重要的导入层修复包括：
+早期导入快照来自 Fushi
+`packages/flutter_inappwebview_windows` 的 commit
+`1c438cd3eeb9a68176bdb22ace8e48699c159f6c`。以下修复 Wenxi 当前基线
+没有覆盖，因此作为源影最小补丁保留：
 
 - `in_app_webview.cpp`：WebView2 异步回调存活标记、事件解绑及 deferral 生命周期修复
+- `in_app_webview_manager.*`：平台视图宿主窗口与焦点行为修复
 - `webview_channel_delegate.cpp`：Dart 返回 null 时避免空指针解码
 - `custom_platform_view.dart`：异步创建、尺寸、位置、光标和 Ticker 生命周期修复
-- `in_app_webview_manager.cpp`：平台视图宿主窗口与焦点行为修复
 - `texture_bridge*`：WebView 纹理容量、帧池和帧时钟修复
+- `cookie_manager.cpp` / `.h`：环境隐藏 WebView 为空时的防崩溃保护
+- `webview_environment.cpp`：`get_CoreWebView2(webView_.put())` 空接口修复
+- `in_app_webview_controller.dart`：WebView2 证书错误枚举映射修复
+- `in_app_webview.dart`：WebView 创建失败向 Dart 层回传的恢复路径
+- `in_app_webview_settings.*` / `headless_in_app_webview.cpp`：后台音频静音控制
+
+其余 Wenxi 已有修复，包括 `JavaScriptReply`、脚本结果安全解析、CDP 空返回、
+`user_content_controller` 执行上下文存活处理、`WebViewEnvironment` channel
+修正和插件析构顺序，全部直接使用 Wenxi 实现，不再维护第二份。
 
 ## 4. 元影在导入快照上的额外修改
 
-### 4.1 Dart 插件声明适配
+### 4.0 网盘网页登录读取当前 InPrivate WebView Cookie
 
-`pubspec.yaml` 相对 Fushi workspace 做了两项项目适配：
+Wenxi 的 `lib/src/cookie_manager.dart` 已经实现从传入的
+`webViewController` 通过 `Network.getCookies` 读取 InPrivate/HttpOnly
+Cookie。基线同步后本文件直接与 Wenxi 保持一致，禁止改回只按
+`webViewEnvironmentId` 查询环境隐藏 WebView。
 
-- 移除 `resolution: workspace`，允许作为独立 path 包使用。
-- 将 `material_ui` 限制为 `^1.2.0`。元影 Dart 3.12 无法解析要求
-  Dart 3.13 的更新版本。
+### 4.0.1 网页登录 JavaScript 回调必须必定返回
 
-修改依赖约束前必须运行 `flutter pub get`，并确认 lock 中的
-`flutter_inappwebview_platform_interface` 仍是主项目兼容版本。
+Wenxi 的 Windows 插件为主 WebView 的 `evaluateJavascript` 与
+`callAsyncJavaScript` 增加了 `JavaScriptReply` 一次性回包闸门：WebView2 在
+页面跳转、文档替换或 controller 关闭时可能直接丢弃尚未执行的脚本回调。
+如果像原 Fushi 基线那样只在原生回调里调用 `MethodResult::Success`，Dart
+Future 会一直悬挂，登录轮询停留在 `checking`，只能刷新页面重建 WebView 后
+再次检测。`JavaScriptReply` 在回调对象被丢弃析构时会补发一次 `null`，保证
+Flutter 方法调用必定结束，同时用一次性交换保证成功响应不会重复回包。
+
+同一组补丁还恢复了 Wenxi 已有的 CDP 空返回保护：
+`callDevToolsProtocolMethod` 在导航或页面关闭导致 `returnObjectAsJson`
+为空时返回空值，不再把空指针传入 `wide_to_utf8`。这两处直接决定网页登录
+的页面存储读取和当前 WebView Cookie 检测能否在导航期间稳定重试。
+
+### 4.1 Dart 插件声明
+
+`pubspec.yaml` 的版本、SDK 约束和依赖约束与 Wenxi 使用的插件声明保持一致。
+不要再引入仅旧 Fushi fork 使用的 `material_ui` 依赖。修改依赖约束前必须运行
+`flutter pub get`，并确认 lock 中的 `flutter_inappwebview_platform_interface`
+仍是主项目兼容版本。
 
 ### 4.2 `custom_platform_view.dart`
 

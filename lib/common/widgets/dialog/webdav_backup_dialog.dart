@@ -46,7 +46,7 @@ class _WebDavBackupDialogState extends State<_WebDavBackupDialog> {
   late int _tabIndex = widget.initialMode;
 
   // ---------- 上传 ----------
-  final Set<BackupCategory> _uploadSelected = {...BackupCategory.values};
+  final Set<BackupCategory> _uploadSelected = BackupCategory.exportDefaults();
   bool _uploading = false;
 
   // ---------- 恢复 ----------
@@ -125,7 +125,9 @@ class _WebDavBackupDialogState extends State<_WebDavBackupDialog> {
         _remoteManifest = preview.manifest;
         _restoreSelected
           ..clear()
-          ..addAll(preview.manifest!.categories);
+          ..addAll(
+            BackupCategory.restoreDefaults(preview.manifest!.categories),
+          );
         _fetching = false;
       });
     } catch (e) {
@@ -183,7 +185,11 @@ class _WebDavBackupDialogState extends State<_WebDavBackupDialog> {
         barrierDismissible: false,
         builder: (ctx) => AlertDialog(
           title: const Text('恢复完成'),
-          content: const Text('已从 WebDAV 恢复配置。\n\n部分设置需要重启应用才能生效。'),
+          content: Text(
+            result.restartRequired
+                ? '已从 WebDAV 恢复配置。\n\n网盘登录与配置将在重启应用后完整生效。'
+                : '已从 WebDAV 恢复配置。\n\n部分设置需要重启应用才能生效。',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
@@ -329,9 +335,7 @@ class _WebDavBackupDialogState extends State<_WebDavBackupDialog> {
             theme: theme,
             category: category,
             selected: _uploadSelected.contains(category),
-            moduleNames: BackupRegistry.byCategory(category)
-                .map((e) => e.displayName)
-                .toList(),
+            moduleNames: BackupRegistry.displayNamesFor(category),
             onToggle: (v) {
               setState(() {
                 if (v) {
@@ -378,7 +382,8 @@ class _WebDavBackupDialogState extends State<_WebDavBackupDialog> {
             const SizedBox(width: 6),
             Expanded(
               child: Text(
-                '备份包含账号凭据与密钥（Emby / Jellyfin / Alist / AI / TMDB 等），'
+                '备份包含账号凭据与密钥（Emby / Jellyfin / Alist / AI / TMDB 等）；'
+                '另外选择“网盘配置”时会完整包含网盘登录凭据和任务状态。'
                 '请妥善保管，勿上传至公共网盘。',
                 style: TextStyle(
                   fontSize: 11,
@@ -438,11 +443,18 @@ class _WebDavBackupDialogState extends State<_WebDavBackupDialog> {
                 theme: theme,
                 category: category,
                 selected: _restoreSelected.contains(category),
-                moduleNames: manifest.boxes
-                    .where((b) => b.category == category)
-                    .map((b) =>
-                        BackupRegistry.byName(b.name)?.displayName ?? b.name)
-                    .toList(),
+                moduleNames: [
+                  ...manifest.boxes
+                      .where((b) => b.category == category)
+                      .map(
+                        (b) =>
+                            BackupRegistry.byName(b.name)?.displayName ??
+                            b.name,
+                      ),
+                  ...manifest.files
+                      .where((f) => f.category == category)
+                      .map((f) => BackupRegistry.fileDisplayName(f.id)),
+                ],
                 onToggle: (v) {
                   setState(() {
                     if (v) {
@@ -591,6 +603,8 @@ class _WebDavBackupDialogState extends State<_WebDavBackupDialog> {
         return Icons.bookmark_outline;
       case BackupCategory.sources:
         return Icons.rss_feed;
+      case BackupCategory.cloud:
+        return Icons.cloud_outlined;
     }
   }
 
@@ -600,8 +614,9 @@ class _WebDavBackupDialogState extends State<_WebDavBackupDialog> {
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color:
-              theme.colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+          color: theme.colorScheme.surfaceContainerHighest.withValues(
+            alpha: 0.5,
+          ),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Column(

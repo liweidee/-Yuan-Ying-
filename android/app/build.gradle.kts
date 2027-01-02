@@ -154,6 +154,9 @@ flutter {
 }
 
 dependencies {
+    // 网盘下载文件的 FileProvider 在应用模块内直接引用，不依赖其他插件
+    // 以 implementation 方式引入的传递类路径。
+    implementation("androidx.core:core:1.13.1")
     // TVBox/CatVod JAR 源的宿主运行时依赖，与 DsPlayer 保持一致。
     implementation("com.google.code.gson:gson:2.10.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

@@ -74,6 +74,14 @@ class SettingPage extends StatelessWidget {
             if (Platform.isWindows || Platform.isAndroid) ...[
               _buildSettingItem(
                 context: context,
+                icon: Icons.cloud_outlined,
+                title: '网盘设置',
+                subtitle: '网盘推送、下载与跨盘任务设置',
+                onTap: () => Get.toNamed(AppPages.cloudSettings),
+              ),
+              const SizedBox(height: 8),
+              _buildSettingItem(
+                context: context,
                 icon: Icons.code,
                 title: 'Python 爬虫源',
                 subtitle: '管理本地 py 源文件',

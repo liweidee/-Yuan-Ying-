@@ -87,6 +87,7 @@ import 'package:yuanying/modules/danmaku/views/danmaku_block_page.dart';
 import 'package:yuanying/modules/setting/views/subtitle_translation_page.dart';
 
 import 'package:yuanying/modules/plugin_center/views/plugin_center_page.dart';
+import 'package:yuanying/modules/net_cloud/views/cloud_settings_page.dart';
 import 'package:yuanying/modules/push/views/phone_push_page.dart';
 
 import 'package:yuanying/modules/py_source/views/py_source_page.dart';
@@ -217,6 +218,7 @@ class AppPages {
   static const String subtitleTranslation = '/subtitleTranslation';
 
   static const String pluginCenter = '/pluginCenter';
+  static const String cloudSettings = '/cloudSettings';
   static const String phonePush = '/phonePush';
 
   static const String pySource = '/pySource';
@@ -449,6 +451,7 @@ class AppPages {
       name: pluginCenter,
       page: () => const PluginCenterPage(),
     ),
+    GetPage(name: cloudSettings, page: () => const CloudSettingsPage()),
     GetPage(name: phonePush, page: () => const PhonePushPage()),
 
     GetPage(name: pySource, page: () => const PySourcePage()),

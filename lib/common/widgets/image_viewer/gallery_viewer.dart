@@ -395,7 +395,11 @@ class _GalleryViewerState extends State<GalleryViewer>
         child = Image(
           key: _key,
           image: HeaderNetworkImage(
-            _getActualUrl(item.url),
+            // 带鉴权头的地址通常是有时效的云盘签名链接，不能按公共图床
+            // 规则改写缩略参数。
+            (item.headers?.isNotEmpty ?? false)
+                ? item.url
+                : _getActualUrl(item.url),
             headers: item.headers ?? const {},
           ),
           minScale: widget.minScale,

@@ -12,6 +12,9 @@ include: package:flutter_lints/flutter.yaml
 analyzer:
   exclude:
     - lib/grpc/bilibili/**
+    # Wenxi 网盘协议按原实现隔离移植，保持上游文件结构以便审计和同步；
+    # 不套用源影新增代码的 lint 规则。
+    - lib/modules/net_cloud/upstream/**
     # - lib/common/widgets/flutter/**
 
 formatter:

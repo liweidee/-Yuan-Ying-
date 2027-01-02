@@ -5,7 +5,7 @@ import 'dart:ui';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/scheduler.dart' show SchedulerBinding, Ticker;
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/widgets.dart';
 import '_static_channel.dart';
 import 'texture_capacity.dart';
@@ -635,7 +635,7 @@ class _CustomPlatformViewState extends State<CustomPlatformView>
         key: _key,
         child: ValueListenableBuilder<CustomFlutterViewControllerValue>(
           valueListenable: _controller,
-          builder: (_, _, _) => _buildInner(),
+          builder: (context, child, value) => _buildInner(),
         ),
       ),
     );

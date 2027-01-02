@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>源影 · 网盘分享兜底选择页最终稿</title>
+  <style>
+    :root {
+      --primary:#0b8a5e; --primary-strong:#087049; --primary-soft:#d9f2e7; --primary-softer:#edf8f3;
+      --surface:#f7fbf9; --card:#fff; --fill:#eef5f2; --line:#dfe9e4; --text:#1a2923;
+      --muted:#687871; --amber:#a3680c; --amber-soft:#fff3da; --danger:#d54d4d;
+      --blue:#4385db; --blue-soft:#e9f2fe; --shadow:0 24px 64px rgba(26,63,50,.11);
+    }
+    *{box-sizing:border-box}
+    html,body{margin:0;padding:0;font-family:"Microsoft YaHei UI","Microsoft YaHei","Segoe UI",sans-serif;color:var(--text);
+      background:radial-gradient(circle at 8% 4%,rgba(11,138,94,.07),transparent 27%),radial-gradient(circle at 92% 98%,rgba(67,133,219,.06),transparent 28%),#edf3f0;
+      -webkit-font-smoothing:antialiased}
+    .board{width:2240px;min-height:1240px;padding:44px 46px 42px}
+    .head{display:flex;align-items:flex-end;justify-content:space-between;margin-bottom:26px}
+    .brand{display:flex;align-items:center;gap:16px}
+    .brand-mark{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;color:#fff;background:linear-gradient(145deg,#16a874,#08764f);box-shadow:0 10px 24px rgba(11,138,94,.24)}
+    .brand-mark .icon{width:27px;height:27px}
+    .eyebrow{margin:0 0 4px;color:var(--primary-strong);font-size:13px;font-weight:700;letter-spacing:.12em}
+    h1{margin:0;font-size:30px;line-height:1.2;letter-spacing:-.02em}
+    .head-note{max-width:790px;margin:0;color:var(--muted);font-size:14px;line-height:1.7;text-align:right}
+    .icon{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+    .icon.fill{fill:currentColor;stroke:none}
+    .layout{display:grid;grid-template-columns:1320px 380px 1fr;gap:30px;align-items:start}
+    .caption{display:flex;align-items:center;gap:10px;margin-bottom:12px;color:#40544b;font-size:14px;font-weight:700}
+    .caption .num{width:25px;height:25px;border-radius:8px;display:grid;place-items:center;color:var(--primary-strong);background:var(--primary-soft);font-size:12px}
+    .caption small{margin-left:auto;color:#85938d;font-size:12px;font-weight:500}
+    .desktop{height:858px;border-radius:24px;overflow:hidden;border:1px solid rgba(194,211,203,.9);background:var(--surface);box-shadow:var(--shadow)}
+    .appbar{height:68px;padding:0 24px 0 20px;display:flex;align-items:center;gap:10px;border-bottom:1px solid rgba(223,233,228,.72)}
+    .appbar h2{margin:0;font-size:20px;font-weight:700}
+    .icon-btn{width:40px;height:40px;display:grid;place-items:center;border-radius:12px;color:#40544b}
+    .icon-btn.primary{color:var(--primary-strong);background:var(--primary-soft)}
+    .page{padding:18px 22px 22px}
+    .breadcrumb{display:flex;align-items:center;gap:7px;margin-bottom:12px;color:var(--muted);font-size:12px}
+    .crumb{height:30px;padding:0 10px;display:inline-flex;align-items:center;border-radius:9px;background:rgba(255,255,255,.68);border:1px solid var(--line);font-weight:600}
+    .crumb.current{color:var(--primary-strong);background:var(--primary-softer);border-color:#c4e4d6}
+    .banner{padding:15px 17px;display:flex;align-items:center;gap:13px;border-radius:16px;border:1px solid #efd9a9;background:var(--amber-soft)}
+    .banner-icon{width:42px;height:42px;flex:0 0 auto;display:grid;place-items:center;border-radius:13px;color:var(--amber);background:rgba(255,255,255,.62)}
+    .banner-main{min-width:0;flex:1}
+    .banner-title{font-size:14px;font-weight:700}
+    .banner-desc{margin-top:4px;color:#7d6740;font-size:12px}
+    .metrics{display:flex;gap:8px}
+    .metric{height:34px;padding:0 11px;display:inline-flex;align-items:center;gap:6px;border-radius:10px;color:#765815;background:rgba(255,255,255,.68);font-size:11px;font-weight:700;white-space:nowrap}
+    .section-head{margin:18px 2px 10px;display:flex;align-items:center}
+    .section-head strong{font-size:13px}
+    .section-head span{margin-left:auto;color:var(--muted);font-size:11px}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:11px}
+    .item{min-height:88px;padding:13px 11px 13px 14px;display:flex;align-items:center;gap:12px;border:1px solid var(--line);border-radius:16px;background:#fff}
+    .tile{width:48px;height:48px;flex:0 0 auto;display:grid;place-items:center;border-radius:14px;color:var(--primary);background:var(--primary-softer)}
+    .tile.folder{color:#d58a16;background:var(--amber-soft)}
+    .tile .icon{width:25px;height:25px}
+    .item-main{min-width:0;flex:1}
+    .item-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:700}
+    .item-meta{margin-top:6px;color:var(--muted);font-size:11px}
+    .round-action{width:38px;height:38px;flex:0 0 auto;display:grid;place-items:center;border-radius:12px;color:var(--primary-strong);background:var(--primary-soft)}
+    .round-action.folder{color:var(--muted);background:var(--fill)}
+    .round-action .icon.fill{fill:none;stroke:currentColor;stroke-width:1.8}
+    .phone{width:380px;height:858px;padding:10px;border-radius:44px;background:#18231f;box-shadow:0 24px 60px rgba(23,50,40,.19)}
+    .phone-screen{height:100%;overflow:hidden;border-radius:35px;background:var(--surface);position:relative}
+    .statusbar{height:34px;padding:9px 18px 0;display:flex;justify-content:space-between;font-size:11px;font-weight:700}
+    .phone .appbar{height:54px;padding:0 10px}
+    .phone .appbar h2{font-size:18px}
+    .phone .page{padding:5px 13px 16px}
+    .phone .breadcrumb{gap:5px;overflow:hidden;margin-bottom:10px}
+    .phone .crumb{height:28px;padding:0 8px;font-size:10px;white-space:nowrap}
+    .phone .banner{padding:12px;align-items:flex-start;gap:10px;border-radius:15px}
+    .phone .banner-icon{width:36px;height:36px;border-radius:11px}
+    .phone .banner-title{font-size:12px}
+    .phone .banner-desc{margin-top:3px;font-size:10px;line-height:1.45}
+    .phone .metrics{display:none}
+    .phone .section-head{margin:14px 1px 8px}
+    .phone .grid{grid-template-columns:1fr;gap:8px}
+    .phone .item{min-height:76px;padding:11px 9px 11px 11px;border-radius:15px}
+    .phone .tile{width:43px;height:43px;border-radius:13px}
+    .phone .item-title{font-size:12px}
+    .phone .item-meta{margin-top:4px;font-size:9.5px}
+    .phone .round-action{width:34px;height:34px}
+    .home-indicator{position:absolute;left:50%;bottom:9px;width:112px;height:4px;transform:translateX(-50%);border-radius:99px;background:rgba(25,40,34,.28)}
+    .notes{padding:22px;border-radius:22px;background:rgba(255,255,255,.78);border:1px solid rgba(208,223,216,.95);min-height:858px}
+    .notes h3{margin:0 0 6px;font-size:17px}
+    .notes>p{margin:0 0 16px;color:var(--muted);font-size:12px;line-height:1.65}
+    .rules{display:grid;gap:9px}
+    .rule{padding:12px;border-radius:14px;background:#fff;border:1px solid var(--line)}
+    .rule-top{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800}
+    .rule-top b{width:23px;height:23px;display:grid;place-items:center;border-radius:8px;color:var(--primary-strong);background:var(--primary-soft);font-size:10px}
+    .rule-value{margin-left:auto;color:var(--primary-strong);font-size:12px}
+    .rule p{margin:7px 0 0 31px;color:var(--muted);font-size:10.5px;line-height:1.55}
+    .flow{margin-top:16px;padding:14px;border-radius:15px;background:var(--primary-softer);border:1px solid #cee6dc}
+    .flow h4{margin:0 0 9px;font-size:12px;color:var(--primary-strong)}
+    .flow-line{display:flex;align-items:center;gap:6px;margin-top:7px;color:#536b61;font-size:10.5px}
+    .flow-dot{width:7px;height:7px;border-radius:50%;background:var(--primary)}
+    .flow-dot.amber{background:#d89b24}
+    .fine{margin-top:14px;color:var(--muted);font-size:10.5px;line-height:1.65}
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute">
+    <symbol id="i-cloud" viewBox="0 0 24 24"><path d="M7 18h10a4 4 0 0 0 .8-7.92A6.2 6.2 0 0 0 6.1 8.8 4.7 4.7 0 0 0 7 18Z"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H9l2 2h7.5A2.5 2.5 0 0 1 21 8.5v8A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5Z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m10 8 6 4-6 4Z"/></symbol>
+    <symbol id="i-scan" viewBox="0 0 24 24"><path d="M4 7V4h3M17 4h3v3M20 17v3h-3M7 20H4v-3M7 12h10M12 7v10"/></symbol>
+  </svg>
+
+  <section class="board">
+    <header class="head">
+      <div class="brand">
+        <div class="brand-mark"><svg class="icon"><use href="#i-cloud"/></svg></div>
+        <div>
+          <p class="eyebrow">YUANYING · SHARE FALLBACK BROWSER</p>
+          <h1>网盘分享兜底选择页 · 最终设计稿</h1>
+        </div>
+      </div>
+      <p class="head-note">自动扫描完整时直接进入通用视频详情页；只有超过扫描保护上限或读取失败时才进入本页。目录内容使用单一连续列表，文件夹优先，图标与右侧操作区分文件夹和视频。</p>
+    </header>
+
+    <div class="layout">
+      <div>
+        <div class="caption"><span class="num">01</span>桌面端兜底页 <small>提示原因 · 保留面包屑 · 统一卡片</small></div>
+        <div class="desktop">
+          <div class="appbar">
+            <span class="icon-btn"><svg class="icon"><use href="#i-back"/></svg></span>
+            <h2>选择播放内容</h2>
+          </div>
+          <div class="page">
+            <div class="breadcrumb">
+              <span class="crumb">分享根目录</span>
+              <svg class="icon" style="width:13px;height:13px"><use href="#i-chev"/></svg>
+              <span class="crumb">电视剧</span>
+              <svg class="icon" style="width:13px;height:13px"><use href="#i-chev"/></svg>
+              <span class="crumb current">第一季</span>
+            </div>
+            <div class="banner">
+              <div class="banner-icon"><svg class="icon"><use href="#i-scan"/></svg></div>
+              <div class="banner-main">
+                <div class="banner-title">分享目录较多，已切换为手动选择</div>
+                <div class="banner-desc">自动扫描达到保护上限后停止，可继续进入文件夹，选择其中任意视频播放。</div>
+              </div>
+              <div class="metrics">
+                <span class="metric">已扫描 80 个目录</span>
+                <span class="metric">已发现 124 个视频</span>
+              </div>
+            </div>
+
+            <div class="section-head"><strong>目录内容</strong><span>2 个文件夹 · 4 个视频 · 文件夹优先</span></div>
+            <div class="grid">
+              <div class="item">
+                <div class="tile folder"><svg class="icon"><use href="#i-folder"/></svg></div>
+                <div class="item-main">
+                  <div class="item-title">花絮与幕后</div>
+                  <div class="item-meta">文件夹</div>
+                </div>
+                <div class="round-action folder"><svg class="icon"><use href="#i-chev"/></svg></div>
+              </div>
+              <div class="item">
+                <div class="tile folder"><svg class="icon"><use href="#i-folder"/></svg></div>
+                <div class="item-main">
+                  <div class="item-title">第二季</div>
+                  <div class="item-meta">文件夹</div>
+                </div>
+                <div class="round-action folder"><svg class="icon"><use href="#i-chev"/></svg></div>
+              </div>
+              <div class="item">
+                <div class="tile"><svg class="icon"><use href="#i-play"/></svg></div>
+                <div class="item-main">
+                  <div class="item-title">20261204.第1期.mp4</div>
+                  <div class="item-meta">2.1 GB · 视频</div>
+                </div>
+                <div class="round-action"><svg class="icon fill"><use href="#i-play"/></svg></div>
+              </div>
+              <div class="item">
+                <div class="tile"><svg class="icon"><use href="#i-play"/></svg></div>
+                <div class="item-main">
+                  <div class="item-title">20261204.惊喜加更.mp4</div>
+                  <div class="item-meta">1.0 GB · 视频</div>
+                </div>
+                <div class="round-action"><svg class="icon fill"><use href="#i-play"/></svg></div>
+              </div>
+              <div class="item">
+                <div class="tile"><svg class="icon"><use href="#i-play"/></svg></div>
+                <div class="item-main">
+                  <div class="item-title">20261205.正片加码.mp4</div>
+                  <div class="item-meta">1.3 GB · 视频</div>
+                </div>
+                <div class="round-action"><svg class="icon fill"><use href="#i-play"/></svg></div>
+              </div>
+              <div class="item">
+                <div class="tile"><svg class="icon"><use href="#i-play"/></svg></div>
+                <div class="item-main">
+                  <div class="item-title">20261206.先玩再说.mp4</div>
+                  <div class="item-meta">501.9 MB · 视频</div>
+                </div>
+                <div class="round-action"><svg class="icon fill"><use href="#i-play"/></svg></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="caption"><span class="num">02</span>手机端 <small>单列卡片</small></div>
+        <div class="phone">
+          <div class="phone-screen">
+            <div class="statusbar"><span>09:41</span><span>5G · 100%</span></div>
+            <div class="appbar">
+              <span class="icon-btn"><svg class="icon"><use href="#i-back"/></svg></span>
+              <h2>选择播放内容</h2>
+            </div>
+            <div class="page">
+              <div class="breadcrumb">
+                <span class="crumb">分享根目录</span>
+                <svg class="icon" style="width:11px;height:11px"><use href="#i-chev"/></svg>
+                <span class="crumb">电视剧</span>
+                <svg class="icon" style="width:11px;height:11px"><use href="#i-chev"/></svg>
+                <span class="crumb current">第一季</span>
+              </div>
+              <div class="banner">
+                <div class="banner-icon"><svg class="icon"><use href="#i-scan"/></svg></div>
+                <div class="banner-main">
+                  <div class="banner-title">目录较多，已改为手动选择</div>
+                  <div class="banner-desc">达到自动扫描上限，进入文件夹后仍可选择视频播放。</div>
+                </div>
+              </div>
+              <div class="section-head"><strong>目录内容</strong><span>1 个文件夹 · 3 个视频</span></div>
+              <div class="grid">
+                <div class="item">
+                  <div class="tile folder"><svg class="icon"><use href="#i-folder"/></svg></div>
+                  <div class="item-main"><div class="item-title">花絮与幕后</div><div class="item-meta">文件夹</div></div>
+                  <div class="round-action folder"><svg class="icon"><use href="#i-chev"/></svg></div>
+                </div>
+                <div class="item">
+                  <div class="tile"><svg class="icon"><use href="#i-play"/></svg></div>
+                  <div class="item-main"><div class="item-title">20261204.第1期.mp4</div><div class="item-meta">2.1 GB · 视频</div></div>
+                  <div class="round-action"><svg class="icon fill"><use href="#i-play"/></svg></div>
+                </div>
+                <div class="item">
+                  <div class="tile"><svg class="icon"><use href="#i-play"/></svg></div>
+                  <div class="item-main"><div class="item-title">20261204.惊喜加更.mp4</div><div class="item-meta">1.0 GB · 视频</div></div>
+                  <div class="round-action"><svg class="icon fill"><use href="#i-play"/></svg></div>
+                </div>
+                <div class="item">
+                  <div class="tile"><svg class="icon"><use href="#i-play"/></svg></div>
+                  <div class="item-main"><div class="item-title">20261205.正片加码.mp4</div><div class="item-meta">1.3 GB · 视频</div></div>
+                  <div class="round-action"><svg class="icon fill"><use href="#i-play"/></svg></div>
+                </div>
+              </div>
+            </div>
+            <div class="home-indicator"></div>
+          </div>
+        </div>
+      </div>
+
+      <aside class="notes">
+        <h3>兜底触发规则</h3>
+        <p>不是等“递归超过层数”才停，而是任何一项保护预算先耗尽就熔断。</p>
+        <div class="rules">
+          <div class="rule">
+            <div class="rule-top"><b>01</b>目录深度<span class="rule-value">最多 4 层</span></div>
+            <p>分享根目录记为 0；可读取第 1–4 层文件，不再进入第 5 层子目录。</p>
+          </div>
+          <div class="rule">
+            <div class="rule-top"><b>02</b>目录数量<span class="rule-value">最多 80 个</span></div>
+            <p>根目录也计入。防止一个目录下横向铺开大量子文件夹。</p>
+          </div>
+          <div class="rule">
+            <div class="rule-top"><b>03</b>视频数量<span class="rule-value">最多 500 个</span></div>
+            <p>只统计支持播放的视频扩展名，按文件 ID / 路径去重。</p>
+          </div>
+          <div class="rule">
+            <div class="rule-top"><b>04</b>扫描时间<span class="rule-value">最多 20 秒</span></div>
+            <p>用户取消、单目录读取失败或触发限流时也直接进入兜底页。</p>
+          </div>
+        </div>
+        <div class="flow">
+          <h4>实际分支</h4>
+          <div class="flow-line"><span class="flow-dot"></span>根目录已足够且无子目录 → 直接构造详情</div>
+          <div class="flow-line"><span class="flow-dot"></span>预算内扫描完成 → 全量视频进入详情</div>
+          <div class="flow-line"><span class="flow-dot amber"></span>任一预算耗尽 / 读取失败 → 进入兜底页</div>
+          <div class="flow-line"><span class="flow-dot amber"></span>兜底页只手动逐层浏览，不再自动递归</div>
+        </div>
+        <div class="fine">
+          <strong>扫描策略：</strong>串行或最多 2 个并发请求，优先避免网盘限流；每个目录只读取一次并记录访问集合。<br><br>
+          <strong>列表规则：</strong>只有一个连续列表，文件夹优先、视频在后，组内自然排序；琥珀色文件夹图标配进入箭头，主题色播放图标配播放按钮。其他文件默认隐藏，视频点击后走原有单文件播放并释放会话。
+        </div>
+      </aside>
+    </div>
+  </section>
+</body>
+</html>

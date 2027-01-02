@@ -178,6 +178,7 @@ class MusicPlayerController extends GetxController {
 
   /// URL 提供者——由 setPlaylist 的调用方注入
   Future<PlayUrl?> Function(Episode episode)? _urlFetcher;
+  Future<void> Function()? _playbackDisposer;
 
   /// 防抖锁——防止 onPlayCompleted 被短时间内重复触发
   bool _handlingCompleted = false;
@@ -291,6 +292,7 @@ class MusicPlayerController extends GetxController {
     Future<bool> Function()? favoriteToggler,
     bool favoriteInitial = false,
     bool showLoadingWhileResolving = false,
+    Future<void> Function()? playbackDisposer,
   }) {
     if (episodes.isEmpty) return;
 
@@ -303,6 +305,11 @@ class MusicPlayerController extends GetxController {
     _showLoadingWhileResolving = showLoadingWhileResolving;
     _currentPlaybackSite = playbackSite;
     _urlFetcher = urlFetcher;
+    final previousDisposer = _playbackDisposer;
+    if (previousDisposer != null && previousDisposer != playbackDisposer) {
+      unawaited(previousDisposer());
+    }
+    _playbackDisposer = playbackDisposer;
     _currentSourceName = sourceName;
 
     skipStartDuration.value = 0;
@@ -928,6 +935,13 @@ class MusicPlayerController extends GetxController {
     _currentSourceName = null;
     _currentPlaybackSite = null;
     _urlFetcher = null;
+    final disposer = _playbackDisposer;
+    _playbackDisposer = null;
+    if (disposer != null) {
+      try {
+        await disposer();
+      } catch (_) {}
+    }
     _externalFavoriteToggler = null;
     externalFavorite.value = false;
     _supportsFavorite = true;

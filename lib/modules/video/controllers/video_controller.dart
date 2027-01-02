@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import 'dart:async';
 
 import 'package:yuanying/modules/video/controllers/intro_controller.dart';
+import 'package:yuanying/modules/pan_drive/pan_cloud_entry.dart';
 import 'package:yuanying/modules/video/models/direct_video_resolver.dart';
 import 'package:yuanying/modules/video/widgets/episode_panel_dialog.dart';
 import 'package:yuanying/modules/video/widgets/parser_menu.dart';
@@ -164,6 +165,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
   /// 仅 Web Tab 的 openVod 会注入；其它入口为 null
   Future<String?> Function(String url)? _webResolver;
   DirectVideoEpisodeResolver? _directEpisodeResolver;
+  Future<void> Function()? _directPlaybackRelease;
 
   /// 判断 URL 是否已是可直接播放的媒体地址
   bool _isDirectMediaUrl(String url) {
@@ -1144,6 +1146,10 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     _directEpisodeResolver = directResolver is DirectVideoEpisodeResolver
         ? directResolver
         : null;
+    final directRelease = args['directPlaybackRelease'];
+    _directPlaybackRelease = directRelease is Future<void> Function()
+        ? directRelease
+        : null;
     final rawFavoriteToggler = args['directFavoriteToggler'];
     final favoriteToggler = rawFavoriteToggler is Future<bool> Function()
         ? rawFavoriteToggler
@@ -1165,6 +1171,16 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     final String url = args['directUrl'].toString();
     final String title = args['directTitle'] ?? '直链播放';
     final bool isParserMode = args['isParserMode'] == true;
+    final sourceLabel = args['sourceName']?.toString().trim() ?? '';
+    final directPlaySourceName =
+        args['directPlaySourceName']?.toString().trim() ?? '';
+    final playSourceName = isParserMode
+        ? '解析'
+        : directPlaySourceName.isNotEmpty
+        ? directPlaySourceName
+        : sourceLabel.isNotEmpty
+        ? sourceLabel
+        : '推送';
 
     // ============================================================
     // 核心增强：支持传入完整 VideoDetail（Emby 等外部来源）
@@ -1191,7 +1207,7 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
           typeName: detail.typeName,
           playSources: [
             PlaySource(
-              name: isParserMode ? '解析' : '推送',
+              name: playSourceName,
               episodes: [Episode(name: title, url: url)],
             ),
           ],
@@ -1202,7 +1218,9 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
         vodId: 'direct_${Uri.encodeComponent(url)}',
         vodName: title,
         vodPic: args['vodPic'] ?? '',
-        vodContent: args['vodContent'] ?? (isParserMode ? '来自解析播放' : '来自推送播放'),
+        vodContent:
+            args['vodContent'] ??
+            (isParserMode ? '来自解析播放' : '来自$playSourceName播放'),
         vodYear: args['vodYear'] ?? '',
         vodActor: args['vodActor'] ?? '',
         vodDirector: args['vodDirector'] ?? '',
@@ -1210,13 +1228,16 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
         typeName: args['typeName'] ?? '',
         playSources: [
           PlaySource(
-            name: isParserMode ? '解析' : '推送',
+            name: playSourceName,
             episodes: [Episode(name: title, url: url)],
           ),
         ],
       );
     }
 
+    if (sourceLabel.isNotEmpty) {
+      introController.setSourceName(sourceLabel);
+    }
     introController.setVideoDetail(detail);
 
     // 解析外部播放事件监听器（可选，未注入时保持 null）
@@ -1278,12 +1299,19 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
     }
 
     final resumeSeconds = args['resumePositionSeconds'];
-    _playDirect(
-      url,
-      seekTo: resumeSeconds is num && resumeSeconds > 0
-          ? Duration(seconds: resumeSeconds.toInt())
-          : null,
-    );
+    final seekTo = resumeSeconds is num && resumeSeconds > 0
+        ? Duration(seconds: resumeSeconds.toInt())
+        : null;
+
+    // 新详情页初始化位于路由构建阶段。播放器是全局单例，直接启动会同步写入
+    // dataStatus 等 Rx，可能在上一个详情页的 Obx 仍处于构建中时标记其重建，
+    // 首次从插件中心返回后立即推送就会触发 Flutter 的构建期 setState 断言。
+    // 与磁力详情保持一致，等首帧构建完成后再启动直链播放。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!isClosed) {
+        unawaited(_playDirect(url, seekTo: seekTo));
+      }
+    });
 
     // Web 源解析器注入（可选）
     final resolver = args['webResolver'];
@@ -2054,42 +2082,62 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
       return;
     }
 
-    final pushAgentSite = _sourceManager.pushAgentSite;
-    if (pushAgentSite == null) {
-      if (showToast) SmartDialog.showToast('需要先配置 push_agent 线路');
-      return;
-    }
-
-    final api = pushAgentSite['api']?.toString() ?? '';
-    if (api.isEmpty) {
-      if (showToast) SmartDialog.showToast('push_agent 线路配置无效');
-      return;
-    }
-
+    String content;
     try {
-      final uri = Uri.parse(api);
-      final pwd = uri.queryParameters['pwd'] ?? 'tinydust';
+      content = Uri.decodeComponent(pushVodId.value);
+    } catch (_) {
+      content = pushVodId.value;
+    }
 
-      if (playerController.playerStatus.value.isPlaying) {
-        await playerController.pause();
+    Future<void> openOnline() async {
+      final pushAgentSite = _sourceManager.pushAgentSite;
+      if (pushAgentSite == null) {
+        if (showToast) SmartDialog.showToast('需要先配置 push_agent 线路');
+        return;
       }
 
-      final tag = 'push_${DateTime.now().millisecondsSinceEpoch}';
+      final api = pushAgentSite['api']?.toString() ?? '';
+      if (api.isEmpty) {
+        if (showToast) SmartDialog.showToast('push_agent 线路配置无效');
+        return;
+      }
 
-      Get.toNamed(
-        AppPages.detail,
-        arguments: {
-          'vodId': pushVodId.value,
-          'site': pushAgentSite,
-          'pwd': pwd,
-          '_controllerTag': tag,
-        },
-        preventDuplicates: false,
-      );
-      if (showToast) SmartDialog.showToast('正在跳转到推送详情...');
-    } catch (e) {
-      if (showToast) SmartDialog.showToast('跳转失败: $e');
+      try {
+        final uri = Uri.parse(api);
+        final pwd = uri.queryParameters['pwd'] ?? 'tinydust';
+
+        if (playerController.playerStatus.value.isPlaying) {
+          await playerController.pause();
+        }
+
+        final tag = 'push_${DateTime.now().millisecondsSinceEpoch}';
+
+        Get.toNamed(
+          AppPages.detail,
+          arguments: {
+            'vodId': pushVodId.value,
+            'site': pushAgentSite,
+            'pwd': pwd,
+            '_controllerTag': tag,
+          },
+          preventDuplicates: false,
+        );
+        if (showToast) SmartDialog.showToast('正在跳转到推送详情...');
+      } catch (e) {
+        if (showToast) SmartDialog.showToast('跳转失败: $e');
+      }
     }
+
+    final context = Get.context;
+    if (context != null) {
+      final handled = await openPanCloudEntry(
+        context: context,
+        content: content,
+        openOnline: openOnline,
+      );
+      if (handled) return;
+    }
+    await openOnline();
   }
 
   /// 切集时的"立即反馈"：
@@ -4405,6 +4453,9 @@ class DetailController extends GetxController with GetTickerProviderStateMixin {
   void onClose() {
     IosPipHelper.instance.notifyPlayerDisposed(_tag ?? 'detail');
     _directEpisodeResolver = null;
+    final release = _directPlaybackRelease;
+    _directPlaybackRelease = null;
+    if (release != null) unawaited(release());
 
     // 停止录制
     if (playerController.isRecording.value) {

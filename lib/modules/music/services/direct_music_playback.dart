@@ -33,6 +33,7 @@ abstract final class DirectMusicPlayback {
         supportsHistory: playlist.supportsHistory,
         favoriteToggler: playlist.favoriteToggler,
         favoriteInitial: playlist.favoriteInitial,
+        playbackDisposer: playlist.onClose,
         showLoadingWhileResolving: true,
         urlFetcher: playlist.resolveEpisode,
       )

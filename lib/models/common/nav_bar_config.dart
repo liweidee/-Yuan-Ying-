@@ -9,6 +9,7 @@ import 'package:yuanying/modules/download/views/cache_manager_page.dart';
 import 'package:yuanying/modules/browser/views/browser_page.dart';
 import 'package:yuanying/modules/hiker/views/hiker_workspace_page.dart';
 import 'package:yuanying/modules/web_tab/views/web_tab_page.dart';
+import 'package:yuanying/modules/net_cloud/views/cloud_drive_page.dart';
 
 /// 导航栏类型枚举
 enum NavigationBarType implements EnumWithLabel {
@@ -67,6 +68,13 @@ enum NavigationBarType implements EnumWithLabel {
     Icon(Icons.extension, size: 24),
     HikerWorkspacePage(),
   ),
+  // Appended intentionally to keep persisted enum indexes stable.
+  cloud(
+    '网盘',
+    Icon(Icons.cloud_outlined, size: 24),
+    Icon(Icons.cloud, size: 24),
+    CloudDrivePage(),
+  ),
   ;
 
   @override
@@ -82,6 +90,7 @@ const List<NavigationBarType> navigationBarDisplayOrder = [
   NavigationBarType.home,
   NavigationBarType.live,
   NavigationBarType.web,
+  NavigationBarType.cloud,
   NavigationBarType.hiker,
   NavigationBarType.browser,
   NavigationBarType.localFile,
@@ -92,6 +101,12 @@ const List<NavigationBarType> navigationBarDisplayOrder = [
 
 const int maxMobileNavSlots = 8;
 const int minMobileNavSlots = 5;
+
+/// 不支持的平台不展示仅用于本地插件能力的入口。
+bool navigationBarAvailableOnPlatform(
+  NavigationBarType type,
+  TargetPlatform platform,
+) => !(type == NavigationBarType.cloud && platform == TargetPlatform.iOS);
 
 enum MobileNavEntryKind { tab, more }
 

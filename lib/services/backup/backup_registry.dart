@@ -1,5 +1,6 @@
 import 'package:yuanying/core/constants/storage_keys.dart';
 import 'package:yuanying/core/constants/hiker_storage_keys.dart';
+import 'package:yuanying/core/constants/pan_driver_storage_keys.dart';
 import 'package:yuanying/services/backup/backup_category.dart';
 import 'package:yuanying/services/backup/backup_entry.dart';
 import 'package:yuanying/services/webhome/webhome_store.dart';
@@ -55,6 +56,11 @@ abstract final class BackupRegistry {
       boxName: StorageKeys.webTabDsBox,
       category: BackupCategory.settings,
       displayName: 'Web Tab 持久化',
+    ),
+    BackupEntry(
+      boxName: PanDriverStorageKeys.box,
+      category: BackupCategory.cloud,
+      displayName: '本地网盘账号与配置',
     ),
 
     // ============================================================
@@ -206,4 +212,14 @@ abstract final class BackupRegistry {
     }
     return null;
   }
+
+  static String fileDisplayName(String id) => switch (id) {
+    'net_cloud' => '文析网盘登录与配置',
+    _ => id,
+  };
+
+  static List<String> displayNamesFor(BackupCategory category) => [
+    for (final entry in byCategory(category)) entry.displayName,
+    if (category == BackupCategory.cloud) fileDisplayName('net_cloud'),
+  ];
 }

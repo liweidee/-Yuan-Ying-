@@ -15,6 +15,7 @@ import 'package:yuanying/http/browser_ua.dart';
 import 'package:yuanying/http/init.dart';
 import 'package:yuanying/modules/main/controllers/main_controller.dart';
 import 'package:yuanying/modules/manual_source/models/manual_source_item.dart';
+import 'package:yuanying/modules/pan_drive/pan_cloud_entry.dart';
 import 'package:yuanying/modules/web_tab/models/webhome_extension.dart';
 import 'package:yuanying/services/media/web_media_link_utils.dart';
 import 'package:yuanying/modules/web_tab/services/web_tab_ds_store.dart';
@@ -207,58 +208,74 @@ class DsHandlers {
     final wallPic = data['wallPic']?.toString() ?? '';
     if (url.isEmpty) return false;
 
-    try {
-      if (Get.isRegistered<SourceManager>()) {
-        final pushAgent = Get.find<SourceManager>().pushAgentSite;
-        if (pushAgent != null) {
-          final api = pushAgent['api']?.toString() ?? '';
-          final password =
-              data['password']?.toString() ??
-              data['pwd']?.toString() ??
-              Uri.tryParse(api)?.queryParameters['pwd'] ??
-              'tinydust';
-          Get.toNamed(
-            AppPages.detail,
-            arguments: {
-              'vodId': url,
-              'pwd': password,
-              'site': pushAgent,
-              if (title.isNotEmpty) 'directTitle': title,
-              if (pic.isNotEmpty) 'vodPic': pic,
-              if (wallPic.isNotEmpty) 'wallPic': wallPic,
-            },
-          );
-          return true;
+    Future<bool> openOnline() async {
+      try {
+        if (Get.isRegistered<SourceManager>()) {
+          final pushAgent = Get.find<SourceManager>().pushAgentSite;
+          if (pushAgent != null) {
+            final api = pushAgent['api']?.toString() ?? '';
+            final password =
+                data['password']?.toString() ??
+                data['pwd']?.toString() ??
+                Uri.tryParse(api)?.queryParameters['pwd'] ??
+                'tinydust';
+            Get.toNamed(
+              AppPages.detail,
+              arguments: {
+                'vodId': url,
+                'pwd': password,
+                'site': pushAgent,
+                if (title.isNotEmpty) 'directTitle': title,
+                if (pic.isNotEmpty) 'vodPic': pic,
+                if (wallPic.isNotEmpty) 'wallPic': wallPic,
+              },
+            );
+            return true;
+          }
         }
-      }
-    } catch (_) {}
+      } catch (_) {}
 
-    final detail = VideoDetail(
-      vodId: 'pan_${DateTime.now().millisecondsSinceEpoch}',
-      vodName: title,
-      vodPic: pic,
-      typeName: '网盘',
-      playSources: [
-        PlaySource(
-          name: '网盘',
-          episodes: [Episode(name: title, url: url)],
-        ),
-      ],
-    );
+      final detail = VideoDetail(
+        vodId: 'pan_${DateTime.now().millisecondsSinceEpoch}',
+        vodName: title,
+        vodPic: pic,
+        typeName: '网盘',
+        playSources: [
+          PlaySource(
+            name: '网盘',
+            episodes: [Episode(name: title, url: url)],
+          ),
+        ],
+      );
 
-    Get.toNamed(
-      AppPages.detail,
-      arguments: {
-        'isPush': true,
-        'directUrl': url,
-        'directTitle': title,
-        'videoDetail': detail,
-        'vodPic': pic,
-        if (wallPic.isNotEmpty) 'wallPic': wallPic,
-        'sourceName': '网盘',
-        'isDirectPushMode': true,
-      },
-    );
+      Get.toNamed(
+        AppPages.detail,
+        arguments: {
+          'isPush': true,
+          'directUrl': url,
+          'directTitle': title,
+          'videoDetail': detail,
+          'vodPic': pic,
+          if (wallPic.isNotEmpty) 'wallPic': wallPic,
+          'sourceName': '网盘',
+          'isDirectPushMode': true,
+        },
+      );
+      return false;
+    }
+
+    final context = Get.context;
+    if (context != null) {
+      final handled = await openPanCloudEntry(
+        context: context,
+        content: url,
+        openOnline: () async {
+          await openOnline();
+        },
+      );
+      if (handled) return true;
+    }
+    await openOnline();
     return true;
   }
 

@@ -58,12 +58,6 @@ namespace flutter_inappwebview_plugin
               result_->Success(cookies);
             });
         }
-        else if (string_equals(methodName, "getAllCookies")) {
-          getAllCookies(webViewEnvironment, [result_](const flutter::EncodableList& cookies)
-            {
-              result_->Success(cookies);
-            });
-        }
         else if (string_equals(methodName, "deleteCookie")) {
           auto url = get_fl_map_value<std::string>(arguments, "url");
           auto name = get_fl_map_value<std::string>(arguments, "name");
@@ -235,8 +229,7 @@ namespace flutter_inappwebview_plugin
     };
   }
 
-  // 对 `url` 生效的全部 cookie（含分区 cookie），见 [cookieMatchesUrl]；`url` 为 nullopt 时
-  // 不筛，返回整个 browser context 的 cookie（getAllCookies）。
+  // 对 `url` 生效的全部 cookie（含分区 cookie），见 [cookieMatchesUrl]。
   static void collectCookiesForUrl(WebViewEnvironment* webViewEnvironment, const std::optional<std::string>& url, std::function<void(std::vector<nlohmann::json>)> completionHandler)
   {
     auto webView = webViewEnvironment ? webViewEnvironment->getWebView() : nullptr;
@@ -369,27 +362,6 @@ namespace flutter_inappwebview_plugin
       {
         std::vector<flutter::EncodableValue> cookies = {};
         for (auto& jsonCookie : matched) {
-          cookies.push_back(cookieToEncodableMap(jsonCookie));
-        }
-        if (completionHandler) {
-          completionHandler(cookies);
-        }
-      });
-  }
-
-  void CookieManager::getAllCookies(WebViewEnvironment* webViewEnvironment, std::function<void(const flutter::EncodableList&)> completionHandler) const
-  {
-    if (!plugin || !plugin->webViewEnvironmentManager) {
-      if (completionHandler) {
-        completionHandler({});
-      }
-      return;
-    }
-
-    collectCookiesForUrl(webViewEnvironment, std::nullopt, [completionHandler](std::vector<nlohmann::json> all)
-      {
-        std::vector<flutter::EncodableValue> cookies = {};
-        for (auto& jsonCookie : all) {
           cookies.push_back(cookieToEncodableMap(jsonCookie));
         }
         if (completionHandler) {

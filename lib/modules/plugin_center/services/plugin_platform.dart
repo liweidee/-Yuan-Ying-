@@ -33,6 +33,11 @@ abstract final class PluginPlatform {
     return current.isNotEmpty && platforms.contains(current);
   }
 
+  /// 当前平台是否具备运行本地网盘驱动服务的能力。
+  ///
+  /// pan-driver 当前只声明 Windows 与 Android，并依赖对应 Node 运行时。
+  static bool get supportsPanDriver => Platform.isWindows || Platform.isAndroid;
+
   static bool isNodeRuntime(String pluginId) {
     return pluginId == 'nodejs' ||
         pluginId == 'nodejs-win' ||

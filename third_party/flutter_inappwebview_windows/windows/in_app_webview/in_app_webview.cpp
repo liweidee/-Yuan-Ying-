@@ -88,6 +88,46 @@ namespace flutter_inappwebview_plugin
       }
       return diff == 0;
     }
+
+    nlohmann::json parseWebViewScriptJson(const std::string& value)
+    {
+      try {
+        return nlohmann::json::parse(value);
+      }
+      catch (...) {
+        return nullptr;
+      }
+    }
+
+    std::optional<std::string> webViewScriptError(const nlohmann::json& response)
+    {
+      if (!response.is_object() || !response.contains("exceptionDetails") ||
+        !response["exceptionDetails"].is_object()) {
+        return std::nullopt;
+      }
+      const auto& details = response["exceptionDetails"];
+      if (details.contains("exception") && details["exception"].is_object()) {
+        const auto& exception = details["exception"];
+        if (exception.contains("description") && exception["description"].is_string()) {
+          return exception["description"].get<std::string>();
+        }
+        if (exception.contains("value")) {
+          return exception["value"].dump();
+        }
+      }
+      return details.contains("text") && details["text"].is_string()
+        ? details["text"].get<std::string>() : "JavaScript evaluation failed";
+    }
+
+    nlohmann::json webViewScriptValue(const nlohmann::json& response)
+    {
+      if (!response.is_object() || webViewScriptError(response) ||
+        !response.contains("result") || !response["result"].is_object() ||
+        !response["result"].contains("value")) {
+        return nullptr;
+      }
+      return response["result"]["value"];
+    }
   }
 
   InAppWebView::InAppWebView(const FlutterInappwebviewWindowsPlugin* plugin, const InAppWebViewCreationParams& params, const HWND parentWindow, wil::com_ptr<ICoreWebView2Environment> webViewEnv,
@@ -1639,8 +1679,12 @@ namespace flutter_inappwebview_plugin
     }
 
     userContentController->createContentWorld(contentWorld,
-      [=](const int& contextId)
+      [this, alive = alive_, source, completionHandler](const int& contextId)
       {
+        if (!*alive || !webView) {
+          if (completionHandler) completionHandler("null");
+          return;
+        }
         nlohmann::json parameters = {
           {"expression", source},
           { "returnByValue", true }
@@ -1651,22 +1695,16 @@ namespace flutter_inappwebview_plugin
         }
 
         auto hr = webView->CallDevToolsProtocolMethod(L"Runtime.evaluate", utf8_to_wide(parameters.dump()).c_str(), Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
-          [this, completionHandler](HRESULT errorCode, LPCWSTR returnObjectAsJson)
+          [this, alive, completionHandler](HRESULT errorCode, LPCWSTR returnObjectAsJson)
           {
-            nlohmann::json result;
-            if (succeededOrLog(errorCode)) {
-              nlohmann::json json = nlohmann::json::parse(wide_to_utf8(returnObjectAsJson));
-              result = json["result"].contains("value") ? json["result"]["value"] : nlohmann::json{};
-              if (json.contains("exceptionDetails")) {
-                nlohmann::json exceptionDetails = json["exceptionDetails"];
-                auto errorMessage = exceptionDetails.contains("exception") && exceptionDetails["exception"].contains("value")
-                  ? exceptionDetails["exception"]["value"].dump() :
-                  (result["value"].is_null() ? exceptionDetails["text"].get<std::string>() : result["value"].dump());
-                result = nlohmann::json{};
-                debugLog(exceptionDetails.dump());
-                if (channelDelegate) {
-                  channelDelegate->onConsoleMessage(errorMessage, 3);
-                }
+            nlohmann::json result = nullptr;
+            if (*alive && succeededOrLog(errorCode) && returnObjectAsJson) {
+              const auto json = parseWebViewScriptJson(wide_to_utf8(returnObjectAsJson));
+              result = webViewScriptValue(json);
+              const auto error = webViewScriptError(json);
+              if (error) {
+                debugLog(*error);
+                if (channelDelegate) channelDelegate->onConsoleMessage(*error, 3);
               }
             }
             if (completionHandler) {
@@ -1692,12 +1730,20 @@ namespace flutter_inappwebview_plugin
     }
 
     userContentController->createContentWorld(contentWorld,
-      [=](const int& contextId)
+      [this, alive = alive_, functionBody, argumentsAsJson, completionHandler](const int& contextId)
       {
+        if (!*alive || !webView) {
+          if (completionHandler) completionHandler("null");
+          return;
+        }
         std::vector<std::string> functionArgumentNamesList;
         std::vector<std::string> functionArgumentValuesList;
 
-        auto jsonVal = nlohmann::json::parse(argumentsAsJson);
+        auto jsonVal = parseWebViewScriptJson(argumentsAsJson);
+        if (!jsonVal.is_object()) {
+          if (completionHandler) completionHandler("null");
+          return;
+        }
         for (auto const& [key, val] : jsonVal.items()) {
           functionArgumentNamesList.push_back(key);
           functionArgumentValuesList.push_back(val.dump());
@@ -1718,25 +1764,22 @@ namespace flutter_inappwebview_plugin
         }
 
         auto hr = webView->CallDevToolsProtocolMethod(L"Runtime.evaluate", utf8_to_wide(parameters.dump()).c_str(), Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
-          [this, completionHandler](HRESULT errorCode, LPCWSTR returnObjectAsJson)
+          [this, alive, completionHandler](HRESULT errorCode, LPCWSTR returnObjectAsJson)
           {
             nlohmann::json result = {
               {"value", nlohmann::json{}},
               {"error", nlohmann::json{}}
             };
-            if (succeededOrLog(errorCode)) {
-              nlohmann::json json = nlohmann::json::parse(wide_to_utf8(returnObjectAsJson));
-              result["value"] = json["result"].contains("value") ? json["result"]["value"] : nlohmann::json{};
-              if (json.contains("exceptionDetails")) {
-                nlohmann::json exceptionDetails = json["exceptionDetails"];
-                auto errorMessage = exceptionDetails.contains("exception") && exceptionDetails["exception"].contains("value")
-                  ? exceptionDetails["exception"]["value"].dump() :
-                  (result["value"].is_null() ? exceptionDetails["text"].get<std::string>() : result["value"].dump());
+            if (*alive && succeededOrLog(errorCode) && returnObjectAsJson) {
+              const auto json = parseWebViewScriptJson(wide_to_utf8(returnObjectAsJson));
+              result["value"] = webViewScriptValue(json);
+              const auto error = webViewScriptError(json);
+              if (error) {
                 result["value"] = nlohmann::json{};
-                result["error"] = errorMessage;
-                debugLog(exceptionDetails.dump());
+                result["error"] = *error;
+                debugLog(*error);
                 if (channelDelegate) {
-                  channelDelegate->onConsoleMessage(errorMessage, 3);
+                  channelDelegate->onConsoleMessage(*error, 3);
                 }
               }
             }
@@ -1927,7 +1970,13 @@ namespace flutter_inappwebview_plugin
         {
           failedLog(errorCode);
           if (completionHandler) {
-            completionHandler(errorCode, wide_to_utf8(returnObjectAsJson));
+            // Failed CDP calls can return a null string while the view is still
+            // open (for example, credential polling during a navigation).
+            completionHandler(
+              errorCode,
+              returnObjectAsJson
+                ? std::make_optional(wide_to_utf8(returnObjectAsJson))
+                : std::nullopt);
           }
           return S_OK;
         }

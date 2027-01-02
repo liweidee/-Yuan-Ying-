@@ -23,6 +23,10 @@ abstract final class StorageKeys {
 
 /// 存储键值定义
 abstract final class SettingBoxKey {
+  /// 网盘解析后端策略：auto / localOnly / onlineOnly
+  static const String panBackendPolicy = 'pan_backend_policy';
+  static const String cloudDownloadConcurrent = 'cloud_download_concurrent';
+
   static const String desktopVolume = 'desktopVolume';
   static const String enableBackgroundPlay = 'enableBackgroundPlay';
   static const String subtitleFontScale = 'subtitleFontScale';

@@ -34,10 +34,11 @@ namespace flutter_inappwebview_plugin
 
   FlutterInappwebviewWindowsPlugin::~FlutterInappwebviewWindowsPlugin()
   {
-    webViewEnvironmentManager = nullptr;
-    inAppWebViewManager = nullptr;
-    inAppBrowserManager = nullptr;
+    // Views use the graphics manager and WebView environments during disposal.
     headlessInAppWebViewManager = nullptr;
+    inAppBrowserManager = nullptr;
     cookieManager = nullptr;
+    inAppWebViewManager = nullptr;
+    webViewEnvironmentManager = nullptr;
   }
 }

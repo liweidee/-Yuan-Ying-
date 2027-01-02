@@ -2,7 +2,8 @@
 enum BackupCategory {
   settings('设置与账户'),
   media('收藏与历史'),
-  sources('站点与配置包');
+  sources('站点与配置包'),
+  cloud('网盘配置');
 
   const BackupCategory(this.label);
 
@@ -16,4 +17,12 @@ enum BackupCategory {
     }
     return null;
   }
+
+  /// 网盘配置包含登录凭据，导出时必须由用户主动勾选。
+  static Set<BackupCategory> exportDefaults() =>
+      values.where((category) => category != cloud).toSet();
+
+  static Set<BackupCategory> restoreDefaults(
+    Iterable<BackupCategory> available,
+  ) => available.where((category) => category != cloud).toSet();
 }

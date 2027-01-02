@@ -117,6 +117,42 @@ class WindowsCookieManager extends PlatformCookieManager
       PlatformInAppWebViewController? webViewController}) async {
     assert(url.toString().isNotEmpty);
 
+    if (webViewController != null) {
+      // The environment's hidden WebView uses its ordinary profile. Read the
+      // supplied WebView instead so InPrivate and authorization windows keep
+      // their own cookie store, including HttpOnly cookies.
+      final response = await webViewController.callDevToolsProtocolMethod(
+          methodName: 'Network.getCookies',
+          parameters: {
+            'urls': [url.toString()]
+          });
+      if (response is! Map || response['cookies'] is! List) {
+        throw const FormatException('Invalid WebView cookie response');
+      }
+      return (response['cookies'] as List).map((entry) {
+        if (entry is! Map ||
+            entry['name'] is! String ||
+            entry['value'] is! String) {
+          throw const FormatException('Invalid WebView cookie entry');
+        }
+        final expires = entry['expires'];
+        return Cookie(
+            name: entry['name'],
+            value: entry['value'],
+            domain: entry['domain'],
+            path: entry['path'],
+            expiresDate:
+                entry['session'] != true && expires is num && expires > 0
+                    ? (expires * 1000).round()
+                    : null,
+            isSessionOnly: entry['session'],
+            isHttpOnly: entry['httpOnly'],
+            isSecure: entry['secure'],
+            sameSite:
+                HTTPCookieSameSitePolicy.fromNativeValue(entry['sameSite']));
+      }).toList();
+    }
+
     List<Cookie> cookies = [];
 
     Map<String, dynamic> args = <String, dynamic>{};
@@ -153,27 +189,12 @@ class WindowsCookieManager extends PlatformCookieManager
     assert(url.toString().isNotEmpty);
     assert(name.isNotEmpty);
 
-    Map<String, dynamic> args = <String, dynamic>{};
-    args.putIfAbsent('url', () => url.toString());
-    args.putIfAbsent(
-        'webViewEnvironmentId', () => params.webViewEnvironment?.id);
-    List<dynamic> cookies =
-        await channel?.invokeMethod<List>('getCookies', args) ?? [];
-    cookies = cookies.cast<Map<dynamic, dynamic>>();
-    for (var i = 0; i < cookies.length; i++) {
-      cookies[i] = cookies[i].cast<String, dynamic>();
-      if (cookies[i]["name"] == name)
-        return Cookie(
-            name: cookies[i]["name"],
-            value: cookies[i]["value"],
-            expiresDate: cookies[i]["expiresDate"],
-            isSessionOnly: cookies[i]["isSessionOnly"],
-            domain: cookies[i]["domain"],
-            sameSite: HTTPCookieSameSitePolicy.fromNativeValue(
-                cookies[i]["sameSite"]),
-            isSecure: cookies[i]["isSecure"],
-            isHttpOnly: cookies[i]["isHttpOnly"],
-            path: cookies[i]["path"]);
+    final cookies = await getCookies(
+        url: url,
+        webViewController: webViewController,
+        iosBelow11WebViewController: iosBelow11WebViewController);
+    for (final cookie in cookies) {
+      if (cookie.name == name) return cookie;
     }
     return null;
   }
@@ -217,32 +238,6 @@ class WindowsCookieManager extends PlatformCookieManager
     args.putIfAbsent(
         'webViewEnvironmentId', () => params.webViewEnvironment?.id);
     return await channel?.invokeMethod<bool>('deleteCookies', args) ?? false;
-  }
-
-  /// 整个环境（user data folder）里的全部 cookie（含分区 cookie）。Fushi 用它把旧的独立
-  /// 窗口宿主档 profile 里的登录一次性迁到共享 cookie 罐。
-  @override
-  Future<List<Cookie>> getAllCookies() async {
-    Map<String, dynamic> args = <String, dynamic>{};
-    args.putIfAbsent(
-        'webViewEnvironmentId', () => params.webViewEnvironment?.id);
-    List<dynamic> cookieListMap =
-        await channel?.invokeMethod<List>('getAllCookies', args) ?? [];
-    cookieListMap = cookieListMap.cast<Map<dynamic, dynamic>>();
-    return <Cookie>[
-      for (final Map<dynamic, dynamic> cookieMap in cookieListMap)
-        Cookie(
-            name: cookieMap["name"],
-            value: cookieMap["value"],
-            expiresDate: cookieMap["expiresDate"],
-            isSessionOnly: cookieMap["isSessionOnly"],
-            domain: cookieMap["domain"],
-            sameSite:
-                HTTPCookieSameSitePolicy.fromNativeValue(cookieMap["sameSite"]),
-            isSecure: cookieMap["isSecure"],
-            isHttpOnly: cookieMap["isHttpOnly"],
-            path: cookieMap["path"]),
-    ];
   }
 
   @override

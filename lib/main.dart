@@ -76,6 +76,9 @@ import 'package:yuanying/services/ad_block_proxy_service.dart';
 import 'package:yuanying/services/tmdb_match_cache_service.dart';
 
 import 'package:yuanying/services/media_proxy/media_proxy_backend.dart';
+import 'package:yuanying/services/pan_driver/pan_account_repository.dart';
+import 'package:yuanying/services/pan_driver/pan_cleanup_service.dart';
+import 'package:yuanying/services/pan_driver/pan_settings.dart';
 import 'package:yuanying/services/proxy/proxy_contract.dart';
 import 'package:yuanying/services/webhome/webhome_store.dart';
 import 'package:yuanying/modules/web_tab/services/web_tab_ds_store.dart';
@@ -91,7 +94,9 @@ import 'package:yuanying/services/desktop/desktop_close_coordinator.dart';
 import 'package:yuanying/services/desktop/desktop_tray_service.dart';
 
 import 'package:yuanying/core/constants/plugin_storage_keys.dart';
+import 'package:yuanying/core/constants/pan_driver_storage_keys.dart';
 import 'package:yuanying/modules/plugin_center/services/plugin_center_bootstrap.dart';
+import 'package:yuanying/modules/net_cloud/services/cloud_drive_service.dart';
 import 'package:yuanying/modules/manual_source/controllers/manual_source_controller.dart';
 import 'package:yuanying/modules/hiker/services/hiker_rule_store.dart';
 import 'package:yuanying/modules/hiker/services/hiker_content_activity_store.dart';
@@ -248,6 +253,7 @@ void main() async {
   await Hive.openBox(PluginStorageKeys.marketBox);
   await Hive.openBox(PluginStorageKeys.installedBox);
   await Hive.openBox(PluginStorageKeys.serviceBox);
+  await Hive.openBox(PanDriverStorageKeys.box);
   await Hive.openBox('py_source_meta');
   // ===== 插件中心启动引导 =====
   await PluginCenterBootstrap.init();
@@ -615,6 +621,26 @@ void main() async {
 
   // ===== 沙盒服务管理器（全局单例，常驻）=====
   Get.put(SandboxServiceManager.instance, permanent: true);
+  if (Platform.isWindows || Platform.isAndroid) {
+    final panSettings = PanSettings.instance;
+    final panAccounts = PanAccountRepository.instance;
+    final panCleanup = PanCleanupService.instance;
+    Get
+      ..put(panSettings, permanent: true)
+      ..put(panAccounts, permanent: true)
+      ..put(panCleanup, permanent: true);
+    Future<void>.microtask(panCleanup.drain).catchError((_) {});
+    Future<void>(() async {
+      try {
+        await CloudDriveService.instance.initialize(
+          webEnvironmentProvider: () async => webViewEnvironment,
+        );
+        await panCleanup.drain();
+      } catch (error) {
+        debugPrint('[NetCloud] 启动初始化失败: $error');
+      }
+    });
+  }
 
   // Android 13+ 需要运行时请求通知权限
   if (Platform.isAndroid) {

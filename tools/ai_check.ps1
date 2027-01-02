@@ -199,6 +199,7 @@ function Invoke-AnalyzerRatchet {
         $Targets = @($Targets |
             Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
             ForEach-Object { $_.Replace('\', '/') } |
+            Where-Object { $_ -notlike 'lib/modules/net_cloud/upstream/*' } |
             Where-Object { Test-Path (Join-Path $repoRoot $_) } |
             Sort-Object -Unique)
         if ($Targets.Count -eq 0) {
@@ -330,6 +331,11 @@ if ($flutterLine -notmatch '^Flutter 3\.44\.1\b') {
 Write-Host '✓ Flutter 3.44.1' -ForegroundColor Green
 
 foreach ($file in Get-NewDartFiles) {
+    # 上游隔离移植目录保持 Wenxi 原始文件边界，不套用源影新增代码的
+    # 1,500 行拆分门槛；许可证与来源由该目录 NOTICE 记录。
+    if ($file -like 'lib/modules/net_cloud/upstream/*') {
+        continue
+    }
     if ($Mode -ne 'staged' -and -not (Test-Path (Join-Path $repoRoot $file))) {
         continue
     }
@@ -358,6 +364,9 @@ foreach ($item in $forbiddenPatterns) {
 }
 
 foreach ($file in Get-NewDartFiles) {
+    if ($file -like 'lib/modules/net_cloud/upstream/*') {
+        continue
+    }
     if ($Mode -ne 'staged' -and -not (Test-Path (Join-Path $repoRoot $file))) {
         continue
     }

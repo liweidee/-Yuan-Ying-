@@ -185,6 +185,14 @@ dependencies:
       ref: main
   flutter_slidable: ^3.0.0
   xml: ^6.5.0
+  cupertino_icons: 1.0.8
+  desktop_drop: 0.8.4
+  file_selector: 1.1.0
+  flutter_markdown_plus: 1.0.12
+  flutter_secure_storage: 11.1.1
+  markdown: 7.3.1
+  pinyin: 3.3.0
+  zxing_lib: 1.1.4
   pure_ftp: ^0.7.5
   dartssh2: ^2.14.0
   smb_connect: ^0.0.9
@@ -250,6 +258,7 @@ flutter:
   uses-material-design: true
 
   assets:
+    - path: lib/modules/net_cloud/assets/platforms/
     - path: assets/images/
     - path: assets/images/bg/
     - path: assets/images/browser-posters/
